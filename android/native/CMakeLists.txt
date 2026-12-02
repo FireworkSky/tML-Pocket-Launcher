@@ -15,14 +15,22 @@ set(DOTNETHOST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/dotnethost")
 
 include(FetchContent)
 find_package(Git REQUIRED)
-# Backport libsdl-org/SDL#13016 with the property names consumed by FNA3D.
+# Backport libsdl-org/SDL#13016 with the property names consumed by FNA3D,
+# and add persistent on-disk VkPipelineCache support in SDL_gpu_vulkan.c.
+set(SDL_PATCH_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ApplyPatchIdempotent.cmake")
 set(SDL_VULKAN_PATCH "${CMAKE_CURRENT_SOURCE_DIR}/cmake/sdl-vulkan-optional-features.patch")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SDL_VULKAN_PATCH}")
+set(SDL_VULKAN_PIPELINE_CACHE_PATCH "${CMAKE_CURRENT_SOURCE_DIR}/cmake/sdl-vulkan-pipeline-cache.patch")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${SDL_PATCH_SCRIPT}"
+    "${SDL_VULKAN_PATCH}"
+    "${SDL_VULKAN_PIPELINE_CACHE_PATCH}"
+)
 FetchContent_Declare(
     SDL3
     URL https://codeload.github.com/RotatingArtDev/SDL/zip/8cddfc209463f76072304c0425024fed47c69361
     URL_HASH SHA256=0eb11d4e57e48d4fdf595849f80b5a669369e3c1c6f1235546c67cc366f734db
-    PATCH_COMMAND "${GIT_EXECUTABLE}" --git-dir=.unused-git-dir apply --ignore-space-change "${SDL_VULKAN_PATCH}"
+    PATCH_COMMAND "${CMAKE_COMMAND}" "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}" "-DPATCH_FILE=${SDL_VULKAN_PATCH}" -P "${SDL_PATCH_SCRIPT}"
+    COMMAND "${CMAKE_COMMAND}" "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}" "-DPATCH_FILE=${SDL_VULKAN_PIPELINE_CACHE_PATCH}" -P "${SDL_PATCH_SCRIPT}"
 )
 if(DEFINED ENV{TML_SDL3_SOURCE_DIR} AND NOT "$ENV{TML_SDL3_SOURCE_DIR}" STREQUAL "")
     if(NOT EXISTS "$ENV{TML_SDL3_SOURCE_DIR}/CMakeLists.txt")
