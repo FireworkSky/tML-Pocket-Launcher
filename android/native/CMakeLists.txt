@@ -16,14 +16,17 @@ set(DOTNETHOST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/dotnethost")
 include(FetchContent)
 find_package(Git REQUIRED)
 # Backport libsdl-org/SDL#13016 with the property names consumed by FNA3D,
-# and add persistent on-disk VkPipelineCache support in SDL_gpu_vulkan.c.
+# add persistent on-disk VkPipelineCache support in SDL_gpu_vulkan.c,
+# and integrate Android SwappyVk/SwappyGL frame pacing hooks.
 set(SDL_PATCH_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ApplyPatchIdempotent.cmake")
 set(SDL_VULKAN_PATCH "${CMAKE_CURRENT_SOURCE_DIR}/cmake/sdl-vulkan-optional-features.patch")
 set(SDL_VULKAN_PIPELINE_CACHE_PATCH "${CMAKE_CURRENT_SOURCE_DIR}/cmake/sdl-vulkan-pipeline-cache.patch")
+set(SDL_SWAPPY_PACING_PATCH "${CMAKE_CURRENT_SOURCE_DIR}/cmake/sdl-swappy-pacing.patch")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${SDL_PATCH_SCRIPT}"
     "${SDL_VULKAN_PATCH}"
     "${SDL_VULKAN_PIPELINE_CACHE_PATCH}"
+    "${SDL_SWAPPY_PACING_PATCH}"
 )
 FetchContent_Declare(
     SDL3
@@ -31,6 +34,7 @@ FetchContent_Declare(
     URL_HASH SHA256=0eb11d4e57e48d4fdf595849f80b5a669369e3c1c6f1235546c67cc366f734db
     PATCH_COMMAND "${CMAKE_COMMAND}" "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}" "-DPATCH_FILE=${SDL_VULKAN_PATCH}" -P "${SDL_PATCH_SCRIPT}"
     COMMAND "${CMAKE_COMMAND}" "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}" "-DPATCH_FILE=${SDL_VULKAN_PIPELINE_CACHE_PATCH}" -P "${SDL_PATCH_SCRIPT}"
+    COMMAND "${CMAKE_COMMAND}" "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}" "-DPATCH_FILE=${SDL_SWAPPY_PACING_PATCH}" -P "${SDL_PATCH_SCRIPT}"
 )
 if(DEFINED ENV{TML_SDL3_SOURCE_DIR} AND NOT "$ENV{TML_SDL3_SOURCE_DIR}" STREQUAL "")
     if(NOT EXISTS "$ENV{TML_SDL3_SOURCE_DIR}/CMakeLists.txt")
@@ -88,15 +92,18 @@ endforeach()
 add_subdirectory("${DOTNETHOST_DIR}" "${CMAKE_BINARY_DIR}/dotnethost")
 
 add_library(main SHARED
+    src/adpf_manager.cpp
     src/android_bridge.cpp
     src/cpu_scheduling.cpp
     src/jni_entry.cpp
     src/logger.cpp
+    src/swappy_manager.cpp
     src/dotnet/dotnet_launcher.cpp
     src/dotnet/monomod_jit.cpp
     src/sdl/sdl_entry.cpp
 )
 
+find_package(games-frame-pacing REQUIRED CONFIG)
 find_library(ANDROID_LOG_LIB log REQUIRED)
 find_library(ANDROID_LIB android REQUIRED)
 find_library(CXX_SHARED_LIB c++_shared REQUIRED)
@@ -112,9 +119,11 @@ target_include_directories(main PRIVATE
 target_link_libraries(main PRIVATE
     dotnethost
     SDL3-shared
+    games-frame-pacing::swappy_static
     ${ANDROID_LOG_LIB}
     ${ANDROID_LIB}
     ${CXX_SHARED_LIB}
+    dl
 )
 
 # The stores process also loads main, before any game-library preloads. Keep the
