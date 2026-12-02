@@ -55,7 +55,9 @@ class LauncherSettings(private val context: Context) {
                 "cpuScheduling" -> require(value in listOf("system", "performance"))
                 "language" -> require(value in listOf("system", "zh-CN", "en"))
                 "theme" -> require(value in listOf("dark", "light", "system", "tml"))
-                "themeStyle" -> require(value in listOf("default", "tml"))
+                "themeStyle" -> require(value in listOf("default", "tml", "liquid"))
+                "liquidBlur" -> require(value is Int && value in 0..32)
+                "liquidHighlight", "liquidTransparency", "liquidRefraction", "liquidDispersion" -> require(value is Int && value in 0..100)
                 "orientation" -> require(value in listOf("landscape", "portrait"))
                 "motion",
                 "glassEffects",
@@ -70,7 +72,7 @@ class LauncherSettings(private val context: Context) {
                 "touchOpacity" -> require(value is Number && value.toInt() in 20..100)
                 "rendererPlugin" -> require(value is String && RendererSelection.isValidIdentity(value))
                 "renderResolutionPercent" -> require(value is Int && value in listOf(60, 75, 100))
-                "background" -> require(value in listOf("none", "diy", "custom"))
+                "background" -> require(value in listOf("none", "diy", "custom", "video"))
                 "backgroundTint" ->
                     require(value is String && Regex("^#[0-9a-fA-F]{6}$").matches(value))
                 "quickTools" ->
