@@ -161,6 +161,9 @@ const english: Record<string, string> = {
   '120 FPS 呈现': '120 FPS rendering',
   '保持 60 Hz 游戏逻辑，提高前台绘制上限；不支持的时序会自动回退。':
     'Raises the rendering cap in the foreground while keeping game logic at 60 Hz, with automatic fallback when needed.',
+  性能优化套件: 'Performance optimization suite',
+  '启用后自动应用已验证的移动端优化预设（低延迟 GC、合批与绘制快路径、大小核并行、资源缓存、屏外粒子剔除与温控预算），可在 userdata/PerfConfig.json 中按项微调。':
+    'Applies the verified mobile optimization preset on launch (low-latency GC, draw/batch fast paths, big.LITTLE parallel tuning, asset cache, off-screen particle culling, and thermal budgets). Individual flags can be tuned in userdata/PerfConfig.json.',
   帧率显示: 'FPS display',
   '手机联机托管 · 实验性': 'Mobile multiplayer hosting · Experimental',
   '在适配版本中，可从游戏多人入口或使用 /mobilehost 创建房间。':
