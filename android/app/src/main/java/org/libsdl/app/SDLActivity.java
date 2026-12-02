@@ -488,6 +488,11 @@ public abstract class SDLActivity extends Activity implements View.OnSystemUiVis
             return;
         }
 
+        if (mHasFocus && !hasWindowFocus()) {
+            mHasFocus = false;
+            nativeFocusChanged(false);
+        }
+
         SDLActivity.handleNativeState();
     }
 
@@ -591,6 +596,11 @@ public abstract class SDLActivity extends Activity implements View.OnSystemUiVis
         return result;
     }
 
+    /** Allows an embedding game to keep SDL focus when a floating keyboard or IME popup takes window focus. */
+    protected boolean shouldKeepFocusForTextInput() {
+        return false;
+    }
+
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
@@ -598,6 +608,10 @@ public abstract class SDLActivity extends Activity implements View.OnSystemUiVis
 
         if (SDLActivity.mBrokenLibraries) {
            return;
+        }
+
+        if (!hasFocus && shouldKeepFocusForTextInput()) {
+            return;
         }
 
         mHasFocus = hasFocus;
