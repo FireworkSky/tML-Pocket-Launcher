@@ -70,6 +70,7 @@ class MainActivity : Activity() {
     private var hadFileAccess = false
     private var launchPending = false
     private var returningFromGame = false
+    private var webPaused = false
     private val crashWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val updateWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var crashCheckPending = false
@@ -119,6 +120,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         Log.i("tMLPocketLauncher", "Launcher resumed")
+        resumeLauncherWebView()
         enterImmersiveMode()
         if (!::web.isInitialized || updateRequired) return
         if (!controller.settings.hasAcceptedNotice()) {
@@ -208,9 +210,28 @@ class MainActivity : Activity() {
 
     private fun launchProgressReceiver() = object : ResultReceiver(Handler(Looper.getMainLooper())) {
         override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
+            if (resultCode == GameActivity.RESULT_FIRST_FRAME) {
+                pauseLauncherWebView()
+                return
+            }
             val detail = resultData?.getString("detail") ?: return
             if (returningFromGame) send(JSONObject().put("event", "gameStartup").put("data", detail))
         }
+    }
+
+    private fun pauseLauncherWebView() {
+        if (!::web.isInitialized || webPaused) return
+        web.onPause()
+        web.pauseTimers()
+        if (!updateRequired) web.clearCache(false)
+        webPaused = true
+    }
+
+    private fun resumeLauncherWebView() {
+        if (!::web.isInitialized || !webPaused) return
+        web.onResume()
+        web.resumeTimers()
+        webPaused = false
     }
 
     private fun enterImmersiveMode() {
@@ -234,7 +255,15 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         controller.observer = null
+        pauseLauncherWebView()
         super.onStop()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN && ::web.isInitialized && !updateRequired) {
+            web.clearCache(false)
+        }
     }
 
     @Deprecated("Retains workers independently of Activity")

@@ -59,6 +59,12 @@ object GameRuntime {
         setEnvironment("TML_CPU_SCHEDULING", preferences.optString("cpuScheduling", "system"))
         // CoreCLR parses this setting as a hexadecimal byte count before creating managed threads.
         setEnvironment("DOTNET_Thread_DefaultStackSize", THREAD_STACK_BYTES.toString(16))
+        // Disable DATAS heap shrinking so modded allocation bursts don't thrash GC, and keep workstation concurrent GC + Tiered PGO explicit.
+        setEnvironment("DOTNET_GCDynamicAdaptationMode", "0")
+        setEnvironment("DOTNET_gcServer", "0")
+        setEnvironment("DOTNET_gcConcurrent", "1")
+        setEnvironment("DOTNET_TieredCompilation", "1")
+        setEnvironment("DOTNET_TieredPGO", "1")
         configureXiaomiStartup(context, forStore = false)
         val renderResolution = preferences.optInt("renderResolutionPercent", 100)
         setEnvironment("TML_RENDER_RESOLUTION_PERCENT", renderResolution.toString())

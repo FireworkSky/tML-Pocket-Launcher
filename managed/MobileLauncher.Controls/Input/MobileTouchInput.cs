@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Threading;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input.Touch;
 using Microsoft.Xna.Framework.Input;
@@ -20,6 +21,14 @@ internal static class MobileTouchInput
     private static readonly object Sync = new();
     private static readonly Dictionary<int, Vector2> presses = new(), releases = new(), deferredReleases = new();
     private static readonly HashSet<int> invalidEdges = new(), deferredInvalidEdges = new();
+    private static readonly Dictionary<int, Vector2> scratchPresses = new(), scratchReleases = new();
+    private static readonly HashSet<int> scratchInvalidEdges = new();
+    private static readonly Dictionary<int, TouchLocation> scratchContacts = new();
+    private static readonly List<TouchLocation> scratchResult = new(8);
+    private static readonly HashSet<int> scratchPresent = new();
+    private static readonly List<int> scratchStaleIds = new(8);
+    private static readonly TouchCollection emptyTouches = new(Array.Empty<TouchLocation>());
+    private static int pendingEdges;
     private static TouchCollection cached;
     private static bool sampled;
     private static readonly Dictionary<int, int> contactIds = new();
@@ -40,7 +49,7 @@ internal static class MobileTouchInput
         eventHook = new Hook(onEvent, (TouchEventHook)OnTouch);
         updateHook = new Hook(update, (Action<Action>)(orig => {
             orig();
-            lock (Sync) sampled = false;
+            sampled = false;
         }));
         AppContext.SetData("MobileLauncher.KeyboardFinger", (Func<int, bool>)(id => {
             GetState();
@@ -66,17 +75,21 @@ internal static class MobileTouchInput
     internal static void Reset()
     {
         lock (Sync) {
-            presses.Clear(); releases.Clear(); deferredReleases.Clear();
-            invalidEdges.Clear(); deferredInvalidEdges.Clear();
-            contactIds.Clear(); nextContactId = 0; UsingTouch = false;
-            suppressMouseUntilRelease = false;
-            hudFingerThisSample = null;
-            keyboardFingers.Clear();
-            capturedKeyboardSample.Clear();
-            MobileKeyboardButton.Clear();
-            MobilePerformanceHud.ClearBounds();
-            sampled = false; cached = default;
+            presses.Clear(); releases.Clear(); invalidEdges.Clear();
+            Volatile.Write(ref pendingEdges, 0);
         }
+        deferredReleases.Clear();
+        deferredInvalidEdges.Clear();
+        scratchPresses.Clear(); scratchReleases.Clear(); scratchInvalidEdges.Clear();
+        scratchContacts.Clear(); scratchResult.Clear(); scratchPresent.Clear(); scratchStaleIds.Clear();
+        contactIds.Clear(); nextContactId = 0; UsingTouch = false;
+        suppressMouseUntilRelease = false;
+        hudFingerThisSample = null;
+        keyboardFingers.Clear();
+        capturedKeyboardSample.Clear();
+        MobileKeyboardButton.Clear();
+        MobilePerformanceHud.ClearBounds();
+        sampled = false; cached = default;
     }
 
     private static void OnTouch(TouchEvent orig, int id, TouchLocationState state, float x, float y, float dx, float dy)
@@ -95,82 +108,129 @@ internal static class MobileTouchInput
                 releases[id] = position;
                 if (state == TouchLocationState.Invalid) invalidEdges.Add(id);
             }
+            Volatile.Write(ref pendingEdges, 1);
         }
     }
 
     internal static TouchCollection GetState()
     {
         if (eventHook == null) return NormalizeContacts(TouchPanel.GetState());
-        lock (Sync) {
-            if (sampled) return cached;
-            var contacts = new Dictionary<int, TouchLocation>();
-            foreach (var touch in TouchPanel.GetState()) contacts[touch.Id] = touch;
-            foreach (var release in deferredReleases)
-                if (!presses.ContainsKey(release.Key)) contacts[release.Key] = new(release.Key, deferredInvalidEdges.Contains(release.Key) ? TouchLocationState.Invalid : TouchLocationState.Released, release.Value);
-            deferredReleases.Clear();
-            deferredInvalidEdges.Clear();
-            foreach (var release in releases)
-                if (!presses.ContainsKey(release.Key)) contacts[release.Key] = new(release.Key, invalidEdges.Contains(release.Key) ? TouchLocationState.Invalid : TouchLocationState.Released, release.Value);
-            foreach (var press in presses) {
-                // SDL can reuse the same finger ID immediately after a short tap. Give each
-                // real down edge a distinct logical contact even on adjacent state samples.
-                contactIds.Remove(press.Key);
-                // A sampled finger can already be outside the source slot after a fast drag.
-                // Route inventory presses from the recorded down edge and releases from their own edge.
-                bool startsOnHud = MobilePerformanceHud.CanGrab && MobilePerformanceHud.Drag.Hit(Normalized(press.Value));
-                var position = !Main.playerInventory && !startsOnHud && !MobileTrackpad.Enabled && contacts.TryGetValue(press.Key, out var touch) && touch.State is TouchLocationState.Pressed or TouchLocationState.Moved
-                    ? touch.Position : press.Value;
-                contacts[press.Key] = new(press.Key, TouchLocationState.Pressed, position);
-                if (releases.TryGetValue(press.Key, out var end)) {
-                    deferredReleases[press.Key] = end;
-                    if (invalidEdges.Contains(press.Key)) deferredInvalidEdges.Add(press.Key);
-                }
+        if (sampled) return cached;
+
+        bool hasPending = Volatile.Read(ref pendingEdges) != 0;
+        scratchPresses.Clear();
+        scratchReleases.Clear();
+        scratchInvalidEdges.Clear();
+        if (hasPending) {
+            lock (Sync) {
+                foreach (var kv in presses) scratchPresses[kv.Key] = kv.Value;
+                foreach (var kv in releases) scratchReleases[kv.Key] = kv.Value;
+                foreach (int id in invalidEdges) scratchInvalidEdges.Add(id);
+                presses.Clear(); releases.Clear(); invalidEdges.Clear();
+                Volatile.Write(ref pendingEdges, 0);
             }
-            presses.Clear(); releases.Clear(); invalidEdges.Clear();
-            cached = NormalizeContacts(new TouchCollection(new List<TouchLocation>(contacts.Values).ToArray()));
+        }
+
+        TouchCollection raw = TouchPanel.GetState();
+        if (raw.Count == 0 && scratchPresses.Count == 0 && scratchReleases.Count == 0 && deferredReleases.Count == 0) {
+            cached = NormalizeContacts(emptyTouches);
             sampled = true;
             return cached;
         }
+
+        scratchContacts.Clear();
+        foreach (var touch in raw) scratchContacts[touch.Id] = touch;
+        foreach (var release in deferredReleases)
+            if (!scratchPresses.ContainsKey(release.Key)) scratchContacts[release.Key] = new(release.Key, deferredInvalidEdges.Contains(release.Key) ? TouchLocationState.Invalid : TouchLocationState.Released, release.Value);
+        deferredReleases.Clear();
+        deferredInvalidEdges.Clear();
+        foreach (var release in scratchReleases)
+            if (!scratchPresses.ContainsKey(release.Key)) scratchContacts[release.Key] = new(release.Key, scratchInvalidEdges.Contains(release.Key) ? TouchLocationState.Invalid : TouchLocationState.Released, release.Value);
+        foreach (var press in scratchPresses) {
+            // SDL can reuse the same finger ID immediately after a short tap. Give each
+            // real down edge a distinct logical contact even on adjacent state samples.
+            contactIds.Remove(press.Key);
+            // A sampled finger can already be outside the source slot after a fast drag.
+            // Route inventory presses from the recorded down edge and releases from their own edge.
+            bool startsOnHud = MobilePerformanceHud.CanGrab && MobilePerformanceHud.Drag.Hit(Normalized(press.Value));
+            var position = !Main.playerInventory && !startsOnHud && !MobileTrackpad.Enabled && scratchContacts.TryGetValue(press.Key, out var touch) && touch.State is TouchLocationState.Pressed or TouchLocationState.Moved
+                ? touch.Position : press.Value;
+            scratchContacts[press.Key] = new(press.Key, TouchLocationState.Pressed, position);
+            if (scratchReleases.TryGetValue(press.Key, out var end)) {
+                deferredReleases[press.Key] = end;
+                if (scratchInvalidEdges.Contains(press.Key)) deferredInvalidEdges.Add(press.Key);
+            }
+        }
+
+        cached = NormalizeContactsFromDictionary(scratchContacts);
+        sampled = true;
+        return cached;
     }
 
     // SDL finger IDs are signed 64-bit values; launchers can truncate them to
     // negative ints. UI consumers reserve negative IDs for mouse/no contact.
     private static TouchCollection NormalizeContacts(TouchCollection touches)
     {
-        var result = new List<TouchLocation>();
-        var present = new HashSet<int>();
+        scratchResult.Clear();
+        scratchPresent.Clear();
         hudFingerThisSample = null;
         capturedKeyboardSample.Clear();
         foreach (var touch in touches) {
-            if (touch.State == TouchLocationState.Invalid) continue;
-            present.Add(touch.Id);
-            if (touch.State == TouchLocationState.Pressed && Main.hasFocus && MobileKeyboardButton.Hit(Normalized(touch.Position))
-                && keyboardFingers.Add(touch.Id)) MobileTextInputSystem.ShowKeyboard();
-            if (keyboardFingers.Contains(touch.Id)) {
-                capturedKeyboardSample.Add(touch.Id);
-                if (touch.State == TouchLocationState.Released) keyboardFingers.Remove(touch.Id);
-                continue;
-            }
-            if (MobilePerformanceHud.Drag.Consume(touch.Id, touch.State, Normalized(touch.Position), Main.hasFocus && MobilePerformanceHud.CanGrab)) {
-                hudFingerThisSample = touch.Id;
-                continue;
-            }
-            if (!contactIds.TryGetValue(touch.Id, out int id)) {
-                id = nextContactId = nextContactId == int.MaxValue ? 1 : nextContactId + 1;
-                contactIds[touch.Id] = id;
-            }
-            result.Add(new TouchLocation(id, touch.State, touch.Position));
+            ProcessContact(touch);
         }
-        if (MobilePerformanceHud.Drag.Finger is int owner && !present.Contains(owner)) MobilePerformanceHud.Drag.End();
-        keyboardFingers.IntersectWith(present);
-        foreach (int id in new List<int>(contactIds.Keys))
-            if (!present.Contains(id)) contactIds.Remove(id);
+        return FinalizeNormalizedContacts();
+    }
+
+    private static TouchCollection NormalizeContactsFromDictionary(Dictionary<int, TouchLocation> contacts)
+    {
+        scratchResult.Clear();
+        scratchPresent.Clear();
+        hudFingerThisSample = null;
+        capturedKeyboardSample.Clear();
+        foreach (var touch in contacts.Values) {
+            ProcessContact(touch);
+        }
+        return FinalizeNormalizedContacts();
+    }
+
+    private static void ProcessContact(TouchLocation touch)
+    {
+        if (touch.State == TouchLocationState.Invalid) return;
+        scratchPresent.Add(touch.Id);
+        if (touch.State == TouchLocationState.Pressed && Main.hasFocus && MobileKeyboardButton.Hit(Normalized(touch.Position))
+            && keyboardFingers.Add(touch.Id)) MobileTextInputSystem.ShowKeyboard();
+        if (keyboardFingers.Contains(touch.Id)) {
+            capturedKeyboardSample.Add(touch.Id);
+            if (touch.State == TouchLocationState.Released) keyboardFingers.Remove(touch.Id);
+            return;
+        }
+        if (MobilePerformanceHud.Drag.Consume(touch.Id, touch.State, Normalized(touch.Position), Main.hasFocus && MobilePerformanceHud.CanGrab)) {
+            hudFingerThisSample = touch.Id;
+            return;
+        }
+        if (!contactIds.TryGetValue(touch.Id, out int id)) {
+            id = nextContactId = nextContactId == int.MaxValue ? 1 : nextContactId + 1;
+            contactIds[touch.Id] = id;
+        }
+        scratchResult.Add(new TouchLocation(id, touch.State, touch.Position));
+    }
+
+    private static TouchCollection FinalizeNormalizedContacts()
+    {
+        if (MobilePerformanceHud.Drag.Finger is int owner && !scratchPresent.Contains(owner)) MobilePerformanceHud.Drag.End();
+        if (keyboardFingers.Count > 0) keyboardFingers.IntersectWith(scratchPresent);
+        if (contactIds.Count > 0) {
+            scratchStaleIds.Clear();
+            foreach (int id in contactIds.Keys)
+                if (!scratchPresent.Contains(id)) scratchStaleIds.Add(id);
+            for (int i = 0; i < scratchStaleIds.Count; i++) contactIds.Remove(scratchStaleIds[i]);
+        }
         var mouse = PlayerInput.MouseInfo;
         Point mousePosition = new(mouse.X, mouse.Y);
-        if (result.Count > 0) UsingTouch = true;
+        if (scratchResult.Count > 0) UsingTouch = true;
         else if (mousePosition != lastMousePosition) UsingTouch = false;
         lastMousePosition = mousePosition;
-        return new TouchCollection(result.ToArray());
+        return scratchResult.Count == 0 ? emptyTouches : new TouchCollection(scratchResult.ToArray());
     }
 
     internal static bool ReadUiPointer(ref int id, ref Vector2 position, out bool cancelled)

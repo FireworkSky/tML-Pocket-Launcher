@@ -71,6 +71,7 @@ public sealed partial class MobileExternalUiSystem
 		improveEnabled = improveNotSelectable = silkyUi = silkyRoot = silkyEnabled = silkyInteractable = null;
 		FindSilkyBounds(null);
 		legacyViews.Clear();
+		foreignStateCache.Clear();
 		ClearForeignInterfaces();
 	}
 
@@ -151,13 +152,21 @@ public sealed partial class MobileExternalUiSystem
 		drawingInterfaces.Add(new DrawnInterface(ui, state, scale, drawingUiLayer));
 	}
 
+	// Foreign-state classification only depends on the UIState type, so memoize it per type.
+	private static readonly Dictionary<Type, bool> foreignStateCache = new();
+
 	private static bool IsForeignState(UIState state)
 	{
+		if (state == null) return false;
+		Type type = state.GetType();
+		if (foreignStateCache.TryGetValue(type, out bool cached)) return cached;
 		// Boss Cursor draws its arrows through a transparent viewport-sized
 		// element. It has no interactive panel and must not own touch input.
-		if (state?.GetType().FullName == "BossCursor.UI.UiCursor") return false;
-		Assembly assembly = state?.GetType().Assembly;
-		return assembly != null && assembly != typeof(UIState).Assembly && assembly != typeof(MobileExternalUiSystem).Assembly;
+		Assembly assembly = type.Assembly;
+		bool foreign = type.FullName != "BossCursor.UI.UiCursor"
+			&& assembly != typeof(UIState).Assembly && assembly != typeof(MobileExternalUiSystem).Assembly;
+		foreignStateCache[type] = foreign;
+		return foreign;
 	}
 
 	private static void RecordImprovePanel(On_UIElement.orig_Draw orig, UIElement element, SpriteBatch batch)

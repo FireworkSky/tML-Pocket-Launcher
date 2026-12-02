@@ -144,7 +144,44 @@ internal static class MobileJoystickLayout
 		return null;
 	}
 
+	// The HUD layout is rebuilt by several callers every frame; reuse it until any input to it changes.
+	private readonly record struct ControlsLayoutKey(MobileJoystickConfig Config, int Width, int Height, MobileCustomPreset Preset,
+		List<MobileCustomControl> PresetControls, bool PresetUsesMobilePositions, int PresetControlCount, float ControlScale, int EdgePadding,
+		float LeftOffsetX, float LeftOffsetY, float RightOffsetX, float RightOffsetY, MobileControlLayoutMode Mode, bool ShowTopButtons,
+		MobileHotbarOrientation Orientation, float UiScaleWanted, float UiScaleAdjustment,
+		MobileInterfaceLayoutProfile Profile, int ProfileVersion);
+
+	private static bool hasCachedControlsLayout;
+	private static ControlsLayoutKey cachedControlsLayoutKey;
+	private static MobileControlLayout cachedControlsLayout;
+
 	public static MobileControlLayout CreateControlsLayout(MobileJoystickConfig config, int width, int height, MobileCustomPreset customPreset = null)
+	{
+		if (MobileMenuSystem.EditingCustomControls || MobileMenuSystem.DrawingEditorScene) {
+			hasCachedControlsLayout = false;
+			return BuildControlsLayout(config, width, height, customPreset);
+		}
+		if (customPreset != null)
+			return BuildControlsLayout(config, width, height, customPreset);
+
+		MobileCustomPreset preset = GetCustomPreset(config);
+		MobileInterfaceLayoutProfile profile = MobileMenuSystem.InterfaceLayoutDraft ?? config?.InterfaceLayout;
+		MobileJoystickConfig active = config ?? MobileJoystickConfig.Instance;
+		var key = new ControlsLayoutKey(active, width, height, preset, preset?.Controls, preset?.UseMobileLayoutPositions ?? false, preset?.Controls?.Count ?? 0,
+			config?.ControlScale ?? 1.8f, config?.EdgePadding ?? 18,
+			active?.LeftStickOffsetX ?? 0f, active?.LeftStickOffsetY ?? 0f, active?.RightStickOffsetX ?? 0f, active?.RightStickOffsetY ?? 0f,
+			config?.ControlLayout ?? default, config?.ShowTopButtons ?? false, config?.HotbarOrientation ?? MobileHotbarOrientation.Vertical,
+			Main.UIScaleWanted, MobileUiScale.Adjustment, profile, profile?.Version ?? 0);
+		if (hasCachedControlsLayout && key.Equals(cachedControlsLayoutKey)) return cachedControlsLayout;
+
+		MobileControlLayout layout = BuildControlsLayout(config, width, height, null);
+		cachedControlsLayoutKey = key;
+		cachedControlsLayout = layout;
+		hasCachedControlsLayout = true;
+		return layout;
+	}
+
+	private static MobileControlLayout BuildControlsLayout(MobileJoystickConfig config, int width, int height, MobileCustomPreset customPreset)
 	{
 		float scale = GetControlScale(config, width, height);
 		customPreset ??= GetCustomPreset(config);

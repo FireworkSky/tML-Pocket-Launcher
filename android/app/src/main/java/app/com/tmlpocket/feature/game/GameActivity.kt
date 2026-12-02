@@ -6,7 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
+import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -14,6 +16,7 @@ import android.os.Looper
 import android.os.ResultReceiver
 import android.os.Process
 import android.util.Log
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -22,19 +25,25 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.webkit.WebView
+import android.widget.FrameLayout
+import android.widget.TextView
 import app.com.tmlpocket.R
 import app.com.tmlpocket.core.platform.AndroidBridge
 import app.com.tmlpocket.core.platform.NativeCoreClr
 import app.com.tmlpocket.core.runtime.GameRuntime
 import app.com.tmlpocket.feature.launcher.LauncherSettings
 import java.util.concurrent.CountDownLatch
+import kotlin.math.roundToInt
 import org.libsdl.app.SDL
 import org.libsdl.app.SDLActivity
 
 /** Owns the SDL process; installation and downloads stay in the launcher Activity. */
 class GameActivity : SDLActivity() {
-    private lateinit var overlay: GameOverlay
+    private var overlay: GameOverlay? = null
     private var toolsOverlay: GameToolsOverlay? = null
+    private var noticeBanner: TextView? = null
+    private val hideNoticeBanner = Runnable { noticeBanner?.visibility = View.GONE }
+    private val startupHistory = ArrayDeque<String>()
     private var failureDismissed: CountDownLatch? = null
     @Volatile private var latestDetail = ""
     @Volatile private var startupVisible = true
@@ -101,7 +110,6 @@ class GameActivity : SDLActivity() {
             })
             requestHighRefresh()
         }
-        createOverlay()
         toolsOverlay = GameToolsOverlay(this).also { addContentView(it, ViewGroup.LayoutParams(-1, -1)) }
         val strings = LauncherSettings(this).localizedContext()
         updateStartupStatus(strings.getString(R.string.launch_prepare), -1)
@@ -115,17 +123,18 @@ class GameActivity : SDLActivity() {
         queueEditor(intent)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.decorView.setOnApplyWindowInsetsListener { view, insets ->
-                if (!overlay.showingTextPrompt) AndroidBridge.postImeVisibility(insets.isVisible(WindowInsets.Type.ime()))
-                overlay.updateKeyboardInset(insets.getInsets(WindowInsets.Type.ime()).bottom)
+                if (overlay?.showingTextPrompt != true) AndroidBridge.postImeVisibility(insets.isVisible(WindowInsets.Type.ime()))
+                overlay?.updateKeyboardInset(insets.getInsets(WindowInsets.Type.ime()).bottom)
                 view.onApplyWindowInsets(insets)
             }
             window.decorView.requestApplyInsets()
         } else {
             val frame = Rect()
-            overlay.viewTreeObserver.addOnGlobalLayoutListener {
-                if (overlay.showingTextPrompt) {
-                    overlay.getWindowVisibleDisplayFrame(frame)
-                    overlay.updateKeyboardInset((overlay.rootView.height - frame.bottom).coerceAtLeast(0))
+            window.decorView.viewTreeObserver.addOnGlobalLayoutListener {
+                val current = overlay
+                if (current != null && current.showingTextPrompt) {
+                    current.getWindowVisibleDisplayFrame(frame)
+                    current.updateKeyboardInset((current.rootView.height - frame.bottom).coerceAtLeast(0))
                 }
             }
         }
@@ -163,7 +172,7 @@ class GameActivity : SDLActivity() {
         super.sendCommand(command, if (command == COMMAND_CHANGE_WINDOW_STYLE) 1 else data)
 
     // SDL enables text events during window creation, before a game text field is focused.
-    override fun shouldShowTextInput(): Boolean = AndroidBridge.isImeRequestedVisible() && !(::overlay.isInitialized && overlay.showingTextPrompt)
+    override fun shouldShowTextInput(): Boolean = AndroidBridge.isImeRequestedVisible() && overlay?.showingTextPrompt != true
 
     internal fun setTouchMouseEnabled(enabled: Boolean) {
         mSurface.setTouchMouseEnabled(enabled)
@@ -184,11 +193,18 @@ class GameActivity : SDLActivity() {
     fun updateStartupStatus(detail: String, progressPercent: Int) {
         latestDetail = detail
         crashSession?.let { GameCrashReports.stage(this, it, detail) }
-        if (!::overlay.isInitialized || isFinishing || isDestroyed) return
-        if (!startupVisible) return
-        overlay.recordDetail(detail)
+        if (isFinishing || isDestroyed || !startupVisible) return
+        recordStartupDetail(detail)
+        overlay?.recordDetail(detail)
         val status = if (progressPercent in 0..99) "$detail ($progressPercent%)" else detail
         launchProgress?.send(0, Bundle().apply { putString("detail", status) })
+    }
+
+    private fun recordStartupDetail(detail: String) {
+        if (startupHistory.lastOrNull() != detail) {
+            startupHistory.addLast(detail.take(8000))
+            if (startupHistory.size > 30) startupHistory.removeFirst()
+        }
     }
 
     fun recordStartupStatus(detail: String) {
@@ -200,13 +216,15 @@ class GameActivity : SDLActivity() {
         crashSession?.let { GameCrashReports.firstFrame(this, it) }
         startupVisible = false
         updateGameWindowVisibility()
+        launchProgress?.send(RESULT_FIRST_FRAME, null)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setTranslucent(false)
     }
 
     // Move only the SDL surface offscreen while the translucent activity shows launcher progress.
     fun updateGameWindowVisibility() {
-        val visible = !startupVisible || failed || (::overlay.isInitialized && overlay.interactive)
-        toolsOverlay?.visibility = if (!startupVisible && !failed && !overlay.interactive) View.VISIBLE else View.GONE
+        val overlayInteractive = overlay?.interactive == true
+        val visible = !startupVisible || failed || overlayInteractive
+        toolsOverlay?.visibility = if (!startupVisible && !failed && !overlayInteractive) View.VISIBLE else View.GONE
         mSurface?.let { it.translationX = if (visible) 0f else it.width.toFloat() }
     }
 
@@ -240,7 +258,7 @@ class GameActivity : SDLActivity() {
 
     override fun onPause() {
         mSurface?.releaseTouchMouse()
-        if (::overlay.isInitialized) overlay.onPause()
+        overlay?.onPause()
         if (bridgeAttached) AndroidBridge.postLifecycle(true)
         super.onPause()
     }
@@ -248,7 +266,7 @@ class GameActivity : SDLActivity() {
     override fun onResume() {
         super.onResume()
         enterImmersiveMode()
-        if (::overlay.isInitialized) overlay.onResume()
+        overlay?.onResume()
         if (bridgeAttached) AndroidBridge.postLifecycle(false)
     }
 
@@ -260,7 +278,7 @@ class GameActivity : SDLActivity() {
             if (!mBrokenLibraries && mSurface != null) mSurface.visibility = View.VISIBLE
             enterImmersiveMode()
             if (mSurface != null && LauncherSettings(this).read().optBoolean("highRefreshRate", true)) requestHighRefresh()
-            if (::overlay.isInitialized && overlay.interactive) overlay.requestFocus()
+            overlay?.takeIf { it.interactive }?.requestFocus()
         }
         if (bridgeAttached) AndroidBridge.postFocus(hasFocus)
     }
@@ -288,7 +306,7 @@ class GameActivity : SDLActivity() {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (startupVisible && !failed && !(::overlay.isInitialized && overlay.interactive)) return true
+        if (startupVisible && !failed && overlay?.interactive != true) return true
         return super.dispatchTouchEvent(event)
     }
 
@@ -298,9 +316,7 @@ class GameActivity : SDLActivity() {
             if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) handleGameBack()
             return true
         }
-        if (::overlay.isInitialized && overlay.interactive) {
-            return overlay.dispatchKeyEvent(event)
-        }
+        overlay?.takeIf { it.interactive }?.let { return it.dispatchKeyEvent(event) }
         if (startupVisible && !failed) return true
         if (bridgeAttached) AndroidBridge.postKey(event)
         return super.dispatchKeyEvent(event)
@@ -313,7 +329,7 @@ class GameActivity : SDLActivity() {
     override fun superOnBackPressed() = handleGameBack()
 
     private fun handleGameBack() {
-        if (::overlay.isInitialized && overlay.handleBack()) return
+        if (overlay?.handleBack() == true) return
         if (toolsOverlay?.closeMenu() == true) return
         if (bridgeAttached && !startupVisible) AndroidBridge.postBack()
     }
@@ -357,7 +373,7 @@ class GameActivity : SDLActivity() {
                 else {
                     failureDismissed = dismissed
                     startupVisible = true
-                    overlay.failed(detail) {
+                    ensureOverlay().failed(detail) {
                         dismissed.countDown()
                         finish()
                     }
@@ -375,7 +391,10 @@ class GameActivity : SDLActivity() {
         if (!failed) crashSession?.let { GameCrashReports.normalExit(this, it) }
         toolsOverlay?.closeMenu()
         failureDismissed?.countDown()
-        if (::overlay.isInitialized) overlay.release()
+        noticeBanner?.removeCallbacks(hideNoticeBanner)
+        noticeBanner = null
+        overlay?.release()
+        overlay = null
         if (bridgeAttached) {
             unregisterReceiver(editorRejoin)
             AndroidBridge.detach(this)
@@ -385,16 +404,31 @@ class GameActivity : SDLActivity() {
         Handler(Looper.getMainLooper()).postDelayed({ Process.killProcess(Process.myPid()) }, 100)
     }
 
-    private fun createOverlay() {
-        overlay = GameOverlay(this, intent.getStringExtra("tmlVersion").orEmpty())
-        addContentView(overlay, ViewGroup.LayoutParams(-1, -1))
+    private fun ensureOverlay(): GameOverlay =
+        overlay ?: GameOverlay(
+            this,
+            intent.getStringExtra("tmlVersion").orEmpty(),
+            startupHistory.toList(),
+        ).also {
+            overlay = it
+            addContentView(it, ViewGroup.LayoutParams(-1, -1))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.decorView.requestApplyInsets()
+            }
+        }
+
+    internal fun releaseOverlayIfIdle() {
+        val current = overlay ?: return
+        if (current.interactive || isFinishing || isDestroyed) return
+        overlay = null
+        current.release()
+        updateGameWindowVisibility()
     }
 
     override fun showLibraryLoadError(detail: String?) {
         if (!failed) crashSession?.let { GameCrashReports.failed(this, it, IllegalStateException(detail)) }
         failed = true
-        createOverlay()
-        overlay.failed(detail.orEmpty()) { finish() }
+        ensureOverlay().failed(detail.orEmpty()) { finish() }
     }
 
     fun overlayUnavailable(detail: String) {
@@ -408,15 +442,49 @@ class GameActivity : SDLActivity() {
     }
 
     fun showTextPrompt(title: String, password: Boolean, result: (String?) -> Unit) {
-        if (::overlay.isInitialized) overlay.askForText(title, password, result) else result(null)
+        if (!isFinishing && !isDestroyed) ensureOverlay().askForText(title, password, result) else result(null)
     }
 
     fun showNotice(message: String, long: Boolean) = showGameNotice(message, if (long) 1 else 0, -1, 0, 0)
 
     override fun showGameNotice(message: String, duration: Int, gravity: Int, xOffset: Int, yOffset: Int) {
-        if (::overlay.isInitialized && !isFinishing && !isDestroyed) {
-            overlay.showNotice(message, duration != 0, gravity, xOffset, yOffset)
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            runOnUiThread { showGameNotice(message, duration, gravity, xOffset, yOffset) }
+            return
         }
+        if (isFinishing || isDestroyed) return
+        val density = resources.displayMetrics.density
+        val dp = { value: Int -> (value * density).roundToInt() }
+        val banner = noticeBanner ?: TextView(this).apply {
+            isFocusable = false
+            isFocusableInTouchMode = false
+            isClickable = false
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = GradientDrawable().apply {
+                setColor(0xed21232a.toInt())
+                cornerRadius = dp(10).toFloat()
+            }
+            visibility = View.GONE
+            noticeBanner = this
+            addContentView(this, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        val position = if (gravity < 0) Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL else Gravity.getAbsoluteGravity(gravity, banner.layoutDirection)
+        val margin = dp(16)
+        (banner.layoutParams as FrameLayout.LayoutParams).apply {
+            this.gravity = position
+            setMargins(margin, margin, margin, margin)
+        }
+        val horizontal = position and Gravity.HORIZONTAL_GRAVITY_MASK
+        val vertical = position and Gravity.VERTICAL_GRAVITY_MASK
+        banner.translationX = (if (horizontal == Gravity.RIGHT) -xOffset else xOffset).toFloat()
+        banner.translationY = (if (vertical == Gravity.BOTTOM) -yOffset else yOffset).toFloat()
+        banner.removeCallbacks(hideNoticeBanner)
+        banner.text = message
+        banner.visibility = View.VISIBLE
+        banner.requestLayout()
+        banner.postDelayed(hideNoticeBanner, if (duration != 0) 3500L else 2000L)
     }
 
     override fun messageboxShowMessageBox(
@@ -428,8 +496,8 @@ class GameActivity : SDLActivity() {
         val chosen = CountDownLatch(1)
         var selection = -1
         runOnUiThread {
-            if (!::overlay.isInitialized || isFinishing || isDestroyed) chosen.countDown()
-            else overlay.choose(title.orEmpty(), message.orEmpty(), buttonTexts, buttonFlags, colors) { index ->
+            if (isFinishing || isDestroyed) chosen.countDown()
+            else ensureOverlay().choose(title.orEmpty(), message.orEmpty(), buttonTexts, buttonFlags, colors) { index ->
                 selection = buttonIds.getOrElse(index) { -1 }
                 chosen.countDown()
             }
@@ -445,6 +513,7 @@ class GameActivity : SDLActivity() {
 
     companion object {
         internal const val EDITOR_REJOIN = "app.com.tmlpocket.REJOIN_LAYOUT_EDITOR"
+        const val RESULT_FIRST_FRAME = 1
         private var profileConfigured = false
         private const val TAG = "tMLPocketCoreClr"
     }
