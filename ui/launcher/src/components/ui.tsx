@@ -150,9 +150,13 @@ export function WorkspaceTabs<T extends string>({
     if (target && target !== slot) setSlot(target);
   }, [slot]);
   useLayoutEffect(() => {
-    list.current
-      ?.querySelector('[role="tab"][aria-selected="true"]')
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const strip = list.current;
+    const tab = strip?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    if (!strip || !tab) return;
+    const viewport = strip.getBoundingClientRect();
+    const selected = tab.getBoundingClientRect();
+    if (selected.left < viewport.left) strip.scrollLeft += selected.left - viewport.left;
+    else if (selected.right > viewport.right) strip.scrollLeft += selected.right - viewport.right;
   }, [value, slot]);
   return (
     <TabsPrimitive.Root

@@ -1,6 +1,7 @@
+import { LensStage } from './components/lens-stage';
+import { WallpaperVideo } from './components/wallpaper-video';
 import { useTranslation } from './i18n';
 import { useLayoutEffect, useRef } from 'react';
-import { RippleButton, RippleButtonRipples } from '@animate-ui/react/primitives/buttons/ripple';
 import {
   BottomNavigation,
   BottomNavigationHighlight,
@@ -65,8 +66,10 @@ export function App() {
     <>
       <div
         data-view={nativeWorkspace || state.page}
-        className={`app-shell ${nativeWorkspace ? 'has-native-workspace' : ''} ${isResourceWorkspace(nativeWorkspace) ? 'resource-workspace' : ''}`}
+        className={`app-shell ${state.preferences.background === 'video' ? 'has-video-wallpaper' : ''} ${nativeWorkspace ? 'has-native-workspace' : ''} ${isResourceWorkspace(nativeWorkspace) ? 'resource-workspace' : ''}`}
       >
+        {state.preferences.background === 'video' && <WallpaperVideo />}
+        {state.preferences.themeStyle === 'liquid' && state.preferences.background !== 'video' && <LensStage key={state.preferences.background} prefs={state.preferences} />}
         <Navigation />
         <main className={`main ${nativeWorkspace ? 'native-workspace' : ''}`}>
           <Header />
@@ -475,7 +478,7 @@ function LaunchDock() {
           <Icon name="chevron" />
         </Button>
         <div className="launch-group">
-          <RippleButton
+          <button
             type="button"
             className="launch-button"
             disabled={
@@ -503,8 +506,7 @@ function LaunchDock() {
           >
             <Icon name="play" />
             <span>{ready ? t('启动游戏') : t('准备游戏')}</span>
-            <RippleButtonRipples className="launch-ripple" scale={16} aria-hidden="true" />
-          </RippleButton>
+          </button>
         </div>
         <Button className="launch-utility" data-action="logs" onClick={() => showInfo('logs')}>
           <Icon name="file" />
