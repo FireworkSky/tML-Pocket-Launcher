@@ -38,6 +38,13 @@ class PatchRepository(private val directory: File) {
                 false,
             ),
             Builtin(
+                "mobile-perf",
+                "性能优化套件",
+                "首次启用时使用推荐的内存回收、绘制与粒子优化配置。可在当前实例的 userdata/PerfConfig.json 中调整。",
+                "0.2.0",
+                required = false,
+            ),
+            Builtin(
                 "mobile-hosting",
                 "手机联机托管 · 实验性",
                 "在适配版本中，可从游戏多人入口或使用 /mobilehost 创建房间。",

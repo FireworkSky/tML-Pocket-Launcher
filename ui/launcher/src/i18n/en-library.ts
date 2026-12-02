@@ -159,6 +159,9 @@ const english: Record<string, string> = {
   '适配 Android 不支持的桌面控制台操作；日志由启动器管理。':
     'Adapts desktop console operations for Android. The launcher manages logs.',
   '120 FPS 呈现': '120 FPS rendering',
+  性能优化套件: 'Performance optimization suite',
+  '首次启用时使用推荐的内存回收、绘制与粒子优化配置。可在当前实例的 userdata/PerfConfig.json 中调整。':
+    'Starts with recommended settings for garbage collection, rendering, and particles. Adjust them in the current instance’s userdata/PerfConfig.json.',
   '保持 60 Hz 游戏逻辑，提高前台绘制上限；不支持的时序会自动回退。':
     'Raises the rendering cap in the foreground while keeping game logic at 60 Hz, with automatic fallback when needed.',
   帧率显示: 'FPS display',
