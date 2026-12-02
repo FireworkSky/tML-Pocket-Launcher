@@ -61,6 +61,12 @@ const settings: Record<string, string> = {
   默认: 'Default',
   泰拉风: 'Terraria Style',
   玻璃风: 'Glass Style',
+  液态玻璃: 'Liquid Glass',
+  调整液态玻璃: 'Adjust Liquid Glass',
+  背景模糊: 'Background blur',
+  高光强度: 'Highlight intensity',
+  折射强度: 'Refraction strength',
+  边缘色散: 'Edge dispersion',
   启动器方向: 'Launcher Orientation',
   '默认横屏，切换后保留当前页面。':
     'Defaults to landscape. Changing the orientation keeps the current page open.',

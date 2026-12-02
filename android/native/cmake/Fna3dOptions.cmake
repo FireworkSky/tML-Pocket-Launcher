@@ -11,8 +11,9 @@ add_subdirectory("${LIBS_DIR}/FNA3D" "${CMAKE_BINARY_DIR}/external/FNA3D")
 # can configure concurrently against the same pinned FNA3D checkout.
 set(fna_overlay "${CMAKE_CURRENT_BINARY_DIR}/fna3d-android")
 set(fna_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-android-vulkan.patch")
+set(fna_perf_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-android-vulkan-perf.patch")
 set(gles_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-android-gles.patch")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${fna_patch}" "${gles_patch}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${fna_patch}" "${fna_perf_patch}" "${gles_patch}")
 get_target_property(fna_sources FNA3D SOURCES)
 foreach(source src/FNA3D.c src/FNA3D_Driver_SDL.c src/FNA3D_Driver_OpenGL.c)
     configure_file("${LIBS_DIR}/FNA3D/${source}" "${fna_overlay}/${source}" COPYONLY)
@@ -27,6 +28,11 @@ list(APPEND mojo_sources "${fna_overlay}/${mojo_source}")
 set_property(TARGET mojoshader PROPERTY SOURCES "${mojo_sources}")
 execute_process(
     COMMAND "${GIT_EXECUTABLE}" --git-dir=.unused-git-dir apply --ignore-space-change "${fna_patch}" "${gles_patch}"
+    WORKING_DIRECTORY "${fna_overlay}"
+    COMMAND_ERROR_IS_FATAL ANY
+)
+execute_process(
+    COMMAND "${GIT_EXECUTABLE}" --git-dir=.unused-git-dir apply --ignore-space-change "${fna_perf_patch}"
     WORKING_DIRECTORY "${fna_overlay}"
     COMMAND_ERROR_IS_FATAL ANY
 )

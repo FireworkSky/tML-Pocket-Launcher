@@ -1,6 +1,7 @@
 using System;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using ReLogic.Graphics;
 using Terraria;
 using Terraria.GameContent;
 using Terraria.GameInput;
@@ -12,6 +13,8 @@ internal static class MobilePerformanceHud
 	private static int mode;
 	private static long nextRefresh;
 	private static string[] lines = Array.Empty<string>();
+	private static float cachedLineWidth;
+	private static DynamicSpriteFont cachedLineFont;
 	internal static readonly PerformanceHudDrag Drag = new();
 	private static ulong lastDraw;
 	private static bool hasBounds;
@@ -54,17 +57,24 @@ internal static class MobilePerformanceHud
 			return;
 		}
 		long now = Environment.TickCount64;
+		var font = FontAssets.MouseText.Value;
+		bool refreshed = false;
 		if (now >= nextRefresh) {
 			Refresh();
 			nextRefresh = now + 250;
+			refreshed = true;
+		}
+		if (refreshed || !ReferenceEquals(cachedLineFont, font)) {
+			float measured = 0f;
+			foreach (string line in lines) measured = Math.Max(measured, font.MeasureString(line).X);
+			cachedLineWidth = measured;
+			cachedLineFont = font;
 		}
 
-		var font = FontAssets.MouseText.Value;
 		int screenWidth = PlayerInput.RealScreenWidth, screenHeight = PlayerInput.RealScreenHeight;
 		var safe = new MobileInventoryLayout(screenWidth, screenHeight).SafeViewport;
 		float scale = MathHelper.Clamp(screenHeight / 720f, .75f, 1.5f);
-		float width = 0;
-		foreach (string line in lines) width = Math.Max(width, font.MeasureString(line).X);
+		float width = cachedLineWidth;
 		int basePadding = (int)(10 * scale);
 		int baseWidth = (int)Math.Ceiling(width * scale) + basePadding * 2;
 		int baseHeight = (int)(font.LineSpacing * scale) * lines.Length + basePadding * 2;
@@ -93,8 +103,11 @@ internal static class MobilePerformanceHud
 			batch.Draw(pixel, new Rectangle(bounds.X, bounds.Y, bounds.Width, Math.Max(1, padding / 5)), new Color(109, 188, 200));
 		}
 		Vector2 position = new(bounds.X + padding, bounds.Y + padding);
+		Vector2 shadowOffset = new(1.5f * scale, 1.5f * scale);
+		Color shadowColor = new(0, 0, 0, 200);
 		foreach (string line in lines) {
-			Utils.DrawBorderString(batch, line, position, Color.White, scale);
+			batch.DrawString(font, line, position + shadowOffset, shadowColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+			batch.DrawString(font, line, position, Color.White, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
 			position.Y += lineHeight;
 		}
 	}

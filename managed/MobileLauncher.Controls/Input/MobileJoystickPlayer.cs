@@ -1,4 +1,5 @@
 using Microsoft.Xna.Framework;
+using System.Collections.Generic;
 using Microsoft.Xna.Framework.Input;
 using Terraria;
 using Terraria.GameInput;
@@ -128,11 +129,27 @@ public class MobileJoystickPlayer
 		if (mobileBag) CursorUseApplied = MobileInventorySystem.ApplyCursorUse(player);
 	}
 
+	// Enum.TryParse allocates and is slow; re-parse only when the binding list changes.
+	private static List<string> cachedBindingsRef;
+	private static string[] cachedBindingsRaw = System.Array.Empty<string>();
+	private static Keys[] cachedBindingKeys = System.Array.Empty<Keys>();
+
 	private static bool KeyboardUseItemHeld()
 	{
 		var bindings = PlayerInput.CurrentProfile.InputModes[InputMode.Keyboard].KeyStatus["MouseLeft"];
-		foreach (string binding in bindings) {
-			if (System.Enum.TryParse(binding, out Keys key) && Main.keyState.IsKeyDown(key)) return true;
+		bool unchanged = ReferenceEquals(bindings, cachedBindingsRef) && cachedBindingsRaw.Length == bindings.Count;
+		for (int i = 0; unchanged && i < bindings.Count; i++)
+			unchanged = string.Equals(bindings[i], cachedBindingsRaw[i], System.StringComparison.Ordinal);
+		if (!unchanged) {
+			var keys = new List<Keys>(bindings.Count);
+			foreach (string binding in bindings)
+				if (System.Enum.TryParse(binding, out Keys key)) keys.Add(key);
+			cachedBindingsRef = bindings;
+			cachedBindingsRaw = bindings.ToArray();
+			cachedBindingKeys = keys.ToArray();
+		}
+		foreach (Keys key in cachedBindingKeys) {
+			if (Main.keyState.IsKeyDown(key)) return true;
 		}
 		return false;
 	}

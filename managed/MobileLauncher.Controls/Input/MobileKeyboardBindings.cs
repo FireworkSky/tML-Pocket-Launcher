@@ -17,6 +17,8 @@ internal static class MobileKeyboardBindings
 {
 	internal const string LauncherPrefix = "NATIVE_KEYBOARD_";
 	private static readonly HashSet<Keys> held = new();
+	private static readonly List<Keys> mergeBuffer = new(16);
+	private static readonly Keys[] singleEscape = { Keys.Escape };
 	private static readonly Dictionary<string, Keys> byName = Enum.GetValues<Keys>().Distinct()
 		.Where(key => key != Keys.None).ToDictionary(key => key.ToString(), StringComparer.Ordinal);
 	internal static readonly string[] Names = byName.Values.OrderBy(KeyGroup).ThenBy(key => key).Select(key => key.ToString()).ToArray();
@@ -35,7 +37,7 @@ internal static class MobileKeyboardBindings
 	{
 		KeyboardState keyboard = original();
 		return backAsEscape && keyboard.IsKeyUp(Keys.Escape)
-			? Merge(keyboard, new[] { Keys.Escape }) : keyboard;
+			? Merge(keyboard, singleEscape) : keyboard;
 	}
 
 	private static bool RouteBack()
@@ -75,7 +77,28 @@ internal static class MobileKeyboardBindings
 	internal static void Hold(string name) { if (name != null && byName.TryGetValue(name, out Keys key)) held.Add(key); }
 	internal static bool IsHeld(string name) => name != null && byName.TryGetValue(name, out Keys key) && held.Contains(key);
 	internal static KeyboardState Merge(KeyboardState keyboard, IEnumerable<Keys> keys)
-		=> new(keyboard.GetPressedKeys().Union(keys).ToArray());
+	{
+		mergeBuffer.Clear();
+		Keys[] pressed = keyboard.GetPressedKeys();
+		for (int i = 0; i < pressed.Length; i++) mergeBuffer.Add(pressed[i]);
+		foreach (Keys key in keys)
+		{
+			if (keyboard.IsKeyUp(key) && !mergeBuffer.Contains(key)) mergeBuffer.Add(key);
+		}
+		return new KeyboardState(mergeBuffer.ToArray());
+	}
+
+	private static KeyboardState MergeHeld(KeyboardState keyboard, HashSet<Keys> keys)
+	{
+		mergeBuffer.Clear();
+		Keys[] pressed = keyboard.GetPressedKeys();
+		for (int i = 0; i < pressed.Length; i++) mergeBuffer.Add(pressed[i]);
+		foreach (Keys key in keys)
+		{
+			if (keyboard.IsKeyUp(key)) mergeBuffer.Add(key);
+		}
+		return new KeyboardState(mergeBuffer.ToArray());
+	}
 
 	internal static void HandleInput(On_Main.orig_DoUpdate_HandleInput orig, Main self)
 	{
@@ -85,8 +108,19 @@ internal static class MobileKeyboardBindings
 		previousPhysical = merged ? physical : Main.oldKeyState;
 		previouslyMerged = merged;
 		physical = Main.keyState;
-		merged = Main.hasFocus && held.Any(key => physical.IsKeyUp(key));
-		if (merged) Main.keyState = Merge(physical, held);
+		merged = false;
+		if (Main.hasFocus && held.Count > 0)
+		{
+			foreach (Keys key in held)
+			{
+				if (physical.IsKeyUp(key))
+				{
+					merged = true;
+					break;
+				}
+			}
+		}
+		if (merged) Main.keyState = MergeHeld(physical, held);
 	}
 
 	internal static void Reset()

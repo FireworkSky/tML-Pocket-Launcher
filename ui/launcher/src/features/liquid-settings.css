@@ -1,0 +1,65 @@
+.theme-style-controls {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+  align-items: center;
+  justify-content: end;
+  max-width: 100%;
+}
+
+.theme-style-controls .liquid-settings-trigger {
+  width: 44px;
+  height: 44px;
+  margin-inline-end: 6px;
+}
+
+.liquid-settings-panel {
+  position: fixed;
+  z-index: 1200;
+  width: min(266px, calc(100vw - 20px));
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 6px 24px var(--glass-shadow);
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.liquid-settings-panel .range-control {
+  width: min(220px, 100%);
+}
+
+.liquid-settings-panel .button {
+  justify-self: end;
+}
+
+.appearance-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.appearance-pair > .setting-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+.appearance-pair .theme-style-controls {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  gap: 10px;
+}
+.appearance-pair .liquid-settings-trigger { margin: 0; }
+.appearance-pair .select-trigger { width: clamp(96px, 16vw, 144px); max-width: 100%; }
+@media (max-width: 440px) {
+  .appearance-pair > .setting-row { flex-wrap: wrap; }
+  .appearance-pair .select-trigger { margin-inline-start: auto; }
+}

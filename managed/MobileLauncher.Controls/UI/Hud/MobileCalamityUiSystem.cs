@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input.Touch;
@@ -19,11 +20,20 @@ public sealed partial class MobileCalamityUiSystem : MobileSystem
 	internal const string DifficultyAdapterId = "CalamityMod.Difficulty";
 	private const MobileInterfaceRegion DifficultyRegion = MobileInterfaceRegion.CalamityDifficulty;
 	private const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
-	private sealed record Meter(Type Ui, string Prefix, string Texture, int Frames, Func<bool> Visible, int TouchPadding);
+	private sealed record Meter(Type Ui, string Prefix, string Texture, int Frames, Func<bool> Visible, int TouchPadding,
+		FieldInfo TextureField, Func<float> GetPosX, Func<float> GetPosY, Action<float> SetPosX, Action<float> SetPosY,
+		Func<float> GetScale, Action<float> SetScale);
 	private static readonly List<Meter> meters = new();
 	private readonly List<IDisposable> hooks = new();
 	private static object config;
 	private static Type configType;
+	// Resolved once in PostSetupContent so the per-frame HUD checks avoid reflection lookups.
+	private static Type calamityPlayerType, calamityGlobalItemType;
+	private static int calamityPlayerIndex = -1;
+	private static Func<bool> getMeterPosLock, getConfigStealthMeter, getConfigChargeMeter, getConfigFlightBar;
+	private static Action<bool> setMeterPosLock;
+	private static Func<object, bool> getRageEnabled, getAdrenalineEnabled, getWearingRogueArmor, getUsesCharge;
+	private static Func<object, float> getRogueStealthMax;
 	private static MethodInfo save;
 	private static Func<Item, bool> isCalamityEnchanted;
 	private static bool drewDifficulty;
@@ -42,29 +52,74 @@ public sealed partial class MobileCalamityUiSystem : MobileSystem
 	internal static bool OwnsContact(int id) => id >= 0 && (id == finger || id == contactThisFrame);
 	internal static bool Dragging => finger >= 0;
 	internal static bool Locked {
-		get => !Available || (bool)configType.GetProperty("MeterPosLock").GetValue(config);
-		set { if (Available) { configType.GetProperty("MeterPosLock").SetValue(config, value); Save(); } }
+		get => !Available || getMeterPosLock == null || getMeterPosLock();
+		set { if (Available) { setMeterPosLock?.Invoke(value); Save(); } }
 	}
 	private static object Member(object instance, string name) => instance?.GetType().GetProperty(name, Flags)?.GetValue(instance)
 		?? instance?.GetType().GetField(name, Flags)?.GetValue(instance);
 	private static object CalamityPlayer { get {
+		if (calamityPlayerType == null) return null;
 		var players = Main.LocalPlayer.ModPlayers;
+		int index = calamityPlayerIndex;
+		if ((uint)index < (uint)players.Length && players[index].GetType() == calamityPlayerType) return players[index];
 		for (int i = 0; i < players.Length; i++) {
-			var player = players[i];
-			if (player.GetType().FullName == "CalamityMod.CalPlayer.CalamityPlayer") return player;
+			if (players[i].GetType() != calamityPlayerType) continue;
+			calamityPlayerIndex = i;
+			return players[i];
 		}
 		return null;
 	} }
-	private static bool PlayerFlag(string name) => Member(CalamityPlayer, name) is true;
-	private static bool ConfigFlag(string name) => Member(config, name) is true;
+	private static bool PlayerFlag(Func<object, bool> getter) => getter != null && CalamityPlayer is object player && getter(player);
+	private static bool ConfigFlag(Func<bool> getter) => getter?.Invoke() == true;
+	private static float StealthMax() => getRogueStealthMax != null && CalamityPlayer is object player ? getRogueStealthMax(player) : 0f;
 	private static bool ChargedItem() {
 		foreach (var global in Main.LocalPlayer.HeldItem.Globals)
-			if (global.GetType().FullName == "CalamityMod.Items.CalamityGlobalItem") return Member(global, "UsesCharge") is true;
+			if (global.GetType() == calamityGlobalItemType) return getUsesCharge != null && getUsesCharge(global);
 		return false;
+	}
+	private static Func<object, T> MemberGetter<T>(Type owner, string name) {
+		if (owner == null) return null;
+		PropertyInfo property = owner.GetProperty(name, Flags);
+		FieldInfo field = property == null ? owner.GetField(name, Flags) : null;
+		Type memberType = property?.PropertyType ?? field?.FieldType;
+		if (memberType == null || property != null && (property.GetMethod == null || property.GetMethod.IsStatic) || field != null && field.IsStatic) return null;
+		bool widen = typeof(T) == typeof(float) && memberType == typeof(double);
+		if (memberType != typeof(T) && !widen) return null;
+		var method = new DynamicMethod("MobileJoystick_" + name, typeof(T), new[] { typeof(object) }, owner, true);
+		ILGenerator il = method.GetILGenerator();
+		il.Emit(OpCodes.Ldarg_0);
+		il.Emit(OpCodes.Castclass, owner);
+		if (property != null) il.Emit(OpCodes.Callvirt, property.GetMethod); else il.Emit(OpCodes.Ldfld, field);
+		if (widen) il.Emit(OpCodes.Conv_R4);
+		il.Emit(OpCodes.Ret);
+		return (Func<object, T>)method.CreateDelegate(typeof(Func<object, T>));
+	}
+	private static Func<bool> ConfigBool(string name) {
+		PropertyInfo property = configType.GetProperty(name, Flags);
+		return property?.CanRead == true && property.PropertyType == typeof(bool)
+			? (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>), config, property.GetMethod) : null;
+	}
+	private static Action<bool> ConfigBoolSetter(string name) {
+		PropertyInfo property = configType.GetProperty(name, Flags);
+		return property?.CanWrite == true && property.PropertyType == typeof(bool)
+			? (Action<bool>)Delegate.CreateDelegate(typeof(Action<bool>), config, property.SetMethod) : null;
+	}
+	private static Func<float> ConfigFloat(PropertyInfo property) {
+		if (property?.CanRead != true) return null;
+		if (property.PropertyType == typeof(float)) return (Func<float>)Delegate.CreateDelegate(typeof(Func<float>), config, property.GetMethod);
+		return () => Convert.ToSingle(property.GetValue(config));
+	}
+	private static Action<float> ConfigFloatSetter(PropertyInfo property) {
+		if (property?.CanWrite != true) return null;
+		if (property.PropertyType == typeof(float)) return (Action<float>)Delegate.CreateDelegate(typeof(Action<float>), config, property.SetMethod);
+		return value => property.SetValue(config, Convert.ChangeType(value, property.PropertyType));
 	}
 	public override void PostSetupContent()
 	{
 		if (Main.dedServ || !ModLoader.TryGetMod("CalamityMod", out Mod calamity)) return;
+		calamityPlayerType = calamity.Code.GetType("CalamityMod.CalPlayer.CalamityPlayer");
+		calamityGlobalItemType = calamity.Code.GetType("CalamityMod.Items.CalamityGlobalItem");
+		calamityPlayerIndex = -1;
 		if (calamity.Code.GetType("CalamityMod.CalamityUtils")?.GetMethod("IsEnchanted", Flags, null, new[] { typeof(Item) }, null)
 			is { IsStatic: true } isEnchanted && isEnchanted.ReturnType == typeof(bool))
 			isCalamityEnchanted = isEnchanted.CreateDelegate<Func<Item, bool>>();
@@ -73,18 +128,33 @@ public sealed partial class MobileCalamityUiSystem : MobileSystem
 		configType = calamity.Code.GetType("CalamityMod.CalamityClientConfig");
 		config = configType?.GetProperty("Instance", Flags)?.GetValue(null) ?? configType?.GetField("Instance", Flags)?.GetValue(null);
 		if (config == null || configType.GetProperty("MeterPosLock") == null) { config = null; return; }
+		getMeterPosLock = ConfigBool("MeterPosLock");
+		setMeterPosLock = ConfigBoolSetter("MeterPosLock");
+		getConfigStealthMeter = ConfigBool("StealthMeter");
+		getConfigChargeMeter = ConfigBool("ChargeMeter");
+		getConfigFlightBar = ConfigBool("FlightBar");
+		getRageEnabled = MemberGetter<bool>(calamityPlayerType, "RageEnabled");
+		getAdrenalineEnabled = MemberGetter<bool>(calamityPlayerType, "AdrenalineEnabled");
+		getWearingRogueArmor = MemberGetter<bool>(calamityPlayerType, "wearingRogueArmor");
+		getRogueStealthMax = MemberGetter<float>(calamityPlayerType, "rogueStealthMax");
+		getUsesCharge = MemberGetter<bool>(calamityGlobalItemType, "UsesCharge");
 		save = calamity.Code.GetType("CalamityMod.CalamityMod")?.GetMethods(Flags).FirstOrDefault(m => m.Name == "SaveConfig" && m.GetParameters().Length == 1);
 		void Add(string typeName, string prefix, string texture, int frames, Func<bool> visible, int touchPadding = 0) {
 			Type type = calamity.Code.GetType(typeName);
+			PropertyInfo posX = configType.GetProperty(prefix + "PosX"), posY = configType.GetProperty(prefix + "PosY");
 			if (type?.GetMethod("Draw", Flags, null, new[] { typeof(SpriteBatch), typeof(Player) }, null) is { IsStatic: true }
-				&& type.GetField(texture, Flags) != null && configType.GetProperty(prefix + "PosX") != null && configType.GetProperty(prefix + "PosY") != null)
-				meters.Add(new(type, prefix, texture, frames, visible, touchPadding));
+				&& type.GetField(texture, Flags) is FieldInfo textureField && posX != null && posY != null) {
+				PropertyInfo scale = FindScaleProperty(prefix);
+				meters.Add(new(type, prefix, texture, frames, visible, touchPadding, textureField,
+					ConfigFloat(posX), ConfigFloat(posY), ConfigFloatSetter(posX), ConfigFloatSetter(posY),
+					ConfigFloat(scale), ConfigFloatSetter(scale)));
+			}
 		}
-		Add("CalamityMod.UI.Rippers.RipperUI", "RageMeter", "rageBorderTex", 1, () => PlayerFlag("RageEnabled"));
-		Add("CalamityMod.UI.Rippers.RipperUI", "AdrenalineMeter", "adrenBorderTex", 12, () => PlayerFlag("AdrenalineEnabled"));
+		Add("CalamityMod.UI.Rippers.RipperUI", "RageMeter", "rageBorderTex", 1, () => PlayerFlag(getRageEnabled));
+		Add("CalamityMod.UI.Rippers.RipperUI", "AdrenalineMeter", "adrenBorderTex", 12, () => PlayerFlag(getAdrenalineEnabled));
 		Add("CalamityMod.UI.StealthUI", "StealthMeter", "edgeTexture", 1,
-			() => ConfigFlag("StealthMeter") && PlayerFlag("wearingRogueArmor") && Convert.ToSingle(Member(CalamityPlayer, "rogueStealthMax") ?? 0f) > 0f);
-		Add("CalamityMod.UI.DraedonsArsenal.ChargeMeterUI", "ChargeMeter", "edgeTexture", 1, () => ConfigFlag("ChargeMeter") && ChargedItem());
+			() => ConfigFlag(getConfigStealthMeter) && PlayerFlag(getWearingRogueArmor) && StealthMax() > 0f);
+		Add("CalamityMod.UI.DraedonsArsenal.ChargeMeterUI", "ChargeMeter", "edgeTexture", 1, () => ConfigFlag(getConfigChargeMeter) && ChargedItem());
 		Add("CalamityMod.UI.FlightBar", "FlightBar", "borderTexture", 1, FlightBarVisible, touchPadding: 12);
 		RegisterLayoutAdapters();
 		foreach (Type type in meters.Select(m => m.Ui).Distinct()) {
@@ -98,7 +168,7 @@ public sealed partial class MobileCalamityUiSystem : MobileSystem
 	private static bool FlightBarVisible()
 	{
 		Player player = Main.LocalPlayer;
-		return ConfigFlag("FlightBar") && (player.wingsLogic > 0 && player.wingTimeMax > 0
+		return ConfigFlag(getConfigFlightBar) && (player.wingsLogic > 0 && player.wingTimeMax > 0
 			|| player.mount.Active && player.mount._data.flightTimeMax > 0 || player.carpet && !player.canCarpet);
 	}
 	private void RegisterDifficultyLayout(Assembly calamity)
@@ -143,9 +213,8 @@ public sealed partial class MobileCalamityUiSystem : MobileSystem
 	private static void RegisterLayoutAdapters()
 	{
 		foreach (Meter meter in meters) {
-			PropertyInfo scale = FindScaleProperty(meter);
-			Func<float> getScale = scale == null ? null : () => Convert.ToSingle(scale.GetValue(config));
-			Action<float> setScale = scale == null ? null : value => scale.SetValue(config, Convert.ChangeType(value, scale.PropertyType));
+			Func<float> getScale = meter.GetScale;
+			Action<float> setScale = meter.SetScale;
 			string nameKey = meter.Prefix switch {
 				"RageMeter" => "CalamityRage",
 				"AdrenalineMeter" => "CalamityAdrenaline",
@@ -158,35 +227,33 @@ public sealed partial class MobileCalamityUiSystem : MobileSystem
 		}
 	}
 	private static void SetLayoutEditing(bool editing) => layoutEditing = editing;
-	private static PropertyInfo FindScaleProperty(Meter meter)
+	private static PropertyInfo FindScaleProperty(string prefix)
 	{
 		foreach (string suffix in new[] { "Scale", "ScaleFactor" }) {
-			PropertyInfo property = configType.GetProperty(meter.Prefix + suffix, Flags);
+			PropertyInfo property = configType.GetProperty(prefix + suffix, Flags);
 			if (property?.CanRead == true && property.CanWrite && (property.PropertyType == typeof(float) || property.PropertyType == typeof(double))) return property;
 		}
 		return null;
 	}
 	private static void SetCenter(Meter meter, Vector2 center)
 	{
-		configType.GetProperty(meter.Prefix + "PosX").SetValue(config, center.X * 100f / PlayerInput.RealScreenWidth);
-		configType.GetProperty(meter.Prefix + "PosY").SetValue(config, center.Y * 100f / PlayerInput.RealScreenHeight);
+		meter.SetPosX?.Invoke(center.X * 100f / PlayerInput.RealScreenWidth);
+		meter.SetPosY?.Invoke(center.Y * 100f / PlayerInput.RealScreenHeight);
 	}
 	private static void DrawMeter(Action<SpriteBatch, Player> orig, SpriteBatch batch, Player player)
 	{
 		bool locked = Locked;
 		// Suppress Calamity's independent Mouse.GetState drag while our captured
 		// touch updates the same saved config. Desktop mouse behavior stays native.
-		if ((MobileTouchInput.UsingTouch && Available) || layoutEditing) configType.GetProperty("MeterPosLock").SetValue(config, true);
+		if ((MobileTouchInput.UsingTouch && Available) || layoutEditing) setMeterPosLock?.Invoke(true);
 		try { orig(batch, player); }
-		finally { if (Available) configType.GetProperty("MeterPosLock").SetValue(config, locked); }
+		finally { if (Available) setMeterPosLock?.Invoke(locked); }
 	}
 	private static Rectangle Bounds(Meter meter)
 	{
-		if (meter.Ui.GetField(meter.Texture, Flags)?.GetValue(null) is not Texture2D texture) return default;
-		float x = (float)configType.GetProperty(meter.Prefix + "PosX").GetValue(config);
-		float y = (float)configType.GetProperty(meter.Prefix + "PosY").GetValue(config);
-		Vector2 center = new(x * .01f * PlayerInput.RealScreenWidth, y * .01f * PlayerInput.RealScreenHeight);
-		float scale = FindScaleProperty(meter) is PropertyInfo scaleProperty ? Convert.ToSingle(scaleProperty.GetValue(config)) : 1f;
+		if (meter.TextureField?.GetValue(null) is not Texture2D texture) return default;
+		Vector2 center = new(meter.GetPosX() * .01f * PlayerInput.RealScreenWidth, meter.GetPosY() * .01f * PlayerInput.RealScreenHeight);
+		float scale = meter.GetScale?.Invoke() ?? 1f;
 		Vector2 size = new Vector2(texture.Width, texture.Height / meter.Frames) * (Main.UIScale * scale);
 		return Utils.CenteredRectangle(center, size);
 	}
@@ -241,5 +308,8 @@ public sealed partial class MobileCalamityUiSystem : MobileSystem
 		charger = factory = null; pluggedItem = null; syncPluggedItem = null; powerCellIcon = null;
 		computerApi = null; powerCellType = 0; consumedComputerClick = false;
 		config = null; configType = null; save = null; contactThisFrame = -1; layoutEditing = false;
+		calamityPlayerType = calamityGlobalItemType = null; calamityPlayerIndex = -1;
+		getMeterPosLock = getConfigStealthMeter = getConfigChargeMeter = getConfigFlightBar = null; setMeterPosLock = null;
+		getRageEnabled = getAdrenalineEnabled = getWearingRogueArmor = getUsesCharge = null; getRogueStealthMax = null;
 	}
 }

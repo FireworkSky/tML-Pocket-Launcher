@@ -134,7 +134,7 @@
 }
 .file-pathbar nav small {
   font-size: 11px;
-  opacity: 0.45;
+  color: var(--muted);
   white-space: nowrap;
 }
 .file-pathbar nav .button {
@@ -230,12 +230,12 @@
   width: 30px;
   height: 34px;
   border-radius: 8px;
-  background: #879ab614;
-  color: #8294b0;
+  background: var(--subtle);
+  color: var(--muted);
 }
 .file-entry-icon.directory {
-  color: #cfb472;
-  background: #c4a56714;
+  color: var(--warning);
+  background: var(--warning-bg);
 }
 .file-entry svg {
   width: 18px;
@@ -260,8 +260,8 @@
   white-space: nowrap;
 }
 .file-entry-copy small {
-  font-size: 10px;
-  opacity: 0.55;
+  font-size: 11px;
+  color: var(--muted);
 }
 .file-empty {
   display: grid;
@@ -269,7 +269,7 @@
   padding: 28px 16px;
   text-align: center;
   font-size: 13px;
-  opacity: 0.65;
+  color: var(--muted);
 }
 .file-empty small {
   font-size: 11px;
@@ -369,8 +369,8 @@
   gap: 6px;
   padding: 6px 10px;
   border-radius: 9px;
-  color: #d99787;
-  background: #cf614a14;
+  color: var(--warning);
+  background: var(--warning-bg);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
