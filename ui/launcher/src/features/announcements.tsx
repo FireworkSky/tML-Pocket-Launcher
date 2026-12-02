@@ -50,11 +50,12 @@ function readCache(key: string) {
 
 export function Announcements() {
   const { locale } = useTranslation();
-  return <NewsPanel key={locale} locale={locale} />;
+  const feedLocale = locale === 'zh-CN' ? locale : 'en';
+  return <NewsPanel key={feedLocale} locale={feedLocale} />;
 }
 
 function NewsPanel({ locale }: { locale: LauncherLocale }) {
-  const english = locale === 'en';
+  const { t } = useTranslation();
   const cacheKey = 'launcher.news.v1.' + locale;
   const [items, setItems] = useState(() => readCache(cacheKey));
   const [failed, setFailed] = useState(false);
@@ -112,21 +113,17 @@ function NewsPanel({ locale }: { locale: LauncherLocale }) {
     <section className="panel launcher-news">
       <div className="launcher-news-body">
         <Button className="quiet-action" onClick={retry}>
-          {english ? 'Refresh' : '刷新公告'}
+          {t('刷新公告')}
         </Button>
         {failed && (
           <p role="status">
             {items
-              ? english
-                ? 'Offline · showing saved updates.'
-                : '同步失败，正在显示上次保存的公告。'
-              : english
-                ? 'Could not load updates. Check your connection and retry.'
-                : '无法获取公告，请检查网络后重试。'}
+              ? t('同步失败，正在显示上次保存的公告。')
+              : t('无法获取公告，请检查网络后重试。')}
           </p>
         )}
-        {!failed && !items && <p role="status">{english ? 'Loading updates…' : '正在获取公告…'}</p>}
-        {items?.length === 0 && <p>{english ? 'No updates yet.' : '暂无更新公告。'}</p>}
+        {!failed && !items && <p role="status">{t('正在获取公告…')}</p>}
+        {items?.length === 0 && <p>{t('暂无更新公告。')}</p>}
         {items && (
           <ItemGrid items={items} minWidth={360}>
             {(item, index) => (

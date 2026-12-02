@@ -36,10 +36,11 @@ class LauncherSettings(private val context: Context) {
         val language = when (read().optString("language")) {
             "zh-CN" -> Locale.SIMPLIFIED_CHINESE
             "en" -> Locale.ENGLISH
-            else -> if (context.resources.configuration.locales[0].language == "zh") {
-                Locale.SIMPLIFIED_CHINESE
-            } else {
-                Locale.ENGLISH
+            "ru" -> Locale.forLanguageTag("ru")
+            else -> when (context.resources.configuration.locales[0].language) {
+                "zh" -> Locale.SIMPLIFIED_CHINESE
+                "ru" -> Locale.forLanguageTag("ru")
+                else -> Locale.ENGLISH
             }
         }
         val configuration = Configuration(context.resources.configuration).apply { setLocale(language) }
@@ -53,7 +54,7 @@ class LauncherSettings(private val context: Context) {
             when (key) {
                 "controlTextureSource" -> require(value in listOf("drawn", "pe"))
                 "cpuScheduling" -> require(value in listOf("system", "performance"))
-                "language" -> require(value in listOf("system", "zh-CN", "en"))
+                "language" -> require(value in listOf("system", "zh-CN", "en", "ru"))
                 "theme" -> require(value in listOf("dark", "light", "system", "tml"))
                 "themeStyle" -> require(value in listOf("default", "tml"))
                 "orientation" -> require(value in listOf("landscape", "portrait"))

@@ -31,7 +31,7 @@ export function describeModResolutionError(
 export function useModActions() {
   const { t, locale } = useTranslation();
   const actions = useGameActions();
-  const joinMods = (names: string[]) => names.join(locale === 'en' ? ', ' : '、');
+  const joinMods = (names: string[]) => names.join(locale !== 'zh-CN' ? ', ' : '、');
   const {
     state,
     installed,

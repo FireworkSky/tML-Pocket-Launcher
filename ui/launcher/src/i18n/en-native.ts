@@ -454,15 +454,15 @@ const detailMessages = [
   ['{detail} 请求受限，请稍后重试；仍可导入本地 ZIP', '{detail} is rate-limiting requests. Try again later or import a local ZIP.'],
 ].map(([source, translation]) => {
   const [prefix, suffix] = source.split('{detail}');
-  return { prefix, suffix, translation };
+  return { source, prefix, suffix, translation };
 });
 
-export function translateNativeDetail(message: string): string {
+export function translateNativeDetail(message: string, overrides?: Record<string, string>): string {
   if (!/[\u3400-\u9fff]/.test(message)) return message;
-  for (const { prefix, suffix, translation } of detailMessages) {
+  for (const { source, prefix, suffix, translation } of detailMessages) {
     if (message.startsWith(prefix) && message.endsWith(suffix) && message.length > prefix.length + suffix.length) {
       const detail = message.slice(prefix.length, message.length - suffix.length);
-      return translation.replace('{detail}', () => detail);
+      return (overrides?.[source] || translation).replace('{detail}', () => detail);
     }
   }
   return message;

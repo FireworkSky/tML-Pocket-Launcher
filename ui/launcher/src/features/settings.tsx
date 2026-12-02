@@ -188,6 +188,7 @@ function Appearance() {
                 ['system', t('跟随系统')],
                 ['zh-CN', '简体中文'],
                 ['en', 'English'],
+                ['ru', 'Русский'],
               ]}
               value={prefs.language}
               onChange={(language) => {
