@@ -63,7 +63,7 @@ internal class LauncherController(private val context: Context) {
     private fun currentInstallation() = installer.installation(instances.versionId())
     private var migratedTouchMod: File? = null
     private val patches = PatchRepository(File(context.filesDir, "patches"))
-    private val client = TmlReleaseClient(TmlReleaseSource.forCountry(
+    private val client get() = TmlReleaseClient(TmlReleaseSource.forCountry(
         runCatching { context.getSystemService(TelephonyManager::class.java)?.networkCountryIso }.getOrNull(),
         Resources.getSystem().configuration.locales[0].country,
     ))
@@ -523,18 +523,32 @@ internal class LauncherController(private val context: Context) {
                     }
                     val number = params.optInt("page", 1)
                     var pinnedOnly = false
+                    fun readPage(provider: TmlReleaseClient): TmlReleasePage {
+                        try {
+                            val page = provider.releases(number, cancelled)
+                            if (number != 1 || page.releases.isNotEmpty() || provider.source != TmlReleaseSource.GITEE) return page
+                        } catch (error: java.io.IOException) {
+                            if (provider.source != TmlReleaseSource.GITEE || number != 1 || cancelled() || Thread.currentThread().isInterrupted) throw error
+                        }
+                        return provider.giteeWebCatalog(cancelled)
+                    }
                     val page = try {
-                        catalogClient.releases(number, cancelled)
+                        readPage(catalogClient)
                     } catch (first: java.io.IOException) {
                         if (number != 1 || cancelled() || Thread.currentThread().isInterrupted) throw first
-                        val alternate = TmlReleaseClient(TmlReleaseSource.entries.first { it != catalogClient.source })
-                        try {
-                            alternate.releases(1, cancelled).also { catalogClient = alternate }
-                        } catch (second: java.io.IOException) {
-                            if (cancelled() || Thread.currentThread().isInterrupted) throw second
+                        if (params.optString("source", "auto") == "auto") {
+                            val alternate = TmlReleaseClient(TmlReleaseSource.entries.first { it != catalogClient.source })
+                            try {
+                                readPage(alternate).also { catalogClient = alternate }
+                            } catch (second: java.io.IOException) {
+                                if (cancelled() || Thread.currentThread().isInterrupted) throw second
+                                pinnedOnly = true
+                                TmlReleasePage(if (catalogClient.source == TmlReleaseSource.GITEE) TmlReleaseClient.verifiedGiteeReleases() else listOf(catalogClient.source.defaultRelease()), false)
+                            }
+                        } else if (catalogClient.source == TmlReleaseSource.GITEE) {
                             pinnedOnly = true
-                            TmlReleasePage(listOf(catalogClient.source.defaultRelease()), false)
-                        }
+                            TmlReleasePage(TmlReleaseClient.verifiedGiteeReleases(), false)
+                        } else throw first
                     }
                     page.releases.forEach { releases[catalogClient.source.key(it.id)] = it }
                     JSONObject()
@@ -1044,14 +1058,11 @@ internal class LauncherController(private val context: Context) {
                     if (total > 0) (done * 100 / total).toInt() else -1)
             }
         }
-        try {
-            return fetch(client, release)
-        } catch (e: TmlReleaseClient.DownloadException) {
-            if (release.tag != TmlReleaseSource.DEFAULT_TAG || cancelled() ||
-                e.reason !in setOf(TmlReleaseClient.DownloadError.NETWORK, TmlReleaseClient.DownloadError.HTTP)) throw e
-            val other = TmlReleaseClient(TmlReleaseSource.entries.first { it != client.source })
-            return fetch(other, other.source.defaultRelease())
+        val asset = java.net.URI(release.downloadUrl)
+        require(asset.scheme == "https" && asset.host.equals(java.net.URI(client.source.defaultRelease().downloadUrl).host, ignoreCase = true)) {
+            "发行包地址与所选下载源不一致，请刷新版本列表"
         }
+        return fetch(client, release)
     }
 
     private fun readState(): JSONObject {

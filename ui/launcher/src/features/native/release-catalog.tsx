@@ -33,7 +33,7 @@ export function NativeReleaseCatalog({ embedded = false }: { embedded?: boolean 
   const { installedVersions, importInfo } = useNativeActions(launcher);
   const downloads = useDownloads();
   const [sourceChoice, setSourceChoice] = useState(savedReleaseSource);
-  const regionalSource = nativeState?.releaseSource;
+  const [resolvedSource, setResolvedSource] = useState<string>();
   const [items, setItems] = useState<NativeRelease[]>([]);
   const [page, setPage] = useState(1);
   const pageSource = useRef<SourceChoice>(sourceChoice);
@@ -43,7 +43,8 @@ export function NativeReleaseCatalog({ embedded = false }: { embedded?: boolean 
   const [failure, setFailure] = useState<Error | string>();
   const failureMessage = failure instanceof Error ? t(failure.message) : failure && t(failure);
   const [channel, setChannel] = useState('all');
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
+  const requested = useRef(false);
   const bodyId = embedded ? 'game-release-downloads' : 'catalog-release-downloads';
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('latest');
@@ -64,6 +65,7 @@ export function NativeReleaseCatalog({ embedded = false }: { embedded?: boolean 
       });
       if (token !== generation.current) return;
       pageSource.current = result.source;
+      setResolvedSource(result.source === 'gitee' ? 'Gitee' : 'GitHub');
       setPinnedOnly(result.pinnedOnly);
       setItems((old) => {
         const previous = replace ? [] : old;
@@ -85,16 +87,23 @@ export function NativeReleaseCatalog({ embedded = false }: { embedded?: boolean 
     }
   };
   useEffect(() => {
-    void load(1);
     return () => {
       generation.current++;
       pending.current = false;
     };
   }, []);
+  const toggleDownloads = () => {
+    setExpanded(!expanded);
+    if (!expanded && !requested.current) {
+      requested.current = true;
+      void load(1);
+    }
+  };
   const changeSource = (value: string) => {
     if (value !== 'auto' && value !== 'gitee' && value !== 'github') return;
     if (sourceChoice === value || pending.current || nativeState?.busy) return;
     setSourceChoice(value);
+    setResolvedSource(undefined);
     setItems([]);
     setMore(false);
     setPage(1);
@@ -151,8 +160,9 @@ export function NativeReleaseCatalog({ embedded = false }: { embedded?: boolean 
     });
   return (
     <section className="release-catalog-inline" aria-label={t('tModLoader 发行版本')}>
+      <div className="release-sticky-tools">
       <header className="release-catalog-heading" data-expanded={expanded}>
-        <div><h2>{t('tModLoader 发行版本')}</h2><p role="status">{t(
+        <div><h2>{t('tModLoader 发行版本')}</h2><p role="status">{requested.current && t(
         more
           ? '{matches} 个匹配 · 已加载 {loaded} 个版本，可继续加载'
           : '{matches} 个匹配 · 已加载 {loaded} 个版本',
@@ -174,11 +184,9 @@ export function NativeReleaseCatalog({ embedded = false }: { embedded?: boolean 
             onClick={() => void load(1, true)}
           />}
         <Button className="release-disclosure" aria-expanded={expanded} aria-controls={bodyId}
-          onClick={() => setExpanded(open => !open)}>{t(expanded ? '收起下载' : '展开下载')}</Button>
+          onClick={toggleDownloads}>{t(expanded ? '收起下载' : '展开下载')}</Button>
       </header>
-      <div className="catalog-fold" id={bodyId} data-open={expanded} inert={!expanded} aria-hidden={!expanded}>
-        <div className="catalog-fold-clip"><div className="release-download-body">
-      <div className="release-filter-line" role="group" aria-label={t('搜索与筛选')}>
+      {expanded && <div className="release-filter-line" role="group" aria-label={t('搜索与筛选')}>
             {[
               ['all', '全部'],
               ['stable', '稳定版'],
@@ -212,15 +220,18 @@ export function NativeReleaseCatalog({ embedded = false }: { embedded?: boolean 
             options={[
               [
                 'auto',
-                regionalSource
-                  ? t('按地区自动（{source}）', { source: regionalSource })
+                sourceChoice === 'auto' && resolvedSource
+                  ? t('按地区自动（{source}）', { source: resolvedSource })
                   : t('按地区自动'),
               ],
               ['gitee', 'Gitee'],
               ['github', 'GitHub'],
             ]}
           />
+      </div>}
       </div>
+      <div className="catalog-fold" id={bodyId} data-open={expanded} inert={!expanded} aria-hidden={!expanded}>
+        <div className="catalog-fold-clip"><div className="release-download-body">
       {!embedded && <div className="resource-pack-actions">
         <Button onClick={installedVersions}>{t('版本管理')}</Button>
         <Button onClick={() => importInfo('tml')}>{t('导入 ZIP')}</Button>

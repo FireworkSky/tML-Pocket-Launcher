@@ -96,11 +96,24 @@
 .release-catalog-heading .resource-search svg { width: 16px; height: 16px; }
 .release-catalog-heading h2, .release-catalog-heading p { margin: 0; }
 .release-catalog-heading p { color: var(--muted); font-size: 12px; }
-.release-filter-line { display: grid; grid-template-columns: repeat(3, minmax(0, .8fr)) repeat(2, minmax(0, 1.6fr)); align-items: end; gap: clamp(2px, .8vw, 10px); }
-.release-filter-line .resource-channel { min-width: 0; padding-inline: 2px; white-space: nowrap; }
-.release-filter-line .release-filter-label { display: grid; min-width: 0; gap: 4px; color: var(--muted); font-size: 12px; }
-.release-filter-label .select-trigger { width: 100%; min-height: 44px; }
-.release-filter-line .select-trigger { min-width: 0; padding-inline: 5px; }
+.release-sticky-tools {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  align-self: start;
+  padding: 3px 5px;
+  background: var(--surface);
+}
+.release-sticky-tools .release-catalog-heading { gap: 5px; }
+.release-sticky-tools .release-catalog-heading h2 { font-size: 15px; }
+.release-sticky-tools .release-catalog-heading p { font-size: 11px; }
+.release-sticky-tools .release-catalog-heading p:empty { display: none; }
+.release-sticky-tools .release-disclosure, .release-sticky-tools .icon-button { height: 34px; min-height: 34px; }
+.release-filter-line { display: grid; grid-template-columns: repeat(3,minmax(0,.62fr)) repeat(2,minmax(0,1.8fr)); align-items: center; gap: clamp(2px,.65vw,8px); margin-top: 3px; }
+.release-filter-line .resource-channel { min-width: 0; height: 34px; min-height: 34px; padding-inline: 2px; white-space: nowrap; font-size: 12px; }
+.release-filter-line .release-filter-label { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 3px; min-width: 0; color: var(--muted); font-size: 11px; }
+.release-filter-label > span { grid-column: 2; grid-row: 1; white-space: nowrap; }
+.release-filter-label .select-trigger { grid-column: 1; grid-row: 1; width: 100%; height: 34px; min-height: 34px; min-width: 0; padding-inline: 4px; font-size: 12px; }
 .release-filter-line .select-trigger > span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .workshop-pinned-header {
   position: sticky;

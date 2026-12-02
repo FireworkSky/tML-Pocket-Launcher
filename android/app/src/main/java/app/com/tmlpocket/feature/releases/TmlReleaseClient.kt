@@ -18,6 +18,19 @@ class TmlReleaseClient(
         return parsePage(readCatalog("${source.catalog}?per_page=$PAGE_SIZE&page=$page", cancelled))
     }
 
+    fun giteeWebCatalog(cancelled: () -> Boolean): TmlReleasePage {
+        require(source == TmlReleaseSource.GITEE)
+        val body = readCatalog(GITEE_RELEASES, cancelled, "text/html")
+        val items = giteeLinks.findAll(body).map { it.groupValues[1] }.distinct().mapNotNull { tag ->
+            val parts = tag.drop(1).split('.').map { it.toLong() }
+            val id = parts.fold(0L) { key, part -> key * 1000 + part }
+            val known = verifiedGiteeReleases().firstOrNull { it.tag == tag }
+            known ?: TmlRelease(id, tag, tag, parts[2] == 2L, "$GITEE_RELEASES/download/$tag/tModLoader.zip", -1L, null)
+        }.toList()
+        if (items.isEmpty()) throw IOException("Gitee 发行网页没有可用的 tModLoader ZIP")
+        return TmlReleasePage(items, false)
+    }
+
     fun release(id: Long, cancelled: () -> Boolean = { false }): TmlRelease {
         require(id > 0)
         val body = readCatalog("${source.catalog}/$id", cancelled)
@@ -25,9 +38,9 @@ class TmlReleaseClient(
             .firstOrNull { it.id == id } ?: throw IOException("此发行版未提供 tModLoader ZIP")
     }
 
-    private fun readCatalog(address: String, cancelled: () -> Boolean): String {
+    private fun readCatalog(address: String, cancelled: () -> Boolean, accept: String = "application/json"): String {
         checkCancelled(cancelled)
-        val connection = connection(address)
+        val connection = connection(address).apply { setRequestProperty("Accept", accept) }
         try {
             checkResponse(connection)
             val body = connection.inputStream.use { input ->
@@ -92,6 +105,18 @@ class TmlReleaseClient(
 
     companion object {
         const val PAGE_SIZE = 30
+        private const val GITEE_RELEASES = "https://gitee.com/daohei/t-mod-loader-mobile/releases"
+        private val giteeLinks = Regex("""href=["']/daohei/t-mod-loader-mobile/releases/download/(v[0-9]{4}(?:\.[0-9]{1,3}){3})/tModLoader\.zip["']""")
+
+        fun verifiedGiteeReleases(): List<TmlRelease> = listOf(
+            TmlRelease(2026010003001L, "v2026.10.3.1", "v2026.10.3.1", false,
+                "$GITEE_RELEASES/download/v2026.10.3.1/tModLoader.zip", 61168136L,
+                "sha256:dea9c28d015997e2f6f4222f29112cf62d456d3be183b088421ef00bf30fd7d4"),
+            TmlRelease(2026010003000L, "v2026.10.3.0", "v2026.10.3.0", false,
+                "$GITEE_RELEASES/download/v2026.10.3.0/tModLoader.zip", 61167557L,
+                "sha256:d8b67ede131ab6e1d437fb3d3e7599044791f65ae752ebfdc5972bcf584709b3"),
+            TmlReleaseSource.GITEE.defaultRelease(),
+        )
 
         fun parsePage(body: String): TmlReleasePage {
             val array = JSONArray(body)
