@@ -1,5 +1,20 @@
 namespace MobileLauncher.Bootstrap.Platform;
 
+public enum AndroidThermalPressure
+{
+    Normal = 0,
+    Warm = 1,
+    Throttling = 2,
+}
+
+public enum AndroidGameStateMode
+{
+    None = 0,
+    GameplayInterruptible = 1,
+    GameplayUninterruptible = 2,
+    Content = 3,
+}
+
 public interface IAndroidBridge
 {
     string FilesDirectory { get; }
@@ -25,6 +40,18 @@ public interface IAndroidBridge
     void ShowToast(string message, bool longDuration = false);
 
     void ReportFrameRate(int fps) { }
+
+    void SetGameState(bool isLoading, AndroidGameStateMode mode = AndroidGameStateMode.GameplayInterruptible) { }
+
+    void ReportFrameWorkDuration(long targetDurationNanos, long actualDurationNanos) { }
+
+    AndroidThermalPressure GetThermalPressure() => AndroidThermalPressure.Normal;
+
+    float GetThermalHeadroom() => float.NaN;
+
+    bool IsFramePacingActive => false;
+
+    void SetTargetFrameRate(int fps) { }
 
     void SetStartupStatus(string title, string detail, int progressPercent = -1)
     {

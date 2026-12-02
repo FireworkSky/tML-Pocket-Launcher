@@ -56,6 +56,24 @@ public sealed class NullAndroidBridge : IAndroidBridge
     {
     }
 
+    public void SetGameState(bool isLoading, AndroidGameStateMode mode = AndroidGameStateMode.GameplayInterruptible)
+    {
+    }
+
+    public void ReportFrameWorkDuration(long targetDurationNanos, long actualDurationNanos)
+    {
+    }
+
+    public AndroidThermalPressure GetThermalPressure() => AndroidThermalPressure.Normal;
+
+    public float GetThermalHeadroom() => float.NaN;
+
+    public bool IsFramePacingActive => false;
+
+    public void SetTargetFrameRate(int fps)
+    {
+    }
+
     public bool HasPermission(string permission) => false;
 
     public void RequestPermission(string permission, int requestCode)

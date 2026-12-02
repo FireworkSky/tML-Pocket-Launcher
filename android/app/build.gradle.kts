@@ -92,6 +92,7 @@ android {
         externalNativeBuild {
             cmake {
                 arguments += listOf(
+                    "-DANDROID_STL=c++_shared",
                     "-DCMAKE_C_STANDARD=11",
                     "-DCMAKE_CXX_STANDARD=20"
                 )
@@ -165,6 +166,7 @@ android {
 
     buildFeatures {
         buildConfig = true
+        prefab = true
     }
 
     androidResources.ignoreAssetsPatterns.add("tmodloader-default")
@@ -180,6 +182,7 @@ android {
 dependencies {
     implementation("androidx.fragment:fragment:1.8.5")
     implementation(libs.webkit)
+    implementation(libs.games.frame.pacing)
     implementation(libs.commons.compress)
     implementation(libs.xz)
 }

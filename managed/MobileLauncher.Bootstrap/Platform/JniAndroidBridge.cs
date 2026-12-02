@@ -115,6 +115,26 @@ public sealed class JniAndroidBridge : IAndroidBridge
 
     public void ReportFrameRate(int fps) => NativeMethods.ReportFrameRate(fps);
 
+    public void SetGameState(bool isLoading, AndroidGameStateMode mode = AndroidGameStateMode.GameplayInterruptible) =>
+        _ = NativeMethods.SetGameState(isLoading ? 1 : 0, (int)mode);
+
+    public void ReportFrameWorkDuration(long targetDurationNanos, long actualDurationNanos) =>
+        NativeMethods.ReportFrameWork(targetDurationNanos, actualDurationNanos);
+
+    public AndroidThermalPressure GetThermalPressure() =>
+        NativeMethods.GetThermalPressure() switch
+        {
+            <= 0 => AndroidThermalPressure.Normal,
+            1 => AndroidThermalPressure.Warm,
+            _ => AndroidThermalPressure.Throttling,
+        };
+
+    public float GetThermalHeadroom() => NativeMethods.GetThermalHeadroom();
+
+    public bool IsFramePacingActive => NativeMethods.IsFramePacingActive() != 0;
+
+    public void SetTargetFrameRate(int fps) => NativeMethods.SetTargetFrameRate(fps);
+
     public bool HasPermission(string permission)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(permission);
@@ -317,6 +337,24 @@ public sealed class JniAndroidBridge : IAndroidBridge
 
         [DllImport("main", EntryPoint = "tml_pocket_bridge_report_frame_rate")]
         public static extern void ReportFrameRate(int fps);
+
+        [DllImport("main", EntryPoint = "tml_pocket_bridge_set_game_state")]
+        public static extern int SetGameState(int isLoading, int mode);
+
+        [DllImport("main", EntryPoint = "tml_pocket_bridge_report_frame_work")]
+        public static extern void ReportFrameWork(long targetDurationNanos, long actualDurationNanos);
+
+        [DllImport("main", EntryPoint = "tml_pocket_bridge_get_thermal_pressure")]
+        public static extern int GetThermalPressure();
+
+        [DllImport("main", EntryPoint = "tml_pocket_bridge_get_thermal_headroom")]
+        public static extern float GetThermalHeadroom();
+
+        [DllImport("main", EntryPoint = "tml_pocket_bridge_is_frame_pacing_active")]
+        public static extern int IsFramePacingActive();
+
+        [DllImport("main", EntryPoint = "tml_pocket_bridge_set_target_frame_rate")]
+        public static extern void SetTargetFrameRate(int fps);
 
         [DllImport("main", EntryPoint = "tml_pocket_bridge_has_permission")]
         public static extern int HasPermission([MarshalAs(UnmanagedType.LPUTF8Str)] string permission);
