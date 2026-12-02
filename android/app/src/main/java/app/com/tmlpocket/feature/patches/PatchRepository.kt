@@ -38,6 +38,13 @@ class PatchRepository(private val directory: File) {
                 false,
             ),
             Builtin(
+                "mobile-perf",
+                "性能优化套件",
+                "启用后自动应用已验证的移动端优化预设（低延迟 GC、合批与绘制快路径、大小核并行、资源缓存、屏外粒子剔除与温控预算），可在 userdata/PerfConfig.json 中按项微调。",
+                "0.2.0",
+                false,
+            ),
+            Builtin(
                 "mobile-hosting",
                 "手机联机托管 · 实验性",
                 "在适配版本中，可从游戏多人入口或使用 /mobilehost 创建房间。",
