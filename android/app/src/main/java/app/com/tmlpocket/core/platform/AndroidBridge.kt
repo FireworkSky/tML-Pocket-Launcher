@@ -1,6 +1,8 @@
 package app.com.tmlpocket.core.platform
 
 import android.app.Activity
+import android.app.GameManager
+import android.app.GameState
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -8,7 +10,12 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PerformanceHintManager
+import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
 import android.view.KeyEvent
 import app.com.tmlpocket.feature.game.GameActivity
 import java.lang.ref.WeakReference
@@ -17,6 +24,16 @@ import org.libsdl.app.SDLActivity
 /** Android implementation used by the CoreCLR-side JniAndroidBridge. */
 object AndroidBridge {
     private const val STATUS_TAG = "tMLPocketStatus"
+    private const val ADPF_TAG = "tMLPocketAdpf"
+    private const val THERMAL_POLL_INTERVAL_MS = 5000L
+    private const val THERMAL_FORECAST_SECONDS = 10
+    const val GAME_STATE_NONE = 0
+    const val GAME_STATE_GAMEPLAY_INTERRUPTIBLE = 1
+    const val GAME_STATE_GAMEPLAY_UNINTERRUPTIBLE = 2
+    const val GAME_STATE_CONTENT = 3
+    const val THERMAL_PRESSURE_NORMAL = 0
+    const val THERMAL_PRESSURE_WARM = 1
+    const val THERMAL_PRESSURE_THROTTLING = 2
     private const val EVENT_LIFECYCLE = 0
     private const val EVENT_TEXT = 1
     private const val EVENT_KEY = 2
@@ -44,22 +61,247 @@ object AndroidBridge {
     private var lastImeVisible: Boolean? = null
 
     @Volatile private var activityReference: WeakReference<Activity>? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val gameStateLock = Any()
+    private var startupLoading = false
+    private var managedLoading = false
+    private var currentGameMode = GAME_STATE_GAMEPLAY_INTERRUPTIBLE
+    private var lastAppliedLoading: Boolean? = null
+    private var lastAppliedMode: Int? = null
+
+    private val thermalLock = Any()
+    private var thermalPollingActive = false
+    private var lastThermalPollElapsedMs = 0L
+    private var lastThermalPressure = THERMAL_PRESSURE_NORMAL
+    private val thermalPollRunnable = object : Runnable {
+        override fun run() {
+            val active = synchronized(thermalLock) { thermalPollingActive }
+            if (!active) return
+            val activity = currentActivity() ?: return
+            pollThermalState(activity)
+            val stillActive = synchronized(thermalLock) { thermalPollingActive }
+            if (stillActive) {
+                mainHandler.postDelayed(this, THERMAL_POLL_INTERVAL_MS)
+            }
+        }
+    }
+
+    private val javaHintLock = Any()
+    private var javaHintSession: Any? = null
+    private var javaHintTid = 0
+    private var javaHintTargetNanos = 0L
+    private var javaHintUnavailable = false
 
     @JvmStatic
     fun attach(activity: Activity) {
         activityReference = WeakReference(activity)
         imeRequestedVisible = false
         lastImeVisible = null
+        synchronized(gameStateLock) {
+            startupLoading = false
+            managedLoading = false
+            currentGameMode = GAME_STATE_GAMEPLAY_INTERRUPTIBLE
+            lastAppliedLoading = null
+            lastAppliedMode = null
+        }
+        synchronized(thermalLock) {
+            thermalPollingActive = false
+            lastThermalPollElapsedMs = 0L
+            lastThermalPressure = THERMAL_PRESSURE_NORMAL
+        }
+        synchronized(javaHintLock) {
+            javaHintUnavailable = false
+        }
         NativeCoreClr.nativeRegisterBridgeActivity(activity)
     }
 
     @JvmStatic
     fun detach(activity: Activity) {
         if (activityReference?.get() === activity) {
+            stopThermalPolling()
+            closeJavaHintSession()
+            synchronized(gameStateLock) {
+                startupLoading = false
+                managedLoading = false
+                lastAppliedLoading = null
+                lastAppliedMode = null
+            }
             activityReference = null
             imeRequestedVisible = false
             NativeCoreClr.nativeClearBridgeActivity()
         }
+    }
+
+    fun onActivityResumed(activity: Activity) {
+        if (activityReference?.get() !== activity) return
+        NativeCoreClr.nativeSetAdpfPaused(false)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val delayMs = synchronized(thermalLock) {
+            thermalPollingActive = true
+            val now = SystemClock.elapsedRealtime()
+            val elapsed = if (lastThermalPollElapsedMs == 0L) THERMAL_POLL_INTERVAL_MS else now - lastThermalPollElapsedMs
+            (THERMAL_POLL_INTERVAL_MS - elapsed).coerceAtLeast(0L)
+        }
+        mainHandler.removeCallbacks(thermalPollRunnable)
+        mainHandler.postDelayed(thermalPollRunnable, delayMs)
+    }
+
+    fun onActivityPaused(activity: Activity) {
+        if (activityReference?.get() !== activity) return
+        NativeCoreClr.nativeSetAdpfPaused(true)
+        stopThermalPolling()
+    }
+
+    fun setStartupLoading(loading: Boolean) {
+        val activity = currentActivity()
+        synchronized(gameStateLock) {
+            startupLoading = loading
+            if (activity != null) applyGameStateLocked(activity)
+        }
+    }
+
+    @JvmStatic
+    fun setGameState(isLoading: Int, mode: Int): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return 0
+        val activity = currentActivity() ?: return -1
+        synchronized(gameStateLock) {
+            managedLoading = isLoading != 0
+            currentGameMode = mode
+            applyGameStateLocked(activity)
+        }
+        return 0
+    }
+
+    @JvmStatic
+    fun reportJavaHintWorkDuration(tid: Int, targetDurationNanos: Long, actualDurationNanos: Long): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return -1
+        if (tid <= 0 || targetDurationNanos <= 0L || actualDurationNanos <= 0L) return 0
+        synchronized(javaHintLock) {
+            if (javaHintUnavailable) return -1
+            val activity = currentActivity() ?: return -1
+            return runCatching {
+                var session = javaHintSession as? PerformanceHintManager.Session
+                if (session == null || javaHintTid != tid) {
+                    session?.close()
+                    javaHintSession = null
+                    val manager = activity.getSystemService(PerformanceHintManager::class.java)
+                    session = manager?.createHintSession(intArrayOf(tid), targetDurationNanos)
+                    if (session == null) {
+                        javaHintUnavailable = true
+                        return@runCatching -1
+                    }
+                    javaHintSession = session
+                    javaHintTid = tid
+                    javaHintTargetNanos = targetDurationNanos
+                    Log.i(ADPF_TAG, "Java PerformanceHintManager session created (tid=$tid, targetNs=$targetDurationNanos)")
+                } else if (javaHintTargetNanos != targetDurationNanos) {
+                    session.updateTargetWorkDuration(targetDurationNanos)
+                    Log.i(ADPF_TAG, "Java PerformanceHintManager target updated ($javaHintTargetNanos -> $targetDurationNanos ns)")
+                    javaHintTargetNanos = targetDurationNanos
+                }
+                session.reportActualWorkDuration(actualDurationNanos)
+                0
+            }.getOrElse { failure ->
+                Log.w(ADPF_TAG, "Java PerformanceHintManager failed; disabling fallback", failure)
+                closeJavaHintSessionLocked()
+                javaHintUnavailable = true
+                -1
+            }
+        }
+    }
+
+    internal fun classifyThermalPressure(headroom: Float, thermalStatus: Int): Int {
+        val headroomLevel =
+            if (headroom.isFinite() && headroom >= 0f) {
+                when {
+                    headroom >= 0.90f -> THERMAL_PRESSURE_THROTTLING
+                    headroom >= 0.75f -> THERMAL_PRESSURE_WARM
+                    else -> THERMAL_PRESSURE_NORMAL
+                }
+            } else {
+                THERMAL_PRESSURE_NORMAL
+            }
+        val statusLevel =
+            when {
+                thermalStatus >= PowerManager.THERMAL_STATUS_SEVERE -> THERMAL_PRESSURE_THROTTLING
+                thermalStatus >= PowerManager.THERMAL_STATUS_MODERATE -> THERMAL_PRESSURE_WARM
+                else -> THERMAL_PRESSURE_NORMAL
+            }
+        return maxOf(headroomLevel, statusLevel)
+    }
+
+    private fun applyGameStateLocked(activity: Activity) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val loading = startupLoading || managedLoading
+        val platformMode =
+            when (currentGameMode) {
+                GAME_STATE_NONE -> GameState.MODE_NONE
+                GAME_STATE_GAMEPLAY_UNINTERRUPTIBLE -> GameState.MODE_GAMEPLAY_UNINTERRUPTIBLE
+                GAME_STATE_CONTENT -> GameState.MODE_CONTENT
+                else -> GameState.MODE_GAMEPLAY_INTERRUPTIBLE
+            }
+        if (lastAppliedLoading == loading && lastAppliedMode == platformMode) return
+        val gameManager = activity.getSystemService(GameManager::class.java) ?: return
+        runCatching {
+            gameManager.setGameState(GameState(loading, platformMode))
+            lastAppliedLoading = loading
+            lastAppliedMode = platformMode
+            Log.i(ADPF_TAG, "GameManager.setGameState(isLoading=$loading, mode=$platformMode)")
+        }.onFailure { failure ->
+            Log.w(ADPF_TAG, "GameManager.setGameState failed", failure)
+        }
+    }
+
+    private fun pollThermalState(activity: Activity) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val now = SystemClock.elapsedRealtime()
+        synchronized(thermalLock) {
+            if (lastThermalPollElapsedMs != 0L && now - lastThermalPollElapsedMs < THERMAL_POLL_INTERVAL_MS) {
+                return
+            }
+            lastThermalPollElapsedMs = now
+        }
+        val powerManager = activity.getSystemService(PowerManager::class.java) ?: return
+        val status = runCatching { powerManager.currentThermalStatus }.getOrDefault(PowerManager.THERMAL_STATUS_NONE)
+        val headroom =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                runCatching { powerManager.getThermalHeadroom(THERMAL_FORECAST_SECONDS) }.getOrDefault(Float.NaN)
+            } else {
+                Float.NaN
+            }
+        val pressure = classifyThermalPressure(headroom, status)
+        NativeCoreClr.nativeUpdateThermalState(pressure, headroom)
+        val previous = synchronized(thermalLock) {
+            val prev = lastThermalPressure
+            lastThermalPressure = pressure
+            prev
+        }
+        if (previous != pressure) {
+            val formattedHeadroom = if (headroom.isFinite()) "%.2f".format(headroom) else "NaN"
+            Log.i(ADPF_TAG, "Thermal pressure changed: $previous -> $pressure (headroom=$formattedHeadroom, status=$status)")
+        }
+    }
+
+    private fun stopThermalPolling() {
+        synchronized(thermalLock) {
+            thermalPollingActive = false
+        }
+        mainHandler.removeCallbacks(thermalPollRunnable)
+    }
+
+    private fun closeJavaHintSession() {
+        synchronized(javaHintLock) {
+            closeJavaHintSessionLocked()
+        }
+    }
+
+    private fun closeJavaHintSessionLocked() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { (javaHintSession as? PerformanceHintManager.Session)?.close() }
+        }
+        javaHintSession = null
+        javaHintTid = 0
+        javaHintTargetNanos = 0L
     }
 
     @JvmStatic

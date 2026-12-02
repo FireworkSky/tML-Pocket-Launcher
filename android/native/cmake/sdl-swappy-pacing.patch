@@ -1,0 +1,442 @@
+diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
+index b4fe30f..d0cf4fa 100644
+--- a/src/gpu/vulkan/SDL_gpu_vulkan.c
++++ b/src/gpu/vulkan/SDL_gpu_vulkan.c
+@@ -34,6 +34,62 @@
+ #include "../SDL_sysgpu.h"
+ #include "../../events/SDL_windowevents_c.h"
+ 
++#ifdef SDL_PLATFORM_ANDROID
++#include <dlfcn.h>
++
++typedef int (*TmlSwappyIsEnabledConfigFn)(void);
++typedef void (*TmlSwappyVkDetermineDeviceExtensionsFn)(void *, Uint32, void *, Uint32 *, char **);
++typedef void (*TmlSwappyVkSetQueueFamilyIndexFn)(void *, void *, Uint32);
++typedef int (*TmlSwappyVkInitSwapchainFn)(void *, void *, Uint64, void *);
++typedef int (*TmlSwappyVkQueuePresentFn)(void *, const void *);
++typedef void (*TmlSwappyVkDestroySwapchainFn)(void *, Uint64);
++typedef void (*TmlSwappyVkDestroyDeviceFn)(void *);
++
++typedef struct VulkanSwappyBridge
++{
++    bool resolved;
++    TmlSwappyIsEnabledConfigFn isEnabledConfig;
++    TmlSwappyVkDetermineDeviceExtensionsFn determineDeviceExtensions;
++    TmlSwappyVkSetQueueFamilyIndexFn setQueueFamilyIndex;
++    TmlSwappyVkInitSwapchainFn initSwapchain;
++    TmlSwappyVkQueuePresentFn queuePresent;
++    TmlSwappyVkDestroySwapchainFn destroySwapchain;
++    TmlSwappyVkDestroyDeviceFn destroyDevice;
++} VulkanSwappyBridge;
++
++static const VulkanSwappyBridge *VULKAN_INTERNAL_GetSwappyBridge(void)
++{
++    static VulkanSwappyBridge bridge;
++    if (!bridge.resolved) {
++        void *mainLib = dlopen("libmain.so", RTLD_LAZY | RTLD_NOLOAD);
++        if (mainLib == NULL) {
++            mainLib = dlopen("libmain.so", RTLD_LAZY | RTLD_LOCAL);
++        }
++        if (mainLib != NULL) {
++            bridge.isEnabledConfig = (TmlSwappyIsEnabledConfigFn)dlsym(mainLib, "tml_swappy_is_enabled_config");
++            bridge.determineDeviceExtensions = (TmlSwappyVkDetermineDeviceExtensionsFn)dlsym(mainLib, "tml_swappy_vk_determine_device_extensions");
++            bridge.setQueueFamilyIndex = (TmlSwappyVkSetQueueFamilyIndexFn)dlsym(mainLib, "tml_swappy_vk_set_queue_family_index");
++            bridge.initSwapchain = (TmlSwappyVkInitSwapchainFn)dlsym(mainLib, "tml_swappy_vk_init_swapchain");
++            bridge.queuePresent = (TmlSwappyVkQueuePresentFn)dlsym(mainLib, "tml_swappy_vk_queue_present");
++            bridge.destroySwapchain = (TmlSwappyVkDestroySwapchainFn)dlsym(mainLib, "tml_swappy_vk_destroy_swapchain");
++            bridge.destroyDevice = (TmlSwappyVkDestroyDeviceFn)dlsym(mainLib, "tml_swappy_vk_destroy_device");
++            bridge.resolved = true;
++        }
++    }
++    if (!bridge.resolved ||
++        bridge.isEnabledConfig == NULL ||
++        bridge.determineDeviceExtensions == NULL ||
++        bridge.setQueueFamilyIndex == NULL ||
++        bridge.initSwapchain == NULL ||
++        bridge.queuePresent == NULL ||
++        bridge.destroySwapchain == NULL ||
++        bridge.destroyDevice == NULL) {
++        return NULL;
++    }
++    return &bridge;
++}
++#endif
++
+ #define VULKAN_INTERNAL_clamp(val, min, max) SDL_max(min, SDL_min(val, max))
+ 
+ // Global Vulkan Loader Entry Points
+@@ -760,6 +816,9 @@ typedef struct WindowData
+     SDL_GPUFence *inFlightFences[MAX_FRAMES_IN_FLIGHT];
+ 
+     Uint32 frameCounter;
++#ifdef SDL_PLATFORM_ANDROID
++    bool swappyActive;
++#endif
+ } WindowData;
+ 
+ typedef struct SwapchainSupportDetails
+@@ -3282,6 +3341,17 @@ static void VULKAN_INTERNAL_DestroySwapchain(
+     windowData->textureContainers = NULL;
+ 
+     if (windowData->swapchain) {
++#ifdef SDL_PLATFORM_ANDROID
++        if (windowData->swappyActive) {
++            const VulkanSwappyBridge *swappy = VULKAN_INTERNAL_GetSwappyBridge();
++            if (swappy != NULL) {
++                swappy->destroySwapchain(
++                    renderer->logicalDevice,
++                    (Uint64)(uintptr_t)windowData->swapchain);
++            }
++            windowData->swappyActive = false;
++        }
++#endif
+         renderer->vkDestroySwapchainKHR(
+             renderer->logicalDevice,
+             windowData->swapchain,
+@@ -4749,6 +4819,15 @@ static Uint32 VULKAN_INTERNAL_CreateSwapchain(
+ #endif
+     swapchainCreateInfo.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+     swapchainCreateInfo.presentMode = SDLToVK_PresentMode[windowData->presentMode];
++#ifdef SDL_PLATFORM_ANDROID
++    windowData->swappyActive = false;
++    {
++        const VulkanSwappyBridge *swappy = VULKAN_INTERNAL_GetSwappyBridge();
++        if (swappy != NULL && swappy->isEnabledConfig()) {
++            swapchainCreateInfo.presentMode = VK_PRESENT_MODE_FIFO_KHR;
++        }
++    }
++#endif
+     swapchainCreateInfo.clipped = VK_TRUE;
+     swapchainCreateInfo.oldSwapchain = VK_NULL_HANDLE;
+ 
+@@ -4919,6 +4998,24 @@ static Uint32 VULKAN_INTERNAL_CreateSwapchain(
+         }
+     }
+ 
++#ifdef SDL_PLATFORM_ANDROID
++    {
++        const VulkanSwappyBridge *swappy = VULKAN_INTERNAL_GetSwappyBridge();
++        if (swappy != NULL && swappy->isEnabledConfig()) {
++            void *nativeWindow = SDL_GetPointerProperty(
++                SDL_GetWindowProperties(windowData->window),
++                SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER,
++                NULL);
++            windowData->swappyActive =
++                swappy->initSwapchain(
++                    renderer->physicalDevice,
++                    renderer->logicalDevice,
++                    (Uint64)(uintptr_t)windowData->swapchain,
++                    nativeWindow) != 0;
++        }
++    }
++#endif
++
+     windowData->needsSwapchainRecreate = false;
+     return true;
+ }
+@@ -5544,6 +5641,15 @@ static void VULKAN_DestroyDevice(
+     SDL_DestroyMutex(renderer->descriptorSetLayoutFetchLock);
+     SDL_DestroyMutex(renderer->windowLock);
+ 
++#ifdef SDL_PLATFORM_ANDROID
++    {
++        const VulkanSwappyBridge *swappy = VULKAN_INTERNAL_GetSwappyBridge();
++        if (swappy != NULL) {
++            swappy->destroyDevice(renderer->logicalDevice);
++        }
++    }
++#endif
++
+     renderer->vkDestroyDevice(renderer->logicalDevice, NULL);
+     renderer->vkDestroyInstance(renderer->instance, NULL);
+ 
+@@ -11212,9 +11318,28 @@ static bool VULKAN_Submit(
+         presentInfo.pImageIndices = &presentData->swapchainImageIndex;
+         presentInfo.pResults = NULL;
+ 
++#ifdef SDL_PLATFORM_ANDROID
++        if (presentData->windowData->swappyActive) {
++            const VulkanSwappyBridge *swappy = VULKAN_INTERNAL_GetSwappyBridge();
++            if (swappy != NULL) {
++                presentResult = (VkResult)swappy->queuePresent(
++                    renderer->unifiedQueue,
++                    &presentInfo);
++            } else {
++                presentResult = renderer->vkQueuePresentKHR(
++                    renderer->unifiedQueue,
++                    &presentInfo);
++            }
++        } else {
++            presentResult = renderer->vkQueuePresentKHR(
++                renderer->unifiedQueue,
++                &presentInfo);
++        }
++#else
+         presentResult = renderer->vkQueuePresentKHR(
+             renderer->unifiedQueue,
+             &presentInfo);
++#endif
+ 
+         if (presentResult == VK_SUCCESS || presentResult == VK_SUBOPTIMAL_KHR || presentResult == VK_ERROR_OUT_OF_DATE_KHR) {
+             // If presenting, the swapchain is using the in-flight fence
+@@ -12158,21 +12283,109 @@ static Uint8 VULKAN_INTERNAL_CreateLogicalDevice(
+     deviceCreateInfo.pQueueCreateInfos = &queueCreateInfo;
+     deviceCreateInfo.enabledLayerCount = 0;
+     deviceCreateInfo.ppEnabledLayerNames = NULL;
+-    deviceCreateInfo.enabledExtensionCount = GetDeviceExtensionCount(
+-        &renderer->supports);
+-    deviceExtensions = SDL_stack_alloc(
+-        const char *,
+-        deviceCreateInfo.enabledExtensionCount);
+-    CreateDeviceExtensionArray(&renderer->supports, deviceExtensions);
+-    deviceCreateInfo.ppEnabledExtensionNames = deviceExtensions;
+-    deviceCreateInfo.pEnabledFeatures = &renderer->desiredDeviceFeatures;
++    {
++        Uint32 baseExtensionCount = GetDeviceExtensionCount(&renderer->supports);
++        Uint32 totalExtensionCount = baseExtensionCount;
++#ifdef SDL_PLATFORM_ANDROID
++        VkExtensionProperties *availExts = NULL;
++        Uint32 availExtCount = 0;
++        Uint32 swappyExtCount = 0;
++        char **swappyRequiredExts = NULL;
++        char *swappyRequiredExtsData = NULL;
++        const VulkanSwappyBridge *swappy = VULKAN_INTERNAL_GetSwappyBridge();
++        if (swappy != NULL && swappy->isEnabledConfig()) {
++            if (renderer->vkEnumerateDeviceExtensionProperties(
++                    renderer->physicalDevice,
++                    NULL,
++                    &availExtCount,
++                    NULL) == VK_SUCCESS &&
++                availExtCount > 0) {
++                availExts = (VkExtensionProperties *)SDL_malloc(
++                    availExtCount * sizeof(VkExtensionProperties));
++                if (availExts != NULL &&
++                    renderer->vkEnumerateDeviceExtensionProperties(
++                        renderer->physicalDevice,
++                        NULL,
++                        &availExtCount,
++                        availExts) == VK_SUCCESS) {
++                    swappy->determineDeviceExtensions(
++                        renderer->physicalDevice,
++                        availExtCount,
++                        availExts,
++                        &swappyExtCount,
++                        NULL);
++                    if (swappyExtCount > 0) {
++                        swappyRequiredExts = (char **)SDL_malloc(swappyExtCount * sizeof(char *));
++                        swappyRequiredExtsData = (char *)SDL_malloc(
++                            swappyExtCount * (VK_MAX_EXTENSION_NAME_SIZE + 1));
++                        if (swappyRequiredExts != NULL && swappyRequiredExtsData != NULL) {
++                            for (Uint32 i = 0; i < swappyExtCount; i += 1) {
++                                swappyRequiredExts[i] =
++                                    &swappyRequiredExtsData[i * (VK_MAX_EXTENSION_NAME_SIZE + 1)];
++                                swappyRequiredExts[i][0] = '\0';
++                            }
++                            swappy->determineDeviceExtensions(
++                                renderer->physicalDevice,
++                                availExtCount,
++                                availExts,
++                                &swappyExtCount,
++                                swappyRequiredExts);
++                        } else {
++                            swappyExtCount = 0;
++                        }
++                    }
++                }
++            }
++        }
++        deviceExtensions = (const char **)SDL_malloc(
++            (baseExtensionCount + swappyExtCount) * sizeof(const char *));
++        CreateDeviceExtensionArray(&renderer->supports, deviceExtensions);
++        for (Uint32 i = 0; i < swappyExtCount; i += 1) {
++            const char *candidate = swappyRequiredExts[i];
++            bool duplicate = false;
++            if (candidate == NULL || candidate[0] == '\0') {
++                continue;
++            }
++            for (Uint32 j = 0; j < totalExtensionCount; j += 1) {
++                if (SDL_strcmp(deviceExtensions[j], candidate) == 0) {
++                    duplicate = true;
++                    break;
++                }
++            }
++            if (!duplicate) {
++                deviceExtensions[totalExtensionCount++] = candidate;
++            }
++        }
++        deviceCreateInfo.enabledExtensionCount = totalExtensionCount;
++        deviceCreateInfo.ppEnabledExtensionNames = deviceExtensions;
++        deviceCreateInfo.pEnabledFeatures = &renderer->desiredDeviceFeatures;
+ 
+-    vulkanResult = renderer->vkCreateDevice(
+-        renderer->physicalDevice,
+-        &deviceCreateInfo,
+-        NULL,
+-        &renderer->logicalDevice);
+-    SDL_stack_free((void *)deviceExtensions);
++        vulkanResult = renderer->vkCreateDevice(
++            renderer->physicalDevice,
++            &deviceCreateInfo,
++            NULL,
++            &renderer->logicalDevice);
++        SDL_free((void *)deviceExtensions);
++        SDL_free(swappyRequiredExts);
++        SDL_free(swappyRequiredExtsData);
++        SDL_free(availExts);
++#else
++        deviceCreateInfo.enabledExtensionCount = baseExtensionCount;
++        deviceExtensions = SDL_stack_alloc(
++            const char *,
++            deviceCreateInfo.enabledExtensionCount);
++        CreateDeviceExtensionArray(&renderer->supports, deviceExtensions);
++        deviceCreateInfo.ppEnabledExtensionNames = deviceExtensions;
++        deviceCreateInfo.pEnabledFeatures = &renderer->desiredDeviceFeatures;
++
++        vulkanResult = renderer->vkCreateDevice(
++            renderer->physicalDevice,
++            &deviceCreateInfo,
++            NULL,
++            &renderer->logicalDevice);
++        SDL_stack_free((void *)deviceExtensions);
++#endif
++    }
+     CHECK_VULKAN_ERROR_AND_RETURN(vulkanResult, vkCreateDevice, 0);
+ 
+     // Load vkDevice entry points
+@@ -12190,6 +12403,18 @@ static Uint8 VULKAN_INTERNAL_CreateLogicalDevice(
+         0,
+         &renderer->unifiedQueue);
+ 
++#ifdef SDL_PLATFORM_ANDROID
++    {
++        const VulkanSwappyBridge *swappy = VULKAN_INTERNAL_GetSwappyBridge();
++        if (swappy != NULL && swappy->isEnabledConfig()) {
++            swappy->setQueueFamilyIndex(
++                renderer->logicalDevice,
++                renderer->unifiedQueue,
++                renderer->queueFamilyIndex);
++        }
++    }
++#endif
++
+     return 1;
+ }
+ 
+diff --git a/src/video/android/SDL_androidgl.c b/src/video/android/SDL_androidgl.c
+index 20ba62e..f3cec18 100644
+--- a/src/video/android/SDL_androidgl.c
++++ b/src/video/android/SDL_androidgl.c
+@@ -55,6 +55,17 @@ typedef bool (*OSMesaIsInitializedFn)(void);
+ typedef bool (*OSMesaInitFn)(ANativeWindow *);
+ typedef void (*OSMesaSwapBuffersFn)(void);
+ typedef SDL_FunctionPointer (*OSMesaGetProcAddressFn)(const char *);
++typedef int (*TmlSwappyGlInitFn)(void *);
++typedef int (*TmlSwappyGlSwapFn)(void *, void *, void *);
++typedef void (*TmlSwappyGlDestroyFn)(void);
++
++typedef struct AndroidSwappyGLBridge
++{
++    bool resolved;
++    TmlSwappyGlInitFn init;
++    TmlSwappyGlSwapFn swap;
++    TmlSwappyGlDestroyFn destroy;
++} AndroidSwappyGLBridge;
+ 
+ static bool Android_IsOSMesaRequested(void)
+ {
+@@ -71,17 +82,39 @@ static bool Android_IsOSMesaRequested(void)
+ 
+ static void *Android_GetMainLibrary(void)
+ {
+-    static bool lookup_attempted;
+     static void *main_lib;
+ 
+-    if (!lookup_attempted) {
+-        lookup_attempted = true;
+-        main_lib = dlopen("libmain.so", RTLD_LAZY | RTLD_LOCAL);
++    if (!main_lib) {
++        main_lib = dlopen("libmain.so", RTLD_LAZY | RTLD_NOLOAD);
++        if (!main_lib) {
++            main_lib = dlopen("libmain.so", RTLD_LAZY | RTLD_LOCAL);
++        }
+     }
+ 
+     return main_lib;
+ }
+ 
++static const AndroidSwappyGLBridge *Android_GetSwappyGLBridge(void)
++{
++    static AndroidSwappyGLBridge bridge;
++
++    if (!bridge.resolved) {
++        void *main_lib = Android_GetMainLibrary();
++        if (main_lib) {
++            bridge.init = (TmlSwappyGlInitFn)dlsym(main_lib, "tml_swappy_gl_init");
++            bridge.swap = (TmlSwappyGlSwapFn)dlsym(main_lib, "tml_swappy_gl_swap");
++            bridge.destroy = (TmlSwappyGlDestroyFn)dlsym(main_lib, "tml_swappy_gl_destroy");
++            bridge.resolved = true;
++        }
++    }
++
++    if (!bridge.resolved || !bridge.init || !bridge.swap || !bridge.destroy) {
++        return NULL;
++    }
++
++    return &bridge;
++}
++
+ static bool Android_IsOSMesaInitialized(void)
+ {
+     static bool lookup_attempted;
+@@ -243,6 +276,12 @@ SDL_GLContext Android_GLES_CreateContext(SDL_VideoDevice *_this, SDL_Window *win
+     }
+ 
+     result = SDL_EGL_CreateContext(_this, window->internal->egl_surface);
++    if (result) {
++        const AndroidSwappyGLBridge *swappy = Android_GetSwappyGLBridge();
++        if (swappy) {
++            swappy->init(window->internal->native_window);
++        }
++    }
+ 
+     Android_UnlockActivityMutex();
+ 
+@@ -277,7 +316,23 @@ bool Android_GLES_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window)
+         }
+     }
+ 
+-    result = SDL_EGL_SwapBuffers(_this, window->internal->egl_surface);
++    {
++        const AndroidSwappyGLBridge *swappy = Android_GetSwappyGLBridge();
++        int swappy_rc = 0;
++        if (swappy && _this->egl_data && window && window->internal) {
++            swappy_rc = swappy->swap(
++                _this->egl_data->egl_display,
++                window->internal->egl_surface,
++                window->internal->native_window);
++        }
++        if (swappy_rc > 0) {
++            result = true;
++        } else if (swappy_rc < 0) {
++            result = SDL_EGL_SetError("unable to show color buffer in an OS-native window", "SwappyGL_swap");
++        } else {
++            result = SDL_EGL_SwapBuffers(_this, window->internal->egl_surface);
++        }
++    }
+ 
+     Android_UnlockActivityMutex();
+ 
+@@ -450,6 +505,13 @@ bool Android_GLES_DestroyContext(SDL_VideoDevice *_this, SDL_GLContext context)
+         return true;
+     }
+ 
++    {
++        const AndroidSwappyGLBridge *swappy = Android_GetSwappyGLBridge();
++        if (swappy) {
++            swappy->destroy();
++        }
++    }
++
+     return SDL_EGL_DestroyContext(_this, context);
+ }
+ 

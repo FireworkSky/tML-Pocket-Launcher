@@ -115,6 +115,7 @@ class GameActivity : SDLActivity() {
         updateStartupStatus(strings.getString(R.string.launch_prepare), -1)
         AndroidBridge.attach(this)
         bridgeAttached = true
+        AndroidBridge.setStartupLoading(true)
         val filter = IntentFilter(EDITOR_REJOIN)
         if (Build.VERSION.SDK_INT >= 33)
             registerReceiver(editorRejoin, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -215,6 +216,7 @@ class GameActivity : SDLActivity() {
     fun hideStartupStatus() {
         crashSession?.let { GameCrashReports.firstFrame(this, it) }
         startupVisible = false
+        if (bridgeAttached) AndroidBridge.setStartupLoading(false)
         updateGameWindowVisibility()
         launchProgress?.send(RESULT_FIRST_FRAME, null)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setTranslucent(false)
@@ -259,7 +261,10 @@ class GameActivity : SDLActivity() {
     override fun onPause() {
         mSurface?.releaseTouchMouse()
         overlay?.onPause()
-        if (bridgeAttached) AndroidBridge.postLifecycle(true)
+        if (bridgeAttached) {
+            AndroidBridge.onActivityPaused(this)
+            AndroidBridge.postLifecycle(true)
+        }
         super.onPause()
     }
 
@@ -267,7 +272,10 @@ class GameActivity : SDLActivity() {
         super.onResume()
         enterImmersiveMode()
         overlay?.onResume()
-        if (bridgeAttached) AndroidBridge.postLifecycle(false)
+        if (bridgeAttached) {
+            AndroidBridge.onActivityResumed(this)
+            AndroidBridge.postLifecycle(false)
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
