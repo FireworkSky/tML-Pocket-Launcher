@@ -30,6 +30,9 @@ class LauncherSettings(private val context: Context) {
                 if (preferences != null) {
                     for (key in INSTANCE_FIELDS) if (preferences.has(key)) result.put(key, preferences.get(key))
                 }
+                if (!result.has("managedMemoryMode")) {
+                    result.put("managedMemoryMode", legacyManagedMemoryMode(result))
+                }
             }
 
     fun localizedContext(): Context {
@@ -67,12 +70,15 @@ class LauncherSettings(private val context: Context) {
                 "highRefreshRate",
                 "vulkanDiagnostics",
                 "glesDiscardTargets",
+                "textureMemorySaving",
+                "textureOriginalsOnDisk",
                 "fixed1080p",
                 "autoBackup" -> require(value is Boolean)
                 "glass" -> require(value is Number && value.toInt() in 25..50)
                 "touchOpacity" -> require(value is Number && value.toInt() in 20..100)
                 "rendererPlugin" -> require(value is String && RendererSelection.isValidIdentity(value))
                 "renderResolutionPercent" -> require(value is Int && value in listOf(60, 75, 100))
+                "managedMemoryMode" -> require(value in listOf("default", "balanced", "aggressive"))
                 "background" -> require(value in listOf("none", "diy", "custom", "video"))
                 "backgroundTint" ->
                     require(value is String && Regex("^#[0-9a-fA-F]{6}$").matches(value))
@@ -108,6 +114,9 @@ class LauncherSettings(private val context: Context) {
         if (INSTANCE_FIELDS.any { patch.has(it) }) {
             val instances = GameStorage(context).instances()
             val scoped = instances.preferences()
+            if ((patch.has("textureMemorySaving") || patch.has("rendererPlugin")) && !scoped.has("managedMemoryMode")) {
+                scoped.put("managedMemoryMode", result.getString("managedMemoryMode"))
+            }
             for (key in INSTANCE_FIELDS) if (patch.has(key)) scoped.put(key, patch.get(key))
             instances.savePreferences(scoped)
         }
@@ -118,6 +127,14 @@ class LauncherSettings(private val context: Context) {
     }
 
     companion object {
-        val INSTANCE_FIELDS = setOf("rendererPlugin", "renderResolutionPercent", "fixed1080p", "highRefreshRate", "vulkanDiagnostics", "glesDiscardTargets", "cpuScheduling", "launchArguments", "autoBackup", "controlTextureSource")
+        private fun legacyManagedMemoryMode(preferences: JSONObject) =
+            if (preferences.optBoolean("textureMemorySaving") && preferences.optString("rendererPlugin", "native") == "native")
+                "aggressive" else "default"
+
+        val INSTANCE_FIELDS = setOf(
+            "rendererPlugin", "renderResolutionPercent", "fixed1080p", "highRefreshRate", "vulkanDiagnostics",
+            "glesDiscardTargets", "textureMemorySaving", "textureOriginalsOnDisk", "managedMemoryMode",
+            "cpuScheduling", "launchArguments", "autoBackup", "controlTextureSource",
+        )
     }
 }

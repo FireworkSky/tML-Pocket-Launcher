@@ -27,7 +27,7 @@ managed/
   MobileLauncher.Bootstrap/      Assembly loading and Android compatibility
   MobileLauncher.Stores/         SteamKit2/GOG authentication and resource transport
   MobileLauncher.Patches/        Bundled tML touch, rendering and hosting adapters
-  MobileLauncher.Controls/       Embedded touch patch, localization and texture metadata
+  MobileLauncher.Gameplay/       In-game input, vanilla UI and mod compatibility patches
 scripts/
   build/                         Launcher publish and APK preparation
   checks/                        Repository and package verification
@@ -91,7 +91,7 @@ Keep only the current launcher implementation and its dependencies in the workin
 
 ## Touch system and bundled patches
 
-SDL forwards raw contacts directly to FNA. `MobileLauncher.Patches` adapts FNA polling and the Terraria menu pointer. `MobileLauncher.Controls` provides in-game dual joysticks, menus and inventory. Bootstrap loads both APK assemblies before the game entry point. The touch patch attaches and releases its systems on tML content load and unload.
+SDL forwards raw contacts directly to FNA. `MobileLauncher.Patches` adapts FNA polling and the Terraria menu pointer. `MobileLauncher.Gameplay` provides touch input, vanilla UI adaptations and mod-specific patches. Bootstrap loads both APK assemblies before the game entry point. The touch patch attaches and releases its systems on tML content load and unload.
 
 `LegacyTouchMod` moves previous MobileJoystick files to `userdata/Mods/.launcher-backup` and removes the old entry from the enabled list. The launcher editors and patch share `userdata/MobileControls.json`. On first use they can read the previous MobileJoystick settings from `userdata/ModConfigs`.
 

@@ -270,7 +270,7 @@ export function NativeGamesPage() {
 }
 
 type MobileTerrariaCandidate = {
-  status: 'unity' | 'unsupported' | 'signature-mismatch';
+  status: 'unity' | 'unsupported';
   packageName: string;
   channel: 'google-play' | 'google-play-jp';
   version: string;
@@ -375,20 +375,13 @@ function MobileTerrariaInspection() {
           }}
         />
       )}
-      {selected.status !== 'signature-mismatch' && (
-        <p>{t(selected.channel === 'google-play-jp' ? '日版签名已验证' : 'Google Play 版签名已验证')}</p>
-      )}
       <p>
         {t('已检测到 Terraria {version}，共 {count} 个 APK。', {
           version: selected.version || t('未知版本'),
           count: selected.apkCount.toLocaleString(locale),
         })}
       </p>
-      {selected.status === 'signature-mismatch' ? (
-        <p role="alert">
-          {t('已安装的 Terraria 与 Google Play 版使用了不同的签名证书。即使包名和版本号相同，第三方用自己的证书重新签名后，也会出现此提示。')}
-        </p>
-      ) : selected.status === 'unsupported' ? (
+      {selected.status === 'unsupported' ? (
         <p>{t('安装包缺少受支持的 Unity 资源容器。')}</p>
       ) : !result.targetTml ? (
         <p>{t('此 APK 未包含 Terraria PE 转换配置。')}</p>

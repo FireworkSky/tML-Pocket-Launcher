@@ -71,6 +71,7 @@ internal class LauncherController(private val context: Context) {
     private val stores = StoreRepository(context)
     private val steamDetails = SteamGameDetailsClient(File(context.cacheDir, "steam-details"))
     private val detailsWorker = Executors.newSingleThreadExecutor()
+    private val modUpdateWorker = Executors.newSingleThreadExecutor()
     private val filesWorker = Executors.newSingleThreadExecutor()
     private val fileBrowser = FileBrowserAccess(context)
     val settings = LauncherSettings(context)
@@ -203,6 +204,15 @@ internal class LauncherController(private val context: Context) {
             return
         }
         when (name) {
+            "workshop.checkMods" -> {
+                if (!closed) {
+                    modUpdateWorker.execute {
+                        val result = runCatching { stores.request(name, params) }
+                        main.post { if (!closed) reply(result) }
+                    }
+                }
+                return
+            }
             "logs",
             "storage",
             "terraria.mobile.inspect",
@@ -347,7 +357,6 @@ internal class LauncherController(private val context: Context) {
                     "patches.toggle",
                     "patches.delete",
                     "workshop.query",
-                    "workshop.checkMods",
                     "workshop.details",
                     "workshop.download",
                     "controls.save",
@@ -620,7 +629,6 @@ internal class LauncherController(private val context: Context) {
                     true
                 }
                 "workshop.query",
-                "workshop.checkMods",
                 "workshop.details" -> stores.request(name, params, cancelled, ::progress)
                 "workshop.download" -> {
                     val result = stores.request(name, params, cancelled, ::progress) as JSONObject
@@ -912,6 +920,7 @@ internal class LauncherController(private val context: Context) {
         launchWorker.shutdownNow()
         worker.shutdownNow()
         detailsWorker.shutdownNow()
+        modUpdateWorker.shutdownNow()
         filesWorker.shutdownNow()
     }
 
@@ -936,7 +945,7 @@ internal class LauncherController(private val context: Context) {
         val token = AtomicBoolean(false)
         cancellation = token
         emit()
-        val browsingWorkshop = name in setOf("workshop.query", "workshop.details", "workshop.checkMods")
+        val browsingWorkshop = name in setOf("workshop.query", "workshop.details")
         var refreshModsOnly = name == "mods.enable" && data.has("activeInstance")
         worker.execute {
             var result = runCatching {

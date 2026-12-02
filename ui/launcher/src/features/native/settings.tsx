@@ -3,6 +3,7 @@ import { Badge, Button, SettingRow, Switch } from '../../components/ui';
 import { Select } from '../../components/form-controls';
 import { useGameActions } from '../game-actions';
 import { nativeRequest } from '../../native/bridge';
+import type { NativePreferences } from '../../native/models';
 import { useTranslation } from '../../i18n';
 
 export function NativeRuntimeSettings() {
@@ -96,6 +97,9 @@ export function NativeRenderingSettings() {
   )
     ? selectedRenderer
     : 'native';
+  const preferences = nativeState?.preferences;
+  const save = (patch: Partial<NativePreferences>) =>
+    void nativeRequest('settings.save', { preferences: patch }).catch((error: Error) => notify(t(error.message)));
   return (
     <section className="settings-section">
       <h2>{t('游戏渲染')}</h2>
@@ -121,6 +125,13 @@ export function NativeRenderingSettings() {
           <SettingRow title={t('GLES 离屏渲染优化（实验）')} description={t('允许 GPU 跳过读取即将重绘的临时画面。下次启动游戏时生效。')}>
             <Switch label={t('GLES 离屏渲染优化（实验）')} checked={nativeState?.preferences.glesDiscardTargets === true}
               onChange={(glesDiscardTargets) => void nativeRequest('settings.save', { preferences: { glesDiscardTargets } })
+                .catch((error: Error) => notify(t(error.message)))} />
+          </SettingRow>
+        )}
+        {rendererSelection === 'native' && (
+          <SettingRow title={t('节省纹理内存（实验）')} description={t('支持 ASTC 的设备可压缩游戏和模组纹理。首次启动可能较慢，贴图细节可能略有变化。重启游戏后生效。')}>
+            <Switch label={t('节省纹理内存（实验）')} checked={nativeState?.preferences.textureMemorySaving === true}
+              onChange={(textureMemorySaving) => void nativeRequest('settings.save', { preferences: { textureMemorySaving } })
                 .catch((error: Error) => notify(t(error.message)))} />
           </SettingRow>
         )}
@@ -160,12 +171,67 @@ export function NativeRenderingSettings() {
           />
         </SettingRow>
       </div>
+      <h2>{t('低配性能设置')}</h2>
+      <div className="panel">
+        <SettingRow title={t('.NET 内存回收')} description={t('提高内存回收频率，减少游戏和模组的内存占用。回收更频繁时可能出现短暂停顿。')}>
+          <Select label={t('.NET 内存回收')} value={preferences?.managedMemoryMode ?? 'default'}
+            options={[[ 'default', t('系统默认') ], [ 'balanced', t('均衡') ], [ 'aggressive', t('更省内存') ]]}
+            onChange={(value) => save({ managedMemoryMode: value as NativePreferences['managedMemoryMode'] })} />
+        </SettingRow>
+        {rendererSelection === 'native' && preferences?.textureMemorySaving === true && (
+          <SettingRow title={t('纹理备份存到磁盘（实验）')} description={t('将原版及模组纹理的无损备份写入临时缓存，减少常驻内存。读取原像素时会产生额外磁盘访问。')}>
+            <Switch label={t('纹理备份存到磁盘（实验）')} checked={preferences?.textureOriginalsOnDisk === true}
+              onChange={(textureOriginalsOnDisk) => save({ textureOriginalsOnDisk })} />
+          </SettingRow>
+        )}
+        <p className="settings-note">{t('按实例保存，重启游戏后生效。')}</p>
+      </div>
     </section>
+  );
+}
+
+type TapSettings = { SingleTapLeftClick?: boolean };
+
+function SingleTapSetting() {
+  const { t } = useTranslation();
+  const [checked, setChecked] = useState<boolean>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    void nativeRequest<TapSettings>('controls.read').then(
+      (settings) => { if (active) setChecked(settings.SingleTapLeftClick === true); },
+      (failure: Error) => { if (active) setError(failure.message); },
+    );
+    return () => { active = false; };
+  }, []);
+
+  async function save(value: boolean) {
+    setSaving(true);
+    setError('');
+    try {
+      const settings = await nativeRequest<TapSettings>('controls.save', {
+        category: 'controls', settings: { SingleTapLeftClick: value },
+      });
+      setChecked(settings.SingleTapLeftClick === true);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Android 操作失败');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const title = t('单指点按映射为鼠标左键');
+  return (
+    <SettingRow title={title} description={error ? t(error) : t('直接触控时，单指轻点会在触点位置单击左键。下次启动游戏时生效。')}>
+      <Switch label={title} checked={checked === true} disabled={checked === undefined || saving} onChange={save} />
+    </SettingRow>
   );
 }
 
 export function NativeControlsSettings() {
   const { t } = useTranslation();
+  const { nativeState } = useGameActions();
   return (
     <section className="settings-section">
       <h2>{t('触控与输入')}</h2>
@@ -176,6 +242,7 @@ export function NativeControlsSettings() {
         >
           <Badge tone="green">{t('内置触控系统')}</Badge>
         </SettingRow>
+        <SingleTapSetting key={nativeState?.activeInstance} />
         <SettingRow title={t('文本输入')} description={t('游戏内使用 Android 系统键盘。')}>
           <Badge>{t('系统键盘')}</Badge>
         </SettingRow>

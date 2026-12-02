@@ -7,7 +7,7 @@
 | 项目 | 要求 |
 | --- | --- |
 | 设备 | Android 9 / API 28 及以上，arm64-v8a |
-| Terraria PE | 设备上已安装包名为 `com.and.games505.TerrariaPaid` 的 Terraria PE。启动器会检查包名及基础 APK／拆分 APK 的 Unity 资源结构 |
+| Terraria PE | 设备上已安装国际版（`com.and.games505.TerrariaPaid`）或日版（`jp.co.spikechunsoft.android.terrariajp`）Terraria PE。启动器会检查包名及基础 APK／拆分 APK 的 Unity 资源结构 |
 | 启动器 | 默认 Android Studio 和命令行构建均包含转换器与配置 |
 | tModLoader | 转换配置以 `2026.09.3.1` 为参考。启动器检查所选版本是否包含 PE 资源所需的着色器和纹理 |
 | 存储 | 转换前预留至少 2 GiB 可用空间。一次设备转换记录为 14,468 项资源约 704 MiB，实际占用随游戏版本和配置变化 |
@@ -23,7 +23,7 @@
 
 ## 安装包校验
 
-提取、转换前会检查包名、Google Play 版签名证书和 Unity 资源结构。用 MT 管理器安装的官方签名分包同样支持。转换期间仍会检查应用是否更新。转换记录包含来源包名，使用 PE 资源启动时会确认对应应用仍已安装。旧转换记录使用原有 Google Play 来源。
+安装检测按包名识别 Terraria PE。单个 APK 和 APKS 分包都需要先安装到同一 Android 用户空间。转换器会在基础 APK 和已安装的分包中查找所需的 Unity 资源。转换期间仍会检查应用是否更新。转换记录包含来源包名，使用 PE 资源启动时会确认对应应用仍已安装。旧转换记录使用原有 Google Play 来源。
 
 账户购买授权验证仍需发行方提供相应商店接口或接入支持。资源格式兼容性由目标转换配置和实际转换结果确定。
 

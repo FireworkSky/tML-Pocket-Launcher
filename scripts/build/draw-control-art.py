@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
-ASSETS = Path(__file__).resolve().parents[2] / "managed/MobileLauncher.Controls/Assets"
+ASSETS = Path(__file__).resolve().parents[2] / "managed/MobileLauncher.Gameplay/Assets"
 INK = "#202038"
 LIGHT = "#dcf2ff"
 BLUE = "#879cdb"

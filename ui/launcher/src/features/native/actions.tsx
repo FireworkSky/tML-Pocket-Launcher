@@ -217,7 +217,7 @@ export function useNativeActions(launcher: LauncherContextValue) {
             <p>{t('SteamKit2: LGPL-2.1-only。未修改的独立程序集，源码来自 SteamRE/SteamKit。')}</p>
             <p>
               {t(
-                'RotatingartLauncher 触摸、显示、帧率、控制台与联机适配：GPL-3.0，源码位于 external/tML-Pocket-Patches。MobileJoystick 作者为 yu，游戏补丁源码和素材来源见 managed/MobileLauncher.Controls。',
+                'RotatingartLauncher 触摸、显示、帧率、控制台与联机适配：GPL-3.0，源码位于 external/tML-Pocket-Patches。MobileJoystick 作者为 yu，游戏补丁源码和素材来源见 managed/MobileLauncher.Gameplay。',
               )}
             </p>
             <p>{t('完整许可文件随 APK 提供。')}</p>
@@ -366,11 +366,11 @@ function NativeStorage({ clear }: { clear: boolean }) {
               >
                 {t('授予文件访问权限')}
               </Button>
-            ) : data.shared ? (
+            ) : data.shared && data.sharedExists ? (
               <p role="status">{t('已使用共享游戏目录')}</p>
             ) : (
               <Button disabled={nativeState?.busy} onClick={() => read('storage.enable')}>
-                {t(data.sharedExists ? '接回已有共享游戏目录' : '使用共享游戏目录')}
+                {t(data.sharedExists ? '接回已有共享游戏目录' : data.shared ? '恢复共享游戏目录' : '使用共享游戏目录')}
               </Button>
             )}
           </>

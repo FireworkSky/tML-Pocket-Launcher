@@ -145,7 +145,7 @@ tML-Pocket-Launcher/
 │   └── app/src/              Android Kotlin/Java 源码
 ├── managed/                  C# 宿主、平台兼容与 Steam/GOG 服务
 │   ├── MobileLauncher.Bootstrap/、Host/Stores/ 启动器托管组件
-│   ├── MobileLauncher.Controls/ 游戏触控补丁与资源
+│   ├── MobileLauncher.Gameplay/ 游戏内输入、原版界面与模组适配
 ├── ui/launcher/              React + TypeScript 启动器界面
 ├── scripts/
 │   ├── build/                启动器构建准备脚本

@@ -480,6 +480,14 @@ int adpf_java_report_frame_work(
 
 }  // namespace mobile_launcher
 
+extern "C" int tml_pocket_bridge_recent_process_pss_kib() {
+    JNIEnv* env = mobile_launcher_get_env();
+    if (env == nullptr) return -1;
+    const int result = call_int(env, "recentProcessPssKiB", "()I", nullptr);
+    mobile_launcher_detach_current_thread();
+    return result;
+}
+
 extern "C" int tml_pocket_bridge_hide_startup_status() {
     // Called synchronously by the game loop after its first presented frame.
     mobile_launcher::configure_game_thread_scheduling();

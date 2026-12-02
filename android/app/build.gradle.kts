@@ -45,18 +45,18 @@ val prepareLauncherUi by tasks.registering(Exec::class) {
 
 val prepareMobileControlAssets by tasks.registering(MobileControlAssets::class) {
     assetsDirectory.set(layout.buildDirectory.dir("generated/mobileControlAssets"))
-    from("../../managed/MobileLauncher.Controls/Assets/APK-SPRITES.json") {
+    from("../../managed/MobileLauncher.Gameplay/Assets/APK-SPRITES.json") {
         into("mobile-controls")
         rename { "control-sprites.json" }
     }
-    from("../../managed/MobileLauncher.Controls/Assets/TexturePacks/AndroidMobileControls.json") {
+    from("../../managed/MobileLauncher.Gameplay/Assets/TexturePacks/AndroidMobileControls.json") {
         into("mobile-controls")
         rename { "control-textures.json" }
     }
-    from("../../managed/MobileLauncher.Controls/Assets/inventory-materials.json") {
+    from("../../managed/MobileLauncher.Gameplay/Assets/inventory-materials.json") {
         into("mobile-controls")
     }
-    from("../../managed/MobileLauncher.Controls/Assets/asset-aliases.json") {
+    from("../../managed/MobileLauncher.Gameplay/Assets/asset-aliases.json") {
         into("mobile-controls")
     }
     into(assetsDirectory)
@@ -86,8 +86,8 @@ android {
         buildConfigField("boolean", "ANTUTU_COMPAT", antutuCompat.toString())
         minSdk = 28
         targetSdk = 37
-        versionCode = 1040426
-        versionName = "0.1.15.1"
+        versionCode = 1040428
+        versionName = "0.1.16"
 
         externalNativeBuild {
             cmake {
@@ -97,7 +97,7 @@ android {
                     "-DCMAKE_CXX_STANDARD=20"
                 )
                 arguments += "-DTML_MOBILE_TERRARIA_CONVERTER=ON"
-                for (dependency in listOf("MOBILE_VGMSTREAM", "MOBILE_OGG", "MOBILE_VORBIS", "MOBILE_LZ4")) {
+                for (dependency in listOf("MOBILE_VGMSTREAM", "MOBILE_OGG", "MOBILE_VORBIS", "MOBILE_LZ4", "SDL2_COMPAT", "ARM_ASTCENC")) {
                     val key = "FETCHCONTENT_SOURCE_DIR_$dependency"
                     providers.gradleProperty(key).orNull?.let { arguments += "-D$key=${file(it).absolutePath}" }
                 }

@@ -40,7 +40,9 @@ internal class GameToolsOverlay(private val activity: GameActivity) : FrameLayou
     private var showFps = preferences.getBoolean("fps", false)
     private val refreshFps = object : Runnable {
         override fun run() {
-            fps.text = strings.getString(R.string.game_tools_fps_value, AndroidBridge.recentFrameRate())
+            val pssKiB = AndroidBridge.recentProcessPssKiB()
+            val ram = if (pssKiB > 0) "${(pssKiB + 512L) / 1024} MiB" else "—"
+            fps.text = strings.getString(R.string.game_tools_performance_value, AndroidBridge.recentFrameRate(), ram)
             postDelayed(this, 1000)
         }
     }

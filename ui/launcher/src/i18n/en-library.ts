@@ -5,6 +5,7 @@ const english: Record<string, string> = {
   未找到可确认的工坊版本: 'No verified Workshop version found',
   '更新至 {version}': 'Update to {version}',
   '检查完成：{updates} 个可更新，{unknown} 个无法确认。': 'Check complete. Updates available: {updates}. Unverified: {unknown}.',
+  '有 {updates} 个模组可更新，可在「已安装」中查看。': 'Updates available for {updates} mods. See Installed Mods.',
   // Games and Terraria assets
   游戏资源分类: 'Game library tabs',
   'Terraria 游戏管理': 'Manage Terraria',
@@ -62,12 +63,8 @@ const english: Record<string, string> = {
     'Detected Terraria {version} · APK count {count}.',
   '安装包缺少受支持的 Unity 资源容器。':
     'The installed app is missing a supported Unity asset container.',
-  'Google Play 版签名已验证': 'Google Play edition signature verified',
-  '日版签名已验证': 'Japanese edition signature verified',
   '日版': 'Japanese edition',
   '国际版': 'International edition',
-  '已安装的 Terraria 与 Google Play 版使用了不同的签名证书。即使包名和版本号相同，第三方用自己的证书重新签名后，也会出现此提示。':
-    'The installed Terraria APK has a different signing certificate from the Google Play edition. A third party can sign an APK with its own certificate while keeping the same package name and version.',
   '此 APK 未包含 Terraria PE 转换配置。': 'This APK has no Terraria PE conversion profile.',
   '请先安装并选择 tModLoader {version}。': 'Install and select tModLoader {version} first.',
   '在线版本目录暂不可用，可下载以下兼容版本或导入 ZIP。':

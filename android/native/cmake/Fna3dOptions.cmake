@@ -13,7 +13,8 @@ set(fna_overlay "${CMAKE_CURRENT_BINARY_DIR}/fna3d-android")
 set(fna_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-android-vulkan.patch")
 set(fna_perf_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-android-vulkan-perf.patch")
 set(gles_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-android-gles.patch")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${fna_patch}" "${fna_perf_patch}" "${gles_patch}")
+set(astc_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-astc.patch")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${fna_patch}" "${fna_perf_patch}" "${gles_patch}" "${astc_patch}")
 get_target_property(fna_sources FNA3D SOURCES)
 foreach(source src/FNA3D.c src/FNA3D_Driver_SDL.c src/FNA3D_Driver_OpenGL.c)
     configure_file("${LIBS_DIR}/FNA3D/${source}" "${fna_overlay}/${source}" COPYONLY)
@@ -27,7 +28,7 @@ list(REMOVE_ITEM mojo_sources "${mojo_source}")
 list(APPEND mojo_sources "${fna_overlay}/${mojo_source}")
 set_property(TARGET mojoshader PROPERTY SOURCES "${mojo_sources}")
 execute_process(
-    COMMAND "${GIT_EXECUTABLE}" --git-dir=.unused-git-dir apply --ignore-space-change "${fna_patch}" "${gles_patch}"
+    COMMAND "${GIT_EXECUTABLE}" --git-dir=.unused-git-dir apply --ignore-space-change "${fna_patch}" "${gles_patch}" "${astc_patch}"
     WORKING_DIRECTORY "${fna_overlay}"
     COMMAND_ERROR_IS_FATAL ANY
 )
@@ -37,6 +38,20 @@ execute_process(
     COMMAND_ERROR_IS_FATAL ANY
 )
 set_property(TARGET FNA3D PROPERTY SOURCES "${fna_sources}")
+
+FetchContent_Declare(arm_astcenc
+    URL https://codeload.github.com/ARM-software/astc-encoder/tar.gz/0affb51aaf0e0de3a8b038fa32487d59754a1eed
+    URL_HASH SHA256=2dab18a2d89609d45b83b0395b5b0865358edcf65dba440ff7ebb2c74909a682
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+set(ASTCENC_CLI OFF CACHE BOOL "" FORCE)
+set(ASTCENC_ISA_NEON ON CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(arm_astcenc)
+target_compile_options(astcenc-neon-static PRIVATE "$<$<CONFIG:Debug>:-O2>")
+add_library(tml_astc_texture STATIC "${CMAKE_CURRENT_LIST_DIR}/astc_texture.cpp")
+target_include_directories(tml_astc_texture PUBLIC "${CMAKE_CURRENT_LIST_DIR}")
+target_link_libraries(tml_astc_texture PRIVATE astcenc-neon-static z)
+target_link_libraries(FNA3D PRIVATE tml_astc_texture)
 if(BUILD_SDL3)
     target_compile_definitions(FNA3D PRIVATE SDL_setenv=SDL_setenv_unsafe)
 endif()

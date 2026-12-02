@@ -53,6 +53,7 @@ int tml_pocket_bridge_get_thermal_pressure();
 float tml_pocket_bridge_get_thermal_headroom();
 int tml_pocket_bridge_is_frame_pacing_active();
 void tml_pocket_bridge_set_target_frame_rate(int fps);
+int tml_pocket_bridge_recent_process_pss_kib();
 int tml_pocket_bridge_has_permission(const char* permission);
 int tml_pocket_bridge_request_permission(const char* permission, int request_code);
 int tml_pocket_bridge_begin_text_prompt(const char* title, int password, int request_code);

@@ -35,7 +35,10 @@ class WorkshopContentInstaller(
             if (expectedMod != null) {
                 require(metadata.name == expectedMod && (expectedVersion == null || metadata.version == expectedVersion)) { "下载的模组与请求不一致" }
                 require(minimumVersion == null || ModRepository.versionAtLeast(metadata.version, minimumVersion)) { "工坊模组版本低于依赖要求" }
-                require(loaderVersion == null || versionKey(metadata.loaderVersion) <= versionKey(loaderVersion)) { "模组与当前 tModLoader 版本不兼容" }
+                require(
+                    if (expectedVersion != null) sameLoaderBranch(metadata.loaderVersion, loaderVersion)
+                    else loaderVersion == null || versionKey(metadata.loaderVersion) <= versionKey(loaderVersion)
+                ) { "模组与当前 tModLoader 版本不兼容" }
             }
             require(metadata.name != LegacyTouchMod.ID) { "MobileJoystick 已作为启动器游戏补丁提供" }
             val staged = File(userData, ".${metadata.name}-${UUID.randomUUID()}.tmod")
@@ -67,10 +70,17 @@ class WorkshopContentInstaller(
         }
         if (expectedVersion != null) {
             return ordered.firstOrNull { it.first.version == expectedVersion &&
-                (active == null || versionKey(it.first.loaderVersion) <= active) }?.second
+                sameLoaderBranch(it.first.loaderVersion, loaderVersion) }?.second
                 ?: error("工坊包中没有本次检查对应的兼容版本，请重新检查更新")
         }
         return (ordered.firstOrNull { active != null && versionKey(it.first.loaderVersion) <= active } ?: ordered.first()).second
+    }
+
+    private fun sameLoaderBranch(candidate: String, active: String?): Boolean {
+        fun branch(value: String?) = value?.removePrefix("tModLoader ")?.trim()?.removePrefix("v")
+            ?.split('.')?.take(2)?.mapNotNull(String::toIntOrNull)?.takeIf { it.size == 2 }
+        val target = branch(active) ?: return false
+        return branch(candidate) == target
     }
 
     private fun versionKey(value: String): Long =

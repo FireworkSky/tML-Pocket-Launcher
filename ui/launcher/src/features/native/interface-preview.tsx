@@ -353,11 +353,11 @@ export function InterfaceSceneArt({
   switch (id) {
     case 'PerformanceHud':
       return frame(
-        120,
+        230,
         36,
         <>
-          {panel(0, 0, 120, 36)}
-          {caption(60, 18, '60 FPS', 18)}
+          {panel(0, 0, 230, 36)}
+          {caption(115, 18, '60 FPS · RAM 1,024 MiB', 18)}
         </>,
       );
     case 'Life':

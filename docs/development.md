@@ -36,7 +36,7 @@ Pop-Location
 .\scripts\checks\check-apk.ps1 -ApkPath android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
 ```
 
-The general patch assembly is checked out from `external/tML-Pocket-Patches`. The touch patch is built from `managed/MobileLauncher.Controls`. Both use this checkout's game references and MonoMod dependencies.
+The general patch assembly is checked out from `external/tML-Pocket-Patches`. The gameplay patch assembly is built from `managed/MobileLauncher.Gameplay`. Both use this checkout's game references and MonoMod dependencies.
 
 When preparing APK assets, the launcher script also passes `DirectoryBuildPropsPath` to the external patch build so it reads `managed/Directory.Build.props`. Android Studio does not need a shell environment variable for these shared settings.
 
@@ -93,4 +93,4 @@ If a Java stack trace shows `PipeImpl` → `UnixDomainSockets.connect` → `Inva
 
 Use a precompiled Terraria 1.4.4.9 / tML 2026.09.3.1 release as `TML_REFERENCE_ROOT`, or stage it with the command above. The chosen source path is remembered only in ignored `build/game-references/source.txt`. Do not point it at the tML source checkout. The launcher's build compiles MobileJoystick and its own patch assembly, never the game or FNA.
 
-Gradle bundles `MobileLauncher.Controls.dll` with its textures and localization, `MobileLauncher.Patches.dll` and upstream GPL text.
+Gradle bundles `MobileLauncher.Gameplay.dll` with its textures and localization, `MobileLauncher.Patches.dll` and upstream GPL text.

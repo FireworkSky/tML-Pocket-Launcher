@@ -42,7 +42,7 @@ foreach ($required in @(
     'assets/launcher/MobileLauncher.Bootstrap.dll',
     'assets/launcher/MobileLauncher.Patches.dll',
     'assets/launcher/RotatingartLauncher-LICENSE.txt',
-    'assets/launcher/MobileLauncher.Controls.dll',
+    'assets/launcher/MobileLauncher.Gameplay.dll',
     'assets/launcher/Stores/MobileLauncher.Stores.dll',
     'assets/launcher/Stores/MobileLauncher.Stores.runtimeconfig.json',
     'assets/launcher/Stores/SteamKit2.dll',

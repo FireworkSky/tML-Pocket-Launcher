@@ -8,7 +8,6 @@
     <string name="xiaomi_compat_game">。再次启动游戏时将使用小米兼容模式。</string>
     <string name="game_exit_before_first_frame">游戏运行时在显示首帧前退出：%1$s</string>
     <string name="game_exit_to_switch_layout">请先退出正在运行的游戏，再切换实例或布局包</string>
-    <string name="mobile_signature_mismatch">已安装的 Terraria 与 Google Play 版使用了不同的签名证书。即使包名和版本号相同，第三方用自己的证书重新签名后，也会出现此提示。</string>
     <string name="launch_ready">准备出发</string>
     <string name="launch_subtitle">你的世界，即将继续。</string>
     <string name="launch_prepare">正在准备 Android 运行环境…</string>
@@ -46,8 +45,8 @@
     <string name="game_tools_edit_title">编辑标题界面</string>
     <string name="game_tools_edit_title_unavailable">请在游戏标题界面打开此编辑器。</string>
     <string name="game_tools_edit_controls_unavailable">请在世界中或暂停菜单中打开布局编辑器。</string>
-    <string name="game_tools_show_fps">显示帧率</string>
-    <string name="game_tools_hide_fps">隐藏帧率</string>
+    <string name="game_tools_show_fps">显示性能</string>
+    <string name="game_tools_hide_fps">隐藏性能</string>
     <string name="game_tools_share">分享诊断包</string>
     <string name="game_tools_preparing">正在打包游戏诊断信息…</string>
     <string name="game_tools_share_failed">无法分享游戏诊断包。</string>

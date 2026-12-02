@@ -52,6 +52,9 @@ export interface NativePreferences extends Partial<Preferences> {
   highRefreshRate?: boolean;
   vulkanDiagnostics?: boolean;
   glesDiscardTargets?: boolean;
+  textureMemorySaving?: boolean;
+  textureOriginalsOnDisk?: boolean;
+  managedMemoryMode?: 'default' | 'balanced' | 'aggressive';
 }
 export interface NativeRenderer {
   identity: string;

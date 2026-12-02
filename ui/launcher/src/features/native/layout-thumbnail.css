@@ -11,6 +11,13 @@
 .layout-thumbnail[data-game-background='true'] {
   background: linear-gradient(#16213440, #14213160), url('/controls-world-preview.png') center / cover;
 }
+@supports not (aspect-ratio: 16 / 9) {
+  .layout-thumbnail::before {
+    content: '';
+    display: block;
+    padding-top: 56.25%;
+  }
+}
 .layout-thumbnail .thumbnail-control {
   translate: -50% -50%;
   position: absolute;
@@ -23,6 +30,11 @@
   font-size: 8px;
   line-height: 1.05;
   text-align: center;
+}
+@supports not (translate: -50% -50%) {
+  .layout-thumbnail .thumbnail-control {
+    transform: translate(-50%, -50%);
+  }
 }
 .layout-thumbnail .thumbnail-control[data-textured='true'] {
   background: transparent;

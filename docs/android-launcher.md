@@ -204,9 +204,10 @@ in that pass claim. No real account credentials were used during this run.
 Implementation boundaries: `managed/MobileLauncher.Stores` owns store protocols,
 `feature/stores` owns encrypted tokens, host transport and the official GOG
 Activity, and `ui/launcher/src/features/native/steam` / `gog.tsx` own account controls.
-The host listens only on IPv4 loopback with a random per-process secret. It runs
-on a dedicated thread in the launcher process, independently of the `:game`
-CoreCLR instance. Store download archives feed the existing package installer.
+The host listens on a Unix domain socket in the app's private files directory
+with a random per-process secret. It runs on a dedicated thread in the launcher
+process, independently of the `:game` CoreCLR instance. Store download archives
+feed the existing package installer.
 
 ### Steam connection recovery (0.1.2)
 
@@ -440,6 +441,6 @@ data and demonstration controls do not appear when Android supplies the bridge.
 
 ## MobileJoystick migration (0.1.10)
 
-The original migration used a bundled MobileJoystick client mod. The launcher now loads `MobileLauncher.Controls.dll` at startup, backs up legacy copies under `userdata/Mods/.launcher-backup`, and shares `userdata/MobileControls.json` between the editors and the game. SDL supplies raw contacts directly to FNA.
+The original migration used a bundled MobileJoystick client mod. The launcher now loads `MobileLauncher.Gameplay.dll` at startup, backs up legacy copies under `userdata/Mods/.launcher-backup`, and shares `userdata/MobileControls.json` between the editors and the game. SDL supplies raw contacts directly to FNA.
 
 RotatingartLauncher tML touch/fullscreen/scale/frame-rate/FPS/console/hosting patches were adapted into the APK-owned MobileLauncher.Patches assembly, with source and GPL text retained. Base resource/platform behavior reuses Bootstrap. Optional frame-rate/FPS/hosting features default off. Host support retains the exact 2026.09.3.1 MVID guard. No server starts at launcher startup. Real-device verification reached the MobileJoystick settings/menu on tML 2026.09.3.1 with GOG resources. Runtime harnesses exercise synthetic tap/multitouch/attack, hook reload and native accumulator behavior. In-world touch, sustained hardware 120 FPS and real multiplayer connections remain separate verification work.

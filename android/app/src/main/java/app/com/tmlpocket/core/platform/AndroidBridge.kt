@@ -10,6 +10,7 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Debug
 import android.os.Handler
 import android.os.Looper
 import android.os.PerformanceHintManager
@@ -19,6 +20,7 @@ import android.util.Log
 import android.view.KeyEvent
 import app.com.tmlpocket.feature.game.GameActivity
 import java.lang.ref.WeakReference
+import java.util.concurrent.Executors
 import org.libsdl.app.SDLActivity
 
 /** Android implementation used by the CoreCLR-side JniAndroidBridge. */
@@ -34,6 +36,7 @@ object AndroidBridge {
     const val THERMAL_PRESSURE_NORMAL = 0
     const val THERMAL_PRESSURE_WARM = 1
     const val THERMAL_PRESSURE_THROTTLING = 2
+    private const val MEMORY_SAMPLE_INTERVAL_MS = 3_000L
     private const val EVENT_LIFECYCLE = 0
     private const val EVENT_TEXT = 1
     private const val EVENT_KEY = 2
@@ -49,6 +52,10 @@ object AndroidBridge {
     @Volatile private var imeRequestedVisible = false
     @Volatile private var frameRate = 0
     @Volatile private var sampledAt = 0L
+    @Volatile private var processPssKiB = 0
+    @Volatile private var memorySamplePending = false
+    private var nextMemorySampleAt = 0L
+    private val memoryWorker = Executors.newSingleThreadExecutor()
 
     @JvmStatic fun reportFrameRate(fps: Int): Int {
         frameRate = fps
@@ -58,6 +65,30 @@ object AndroidBridge {
 
     internal fun recentFrameRate(): Int =
         if (SystemClock.elapsedRealtime() - sampledAt <= 2500) frameRate else 0
+
+    @JvmStatic
+    @Synchronized
+    fun recentProcessPssKiB(): Int {
+        val now = SystemClock.elapsedRealtime()
+        if (now >= nextMemorySampleAt && !memorySamplePending) {
+            nextMemorySampleAt = now + MEMORY_SAMPLE_INTERVAL_MS
+            memorySamplePending = true
+            memoryWorker.execute {
+                try {
+                    val memory = Debug.MemoryInfo()
+                    Debug.getMemoryInfo(memory)
+                    processPssKiB = memory.totalPss
+                } catch (error: RuntimeException) {
+                    processPssKiB = 0
+                    android.util.Log.w(STATUS_TAG, "Could not sample game process PSS", error)
+                } finally {
+                    memorySamplePending = false
+                }
+            }
+        }
+        return processPssKiB
+    }
+
     private var lastImeVisible: Boolean? = null
 
     @Volatile private var activityReference: WeakReference<Activity>? = null
