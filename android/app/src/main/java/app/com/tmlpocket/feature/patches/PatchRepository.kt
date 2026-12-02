@@ -40,9 +40,9 @@ class PatchRepository(private val directory: File) {
             Builtin(
                 "mobile-perf",
                 "性能优化套件",
-                "首次启用时使用推荐的内存回收、绘制与粒子优化配置。可在当前实例的 userdata/PerfConfig.json 中调整。",
+                "启用后自动应用已验证的移动端优化预设（低延迟 GC、合批与绘制快路径、大小核并行、资源缓存、屏外粒子剔除与温控预算），可在 userdata/PerfConfig.json 中按项微调。",
                 "0.2.0",
-                required = false,
+                false,
             ),
             Builtin(
                 "mobile-hosting",
