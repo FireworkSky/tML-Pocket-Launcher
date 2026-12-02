@@ -53,13 +53,25 @@ public class MobileResourceLayoutSystem : MobileSystem
 		drawingHudBuffs = false;
 	}
 
+	private static ulong cachedToolbarTick = ulong.MaxValue;
+	private static int cachedToolbarWidth, cachedToolbarHeight;
+	private static Rectangle cachedToolbarBounds;
+
 	private static Rectangle Toolbar(int width, int height)
 	{
+		ulong tick = Main.GameUpdateCount;
+		if (tick == cachedToolbarTick && width == cachedToolbarWidth && height == cachedToolbarHeight && !MobileMenuSystem.DrawingEditorHud) {
+			return cachedToolbarBounds;
+		}
 		var config = MobileJoystickConfig.Instance;
 		Rectangle bounds = MobileJoystickLayout.GetToolbarButton(config, 0, width, height);
 		foreach (var button in MobileJoystickLayout.CreateControlsLayout(config, width, height).Buttons)
 			if (button.Action is MobileControlAction.Chat or MobileControlAction.Map or MobileControlAction.MapStyle or MobileControlAction.PerformanceDisplay
 				&& button.Bounds.Top < height / 4) bounds = Rectangle.Union(bounds, button.Bounds);
+		cachedToolbarTick = tick;
+		cachedToolbarWidth = width;
+		cachedToolbarHeight = height;
+		cachedToolbarBounds = bounds;
 		return bounds;
 	}
 

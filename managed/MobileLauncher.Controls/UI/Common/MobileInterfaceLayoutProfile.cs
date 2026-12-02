@@ -42,23 +42,95 @@ public sealed class MobileInterfaceLayoutProfile
 	public Dictionary<string, string> InventoryElementTextures { get; set; }
 	public Dictionary<string, JToken> Regions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
-	public MobileInterfaceRegionLayout Get(MobileInterfaceRegion region)
+	// Per-frame lookups would otherwise run Enum.ToString + JToken.ToObject on every call.
+	private static readonly string[] RegionNames = Enum.GetNames<MobileInterfaceRegion>();
+	private static readonly MobileInterfaceRegionLayout EmptyLayout = new();
+	private Dictionary<string, JToken> cachedRegionsRef;
+	private int cachedRegionsCount = -1;
+	private MobileInterfaceRegionLayout[] cachedNormalized;
+	private byte[] cachedState;
+
+	[JsonIgnore]
+	internal int Version { get { EnsureCache(); return version; } }
+	private int version;
+
+	private static string RegionName(MobileInterfaceRegion region)
+		=> (uint)region < (uint)RegionNames.Length ? RegionNames[(int)region] : region.ToString();
+
+	private void InvalidateCache()
 	{
-		if (!TryRead(region, out MobileInterfaceRegionLayout layout))
-			return new MobileInterfaceRegionLayout();
-		return Normalize(layout);
+		cachedRegionsRef = null;
+		cachedRegionsCount = -1;
+		version++;
 	}
+
+	// Detects a swapped or resized Regions dictionary and drops stale normalized entries.
+	private void EnsureCache()
+	{
+		var regions = Regions;
+		if (ReferenceEquals(cachedRegionsRef, regions) && (regions?.Count ?? -1) == cachedRegionsCount && cachedState != null) return;
+		if (cachedState == null) {
+			cachedState = new byte[RegionNames.Length];
+			cachedNormalized = new MobileInterfaceRegionLayout[RegionNames.Length];
+		}
+		else {
+			Array.Clear(cachedState, 0, cachedState.Length);
+			Array.Clear(cachedNormalized, 0, cachedNormalized.Length);
+		}
+		cachedRegionsRef = regions;
+		cachedRegionsCount = regions?.Count ?? -1;
+		version++;
+	}
+
+	private bool TryGetCached(MobileInterfaceRegion region, out MobileInterfaceRegionLayout normalized)
+	{
+		EnsureCache();
+		var regions = Regions;
+
+		if ((uint)region >= (uint)RegionNames.Length) {
+			if (TryRead(region, out MobileInterfaceRegionLayout other) && IsFinite(other.CenterX) && IsFinite(other.CenterY) && IsFinite(other.Scale)) {
+				normalized = Normalize(other);
+				return true;
+			}
+			normalized = null;
+			return false;
+		}
+
+		int idx = (int)region;
+		switch (cachedState[idx]) {
+			case 2:
+				normalized = cachedNormalized[idx];
+				return true;
+			case 1:
+				normalized = null;
+				return false;
+		}
+
+		if (regions != null && regions.TryGetValue(RegionNames[idx], out JToken token) && TryReadToken(token, out MobileInterfaceRegionLayout raw)
+			&& IsFinite(raw.CenterX) && IsFinite(raw.CenterY) && IsFinite(raw.Scale)) {
+			cachedNormalized[idx] = Normalize(raw);
+			cachedState[idx] = 2;
+			normalized = cachedNormalized[idx];
+			return true;
+		}
+
+		cachedState[idx] = 1;
+		normalized = null;
+		return false;
+	}
+
+	public MobileInterfaceRegionLayout Get(MobileInterfaceRegion region)
+		=> TryGetCached(region, out MobileInterfaceRegionLayout layout) ? layout : EmptyLayout;
 
 	public void Set(MobileInterfaceRegion region, MobileInterfaceRegionLayout layout)
 	{
 		Regions ??= new Dictionary<string, JToken>(StringComparer.OrdinalIgnoreCase);
-		Regions[region.ToString()] = JObject.FromObject(Normalize(layout ?? new MobileInterfaceRegionLayout()));
+		Regions[RegionName(region)] = JObject.FromObject(Normalize(layout ?? new MobileInterfaceRegionLayout()));
 		FormatVersion = CurrentFormatVersion;
+		InvalidateCache();
 	}
 
-	public bool Has(MobileInterfaceRegion region)
-		=> TryRead(region, out MobileInterfaceRegionLayout layout)
-			&& IsFinite(layout.CenterX) && IsFinite(layout.CenterY) && IsFinite(layout.Scale);
+	public bool Has(MobileInterfaceRegion region) => TryGetCached(region, out _);
 
 	public MobileInterfaceLayoutProfile Clone()
 	{
@@ -83,6 +155,7 @@ public sealed class MobileInterfaceLayoutProfile
 	public void Validate()
 	{
 		if (Style is not ("calamity" or "player" or "svg")) Style = null;
+		InvalidateCache();
 		if (FormatVersion != CurrentFormatVersion || Regions == null) {
 			FormatVersion = CurrentFormatVersion;
 			Regions = new Dictionary<string, JToken>(StringComparer.OrdinalIgnoreCase);
@@ -94,14 +167,16 @@ public sealed class MobileInterfaceLayoutProfile
 			if (!Enum.TryParse(pair.Key, true, out MobileInterfaceRegion region) || !Enum.IsDefined(typeof(MobileInterfaceRegion), region)
 				|| !TryReadToken(pair.Value, out MobileInterfaceRegionLayout layout)
 				|| !IsFinite(layout.CenterX) || !IsFinite(layout.CenterY) || !IsFinite(layout.Scale)) continue;
-			valid[region.ToString()] = JObject.FromObject(Normalize(layout));
+			valid[RegionName(region)] = JObject.FromObject(Normalize(layout));
 		}
 		Regions = valid;
+		InvalidateCache();
 	}
 
 	public void Reset(MobileInterfaceRegion region)
 	{
-		Regions?.Remove(region.ToString());
+		Regions?.Remove(RegionName(region));
+		InvalidateCache();
 	}
 
 	public static Rectangle Transform(MobileInterfaceRegionLayout entry, Rectangle rectangle, Rectangle defaultGroupBounds, Rectangle viewport)
@@ -148,7 +223,7 @@ public sealed class MobileInterfaceLayoutProfile
 	private bool TryRead(MobileInterfaceRegion region, out MobileInterfaceRegionLayout layout)
 	{
 		layout = null;
-		return Regions != null && Regions.TryGetValue(region.ToString(), out JToken token) && TryReadToken(token, out layout);
+		return Regions != null && Regions.TryGetValue(RegionName(region), out JToken token) && TryReadToken(token, out layout);
 	}
 
 	private static bool TryReadToken(JToken token, out MobileInterfaceRegionLayout layout)
