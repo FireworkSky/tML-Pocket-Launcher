@@ -183,8 +183,14 @@ function InstalledMods() {
         <EmptyState
           symbol="mod"
           title={t('还没有模组')}
-          description={t('使用右上角「添加模组」下载或导入游戏模组。')}
-        />
+          description={nativeState?.storageGranted === false
+            ? t('如已将模组放入共享游戏目录，请授予文件访问权限以读取它们。')
+            : t('使用右上角「添加模组」下载或导入游戏模组。')}
+        >
+          {nativeState?.storageGranted === false && (
+            <Button onClick={() => run('files.permission')}>{t('授予文件访问权限')}</Button>
+          )}
+        </EmptyState>
       ) : !filteredMods.length ? (
         <EmptyState
           symbol="search"

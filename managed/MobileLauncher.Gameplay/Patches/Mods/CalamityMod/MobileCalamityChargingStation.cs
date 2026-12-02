@@ -84,8 +84,9 @@ public sealed partial class MobileCalamityUiSystem
 		return weapon || BatterySlot(machine, false).Contains(point);
 	}
 
-	internal static bool IsMobileMachineSlot(Vector2 pointer) => HitMachine(charger, pointer, out _, out _) || HitMachine(factory, pointer, out _, out _);
-	internal static bool IsPowerCellSlot(Vector2 pointer) => IsMobileMachineSlot(pointer) || TryGetCodebreakerSlot(pointer, out _);
+	internal static bool IsMachineSlot(Vector2 pointer, bool includeEmptyCursorCellSlot = true) =>
+		HitMachine(charger, pointer, out _, out _) || HitMachine(factory, pointer, out _, out _)
+		|| TryGetCodebreakerSlot(pointer, out _, out var schematic) && (!schematic.IsEmpty || includeEmptyCursorCellSlot || !Main.mouseItem.IsAir);
 
 	internal static void DrawBatteryPanels(SpriteBatch batch)
 	{
@@ -109,13 +110,15 @@ public sealed partial class MobileCalamityUiSystem
 		}
 	}
 
-	internal static bool TryDropPowerCells(Vector2 pointer, Item source, int amount, bool sourceAllowed)
+	internal static bool TryUseMachineSlot(Vector2 pointer, Item source, int amount, bool sourceAllowed)
 	{
 		BatteryMachine machine = charger;
 		if (!HitMachine(machine, pointer, out var entity, out bool weapon)) {
 			machine = factory;
 			if (!HitMachine(machine, pointer, out entity, out weapon)) {
-				return source != null && !source.IsAir && TryGetCodebreakerSlot(pointer, out var computer) && DropCodebreakerCells(computer, source, amount, sourceAllowed);
+				if (!TryGetCodebreakerSlot(pointer, out var computer, out var schematic)) return false;
+				if (!schematic.IsEmpty) return UseCodebreakerSchematic(computer, schematic, pointer, source, sourceAllowed);
+				return source != null && !source.IsAir && DropCodebreakerCells(computer, source, amount, sourceAllowed);
 			}
 		}
 		if (!sourceAllowed || source == null || (!Main.mouseItem.IsAir && !ReferenceEquals(source, Main.mouseItem))) return true;

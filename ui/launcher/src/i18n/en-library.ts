@@ -1,4 +1,6 @@
 const english: Record<string, string> = {
+  '如已将模组放入共享游戏目录，请授予文件访问权限以读取它们。':
+    'If your mods are in the shared game folder, grant file access to show them here.',
   已是最新兼容版本: 'No newer compatible version',
   正在检查: 'Checking',
   检查更新失败: 'Update check failed',

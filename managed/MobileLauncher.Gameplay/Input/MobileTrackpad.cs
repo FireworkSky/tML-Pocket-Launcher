@@ -44,6 +44,12 @@ internal static class MobileTrackpad
     internal static (Vector2 Position, bool Pressed)? Sample()
     {
         usingSdlMouse = TouchMouseEnabled() != 0;
+        if (StargazingTouch.Sample() is { } telescope) {
+            MobileTouchInput.SampleTapMouse(false);
+            ClearGesture();
+            cursor = Vector2.Clamp(telescope.Position / Vector2.Max(Bounds - Vector2.One, Vector2.One), Vector2.Zero, Vector2.One);
+            return telescope;
+        }
         var directMouse = MobileTouchInput.SampleTapMouse(!usingSdlMouse && !Enabled && Main.hasFocus
             && MobileJoystickConfig.Instance is { EnableTouchInput: true, SingleTapLeftClick: true }
             && !MobileMenuSystem.UsesDirectEditorTouch && switchingContacts.Count == 0);

@@ -47,7 +47,7 @@ internal static class MobileKeyboardBindings
 			// Escape can leave the title screen. Android Back stays in the game.
 			return Main.menuMode == 0;
 		}
-		if (PlayerInput.WritingText || MobileChatSystem.IsOpen) return false;
+		if (PlayerInput.WritingText || MobileChatSystem.IsOpen || StargazingTouch.Active) return false;
 		if (Main.ingameOptionsWindow) {
 			IngameOptions.Close();
 		}

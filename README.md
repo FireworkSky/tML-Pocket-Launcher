@@ -62,7 +62,7 @@ After converting Terraria PE on the Games page, open Controls → Control textur
 
 Game instances share Terraria assets and installed tML release files. Workshop reuses an existing Steam session or attempts anonymous access. Individual item permissions may block downloads, and on-device Workshop transfers still need verification.
 
-GOG imports require a single-file installer. After restarting the launcher, open Downloads to resume an interrupted official tModLoader release download. The experimental hosting patch loads automatically and supports hosting on tModLoader 2026.09.3.1. The browser preview uses sample data.
+GOG imports require a single-file installer. After restarting the launcher, open Downloads to resume an interrupted official tModLoader release download. The experimental hosting patch loads automatically and supports hosting on tModLoader 2026.09.3.1 and 2026.10.3.1. The browser preview uses sample data.
 
 ## Build
 

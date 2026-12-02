@@ -1103,6 +1103,10 @@ def main():
     drawings = {}
     for path, size in sizes.items():
         viewport = size if path == "MobileInventory/EquipmentGlyphs" else [32, 32]
+        # Touch buttons draw into layout bounds. Rasterize their vectors at twice
+        # the reference density so large phone layouts retain the rim and glyph detail.
+        if path.startswith("MobileControls/"):
+            size = [dimension * 2 for dimension in size]
         drawings[path] = [size, viewport, svg[path]]
     target.write_text(json.dumps(drawings, separators=(",", ":")), encoding="utf-8")
 

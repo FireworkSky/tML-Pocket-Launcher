@@ -33,7 +33,7 @@ public partial class MobileInventorySystem : MobileSystem
 	private static MobileInventorySystem Instance => MobileControlsSession.Get<MobileInventorySystem>();
 	internal static bool Enabled => MobileJoystickConfig.Instance is { EnableMobileControls: true, UseMobileInventory: true };
 	private static bool SpecialEditor => Main.CreativeMenu.Enabled || Main.LocalPlayer.creativeInterface
-		|| Main.LocalPlayer.tileEntityAnchor.InUse || Main.hairWindow || Main.editChest || Main.editSign;
+		|| RequiresNativeTileInventory() || Main.hairWindow || Main.editChest || Main.editSign;
 	private static bool MobileShop => Main.npcShop > 0 && Main.LocalPlayer.talkNPC >= 0;
 	internal static bool CanEditMobileInventory => Enabled && !PlayerInput.UsingGamepadUI && !Instance.nativeView && !SpecialEditor;
 	internal static bool Active => Main.playerInventory && !Main.gameMenu && !Main.ingameOptionsWindow && !Main.inFancyUI
@@ -54,7 +54,7 @@ public partial class MobileInventorySystem : MobileSystem
 		|| Instance.HitArea(new Vector2(Main.mouseX, Main.mouseY)));
 	private bool HitArea(Vector2 p)
 	{
-		if (MobileCalamityUiSystem.IsMobileMachineSlot(p) || !Main.mouseItem.IsAir && MobileCalamityUiSystem.IsPowerCellSlot(p)) return true;
+		if (MobileCalamityUiSystem.IsMachineSlot(p, includeEmptyCursorCellSlot: false)) return true;
 		if (MobileExternalUiSystem.BlocksInventory(p)) return false;
 		Point point = p.ToPoint();
 		foreach (Rectangle area in visibleHitAreas) if (area.Contains(point)) return true;
@@ -309,8 +309,7 @@ public partial class MobileInventorySystem : MobileSystem
 		trashDropConsumed = false;
 		BeginInventoryGestureFrame(fresh);
 		if (!editorRendering && fresh && pointerPressed && !inventoryToolsOpen && !craftingCategoryOpen
-			&& !dragSource.HasValue && (!Main.mouseItem.IsAir || MobileCalamityUiSystem.IsMobileMachineSlot(pointer))
-			&& MobileCalamityUiSystem.TryDropPowerCells(pointer, Main.mouseItem, 0, true)) {
+			&& !dragSource.HasValue && MobileCalamityUiSystem.TryUseMachineSlot(pointer, Main.mouseItem, 0, true)) {
 			used = true;
 			ConsumeNativeClick();
 			CloseRecipeDetails();

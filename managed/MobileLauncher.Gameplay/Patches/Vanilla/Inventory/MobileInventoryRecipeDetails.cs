@@ -135,7 +135,7 @@ public partial class MobileInventorySystem
 		Main.hoverItemName = item.HoverName;
 		Main.rare = item.rare;
 		BuildItemDetails(item);
-		bool drawStaticItemName = MobileCalamityUiSystem.IsEnchantedItem(item);
+		bool drawStaticItemName = MobileCalamityUiSystem.UseStaticTooltipName(item);
 		if (recipe != null) foreach (Item required in recipe.requiredItem) {
 			if (required.IsAir) continue;
 			Item material = required.Clone();
@@ -182,34 +182,47 @@ public partial class MobileInventorySystem
 		Main.spriteBatch.End();
 		Main.instance.GraphicsDevice.ScissorRectangle = Rectangle.Intersect(new Rectangle(panel.X, panel.Y + (int)header, panel.Width, Math.Max(1, panel.Height - (int)header)), Main.instance.GraphicsDevice.Viewport.Bounds);
 		Main.spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp,
-			DepthStencilState.None, recipeDetailsClip);
+			DepthStencilState.None, recipeDetailsClip, null, Matrix.CreateScale(scale, scale, 1f));
 		KeyboardState tooltipPreviousKeys = Main.keyState;
 		if (expandedTooltip) Main.keyState = new KeyboardState(tooltipPreviousKeys.GetPressedKeys().Append(Keys.LeftShift).ToArray());
 		try {
-			int originX = panel.X, originY = panel.Y;
-			using var tooltipState = new MobileItemDrawing(Main.spriteBatch);
-			bool draw = ItemLoader.PreDrawTooltip(item, recipeDetailLines.AsReadOnly(), ref originX, ref originY);
-			float y = originY + header + padding - recipeDetailsScroll;
+			// tML callbacks use logical UI coordinates. This also scales mods that draw
+			// at Vector2.One or add fixed offsets for outlines, glyphs and particles.
+			int originX = (int)MathF.Round(panel.X / scale), originY = (int)MathF.Round(panel.Y / scale);
+			bool draw;
+			using (new MobileItemDrawing(Main.spriteBatch))
+				draw = ItemLoader.PreDrawTooltip(item, recipeDetailLines.AsReadOnly(), ref originX, ref originY);
+			float y = originY * scale + header + padding - recipeDetailsScroll;
 			var drawableLines = new List<DrawableTooltipLine>();
 			for (int i = 0; i < recipeDetailLines.Count; i++) {
-				using var lineState = new MobileItemDrawing(Main.spriteBatch);
 				TooltipLine line = recipeDetailLines[i];
-				var drawable = new DrawableTooltipLine(line, i, (int)(originX + padding), (int)y,
-					RecipeDetailColor(line, item)) { BaseScale = new Vector2(scale), Spread = Math.Max(1, layout.Scale) };
+				var drawable = new DrawableTooltipLine(line, i, originX + (int)MathF.Round(padding / scale),
+					(int)MathF.Round(y / scale), RecipeDetailColor(line, item)) { Spread = Math.Max(1, layout.Scale) / scale };
 				drawableLines.Add(drawable);
 				int offset = 0;
 				bool useStaticName = drawStaticItemName && line.Mod == "Terraria" && line.Name == "ItemName";
-				if ((useStaticName || ItemLoader.PreDrawTooltipLine(item, drawable, ref offset)) && draw) {
+				bool drawLine;
+				using (new MobileItemDrawing(Main.spriteBatch))
+					drawLine = useStaticName || ItemLoader.PreDrawTooltipLine(item, drawable, ref offset);
+				if (drawLine && draw) {
+					using var textState = new MobileItemDrawing(Main.spriteBatch);
 					Color color = (drawable.OverrideColor ?? drawable.Color) * opacity;
 					if (drawable.OneDropLogo) Main.spriteBatch.Draw(TextureAssets.OneDropLogo.Value, new Vector2(drawable.X, drawable.Y), null,
 						color, drawable.Rotation, drawable.Origin, drawable.BaseScale, SpriteEffects.None, 0);
 					else ChatManager.DrawColorCodedStringWithShadow(Main.spriteBatch, drawable.Font, drawable.Text, new Vector2(drawable.X, drawable.Y),
 						color, drawable.Rotation, drawable.Origin, drawable.BaseScale, drawable.MaxWidth, drawable.Spread);
 				}
-				ItemLoader.PostDrawTooltipLine(item, drawable);
-				y += Math.Max(sizes[i].Y, 20 * layout.Scale) + gap + offset;
+				using (new MobileItemDrawing(Main.spriteBatch))
+					ItemLoader.PostDrawTooltipLine(item, drawable);
+				y += Math.Max(sizes[i].Y, 20 * layout.Scale) + gap + offset * scale;
 			}
-			ItemLoader.PostDrawTooltip(item, drawableLines.AsReadOnly());
+			using (new MobileItemDrawing(Main.spriteBatch))
+				ItemLoader.PostDrawTooltip(item, drawableLines.AsReadOnly());
+			if (recipeDetailMaterials.Count > 0) {
+				Main.spriteBatch.End();
+				Main.spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp,
+					DepthStencilState.None, recipeDetailsClip);
+			}
 			for (int i = 0; i < recipeDetailMaterials.Count; i++) {
 				Item material = recipeDetailMaterials[i];
 				int column = i % materialsPerRow, row = i / materialsPerRow;

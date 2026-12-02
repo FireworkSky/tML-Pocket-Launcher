@@ -66,6 +66,7 @@ public sealed class MobileControlsSession : IDisposable
     {
         // The touch patch asks for this sample even before mod content finishes loading.
         AppContext.SetData(TrackpadInputKey, (Func<(Vector2 Position, bool Pressed)?>)MobileTrackpad.Sample);
+        hooks.Add(MobileItemDrawing.HookBatchBegin());
         Hook(typeof(ModContent), "Load", (LoadHook)AfterLoad, typeof(CancellationToken));
         Hook(typeof(ModLoader), "Unload", (UnloadHook)BeforeUnload);
         Hook(typeof(SystemLoader), "PostUpdateInput", (Action<Action>)PostInput);

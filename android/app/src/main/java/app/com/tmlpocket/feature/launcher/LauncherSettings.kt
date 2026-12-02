@@ -18,6 +18,12 @@ class LauncherSettings(private val context: Context) {
     fun acceptNotice(): Boolean =
         hasAcceptedNotice() || storage.edit().putBoolean("first-launch-notice-accepted", true).commit()
 
+    fun takeInitialFileAccessPrompt(): Boolean {
+        val key = "initial-file-access-prompt-handled"
+        if (storage.getBoolean(key, false)) return false
+        return storage.edit().putBoolean(key, true).commit()
+    }
+
     fun read(): JSONObject =
         runCatching { JSONObject(storage.getString("preferences", "{}") ?: "{}") }
             .getOrDefault(JSONObject())

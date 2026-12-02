@@ -16,7 +16,8 @@ public sealed partial class MobileCalamityUiSystem
 {
 	private sealed record CodebreakerApi(PropertyInfo ViewedId, PropertyInfo Center, PropertyInfo Scale, PropertyInfo InDialog,
 		PropertyInfo AwaitingText, FieldInfo Count, FieldInfo Bloody, FieldInfo Countdown, MethodInfo Sync,
-		Asset<Texture2D> Background, Asset<Texture2D> Slot);
+		Asset<Texture2D> Background, Asset<Texture2D> Slot, FieldInfo HeldSchematic, MethodInfo InteractSchematic,
+		Asset<Texture2D> SchematicSlot);
 	private static CodebreakerApi computerApi;
 	private static bool consumedComputerClick;
 
@@ -43,12 +44,17 @@ public sealed partial class MobileCalamityUiSystem
 		if (!ModContent.RequestIfExists<Texture2D>("CalamityMod/UI/DraedonSummoning/DraedonDecrypterBackground", out var background)
 			|| !ModContent.RequestIfExists<Texture2D>("CalamityMod/UI/DraedonsArsenal/PowerCellSlot_Empty", out var slot)) return;
 		hooks.Add(new Hook(draw, (Action<Action<SpriteBatch>, SpriteBatch>)DrawCodebreaker));
-		computerApi = new(viewedId, center, scale, inDialog, awaitingText, count, bloody, countdown, sync, background, slot);
+		var heldSchematic = entity.GetField("HeldSchematicID", Flags);
+		var interact = ui.GetMethod("HandleSchematicSlotInteractions", Flags, null, new[] { entity, typeof(Vector2), typeof(Vector2) }, null);
+		ModContent.RequestIfExists<Texture2D>("CalamityMod/UI/DraedonSummoning/EncryptedSchematicSlotBackground", out var schematicSlot);
+		computerApi = new(viewedId, center, scale, inDialog, awaitingText, count, bloody, countdown, sync, background, slot,
+			heldSchematic, interact, schematicSlot);
 	}
 
-	private static bool TryGetCodebreakerSlot(Vector2 pointer, out TileEntity entity)
+	private static bool TryGetCodebreakerSlot(Vector2 pointer, out TileEntity entity, out Rectangle schematic)
 	{
 		entity = null;
+		schematic = default;
 		var api = computerApi;
 		if (api == null || !MobileInventorySystem.Active || !Main.hasFocus || Main.LocalPlayer.channel || Main.LocalPlayer.dead) return false;
 		int id = (int)api.ViewedId.GetValue(null);
@@ -59,7 +65,43 @@ public sealed partial class MobileCalamityUiSystem
 		// CodebreakerUI draws on a None-scale layer and includes UIScale in GeneralScale.
 		float scale = (float)api.Scale.GetValue(null);
 		Vector2 center = (Vector2)api.Center.GetValue(null) + (new Vector2(60f) - api.Background.Value.Size() * .5f) * scale;
-		return Utils.CenteredRectangle(center, api.Slot.Value.Size() * scale).Contains(pointer.ToPoint());
+		if (Utils.CenteredRectangle(center, api.Slot.Value.Size() * scale).Contains(pointer.ToPoint())) return true;
+		center.Y += 70f * scale;
+		if (api.InteractSchematic?.IsStatic != true || api.HeldSchematic?.FieldType != typeof(int) || api.SchematicSlot == null) return false;
+		schematic = Utils.CenteredRectangle(center, api.SchematicSlot.Value.Size() * scale);
+		return schematic.Contains(pointer.ToPoint());
+	}
+
+	private static bool UseCodebreakerSchematic(TileEntity entity, Rectangle bounds, Vector2 pointer, Item source, bool sourceAllowed)
+	{
+		consumedComputerClick = true;
+		Item cursor = Main.mouseItem;
+		if (!sourceAllowed || source == null || !cursor.IsAir && !ReferenceEquals(source, cursor)) return true;
+		// Calamity expects a single schematic on the cursor. Other mods can raise its stack limit.
+		bool stacked = source.stack > 1;
+		int held = (int)computerApi.HeldSchematic.GetValue(entity);
+		if (stacked && held != 0) return true;
+		Item offered = stacked ? source.Clone() : source;
+		if (stacked) offered.stack = 1;
+		bool left = Main.mouseLeft, release = Main.mouseLeftRelease;
+		int mouseX = Main.mouseX, mouseY = Main.mouseY;
+		try {
+			Main.mouseItem = offered;
+			Main.mouseLeft = Main.mouseLeftRelease = true;
+			Main.mouseX = (int)pointer.X;
+			Main.mouseY = (int)pointer.Y;
+			computerApi.InteractSchematic.Invoke(null, new object[] { entity, bounds.Center.ToVector2(), bounds.Size() });
+			if (stacked && offered.IsAir) source.stack--;
+		}
+		finally {
+			Main.mouseItem = cursor;
+			Main.mouseLeft = left;
+			Main.mouseLeftRelease = release;
+			Main.mouseX = mouseX;
+			Main.mouseY = mouseY;
+		}
+		if ((int)computerApi.HeldSchematic.GetValue(entity) != held) Recipe.FindRecipes();
+		return true;
 	}
 
 	private static bool DropCodebreakerCells(TileEntity entity, Item source, int amount, bool sourceAllowed)

@@ -133,6 +133,19 @@ internal class LauncherController(private val context: Context) {
     fun launcherResumed() {
         handedOff = false
         emit()
+        val instance = data.optString("activeInstance")
+        if (closed || busy || instance.isEmpty()) return
+        worker.execute {
+            val installed = runCatching { mods.list() }.onFailure {
+                Log.w("tMLPocketLauncher", "Could not refresh installed mods on resume", it)
+            }.getOrNull() ?: return@execute
+            main.post {
+                if (!closed && !busy && data.optString("activeInstance") == instance) {
+                    data.put("mods", installed)
+                    emit()
+                }
+            }
+        }
     }
 
     fun resumeStores() {

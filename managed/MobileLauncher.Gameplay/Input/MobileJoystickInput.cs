@@ -413,8 +413,7 @@ internal static partial class MobileJoystickInput
 				return true;
 			}
 			bool overPanel = MobileExternalUiSystem.BlocksInventory(contact.Position);
-			if (overPanel && MobileInventorySystem.Active && (MobileCalamityUiSystem.IsMobileMachineSlot(contact.Position)
-				|| !Main.mouseItem.IsAir && MobileCalamityUiSystem.IsPowerCellSlot(contact.Position))) return false;
+			if (overPanel && MobileInventorySystem.Active && MobileCalamityUiSystem.IsMachineSlot(contact.Position, includeEmptyCursorCellSlot: false)) return false;
 			if (overPanel && contact.State == TouchLocationState.Pressed) externalUiContacts.Add(contact.Id);
 			return overPanel;
 		});
@@ -519,7 +518,7 @@ internal static partial class MobileJoystickInput
 
 	internal static bool ShouldUseControls(MobileJoystickConfig config)
 	{
-		if (config == null || !config.EnableMobileControls) {
+		if (config == null || !config.EnableMobileControls || StargazingTouch.Active) {
 			return false;
 		}
 

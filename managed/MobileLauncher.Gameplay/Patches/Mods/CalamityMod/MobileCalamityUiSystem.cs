@@ -46,7 +46,11 @@ public sealed partial class MobileCalamityUiSystem : MobileSystem
 	private static bool layoutEditing, moved;
 	private static Vector2 offset, lastPosition;
 	internal static bool Available => config != null;
-	internal static bool IsEnchantedItem(Item item) => isCalamityEnchanted?.Invoke(item) == true;
+	// Both Blessing name effects restart SpriteBatch without the tooltip's scissor and
+	// place their particles using desktop text metrics, even when the line is wrapped.
+	internal static bool UseStaticTooltipName(Item item) =>
+		item.ModItem is { Mod.Name: "CalamityMod", Name: "XyksBlessingOrange" or "XyksBlessingBlue" }
+		|| isCalamityEnchanted?.Invoke(item) == true;
 	internal static bool DifficultyAvailable { get; private set; }
 	private static bool UseMobileDifficulty => MobileJoystickConfig.Instance?.EnableMobileControls == true;
 	private static MobileInterfaceLayoutProfile DifficultyProfile => MobileMenuSystem.InterfaceLayoutDraft ?? MobileJoystickConfig.Instance?.InterfaceLayout;

@@ -105,7 +105,7 @@ public partial class MobileInventorySystem
 		bool Accept(int id, Vector2 p, bool started) {
 			if (worldUseFinger >= 0 ? id != worldUseFinger : !started) return false;
 			if (p.X < 0 || p.Y < 0 || p.X >= Terraria.GameInput.PlayerInput.RealScreenWidth || p.Y >= Terraria.GameInput.PlayerInput.RealScreenHeight
-				|| HitArea(p) || MobileCalamityUiSystem.IsPowerCellSlot(p) || MobileExternalUiSystem.BlocksInventory(p)) {
+				|| HitArea(p) || MobileCalamityUiSystem.IsMachineSlot(p) || MobileExternalUiSystem.BlocksInventory(p)) {
 				if (id == worldUseFinger) ClearWorldUse();
 				return false;
 			}
@@ -352,7 +352,7 @@ public partial class MobileInventorySystem
 		}
 		if (dragging && !(splitSource.HasValue && SplitPanel.Contains(dropPoint))) {
 			var source = dragSource.Value;
-			if (MobileCalamityUiSystem.TryDropPowerCells(dropPosition, source.Item, dragAmount,
+			if (MobileCalamityUiSystem.TryUseMachineSlot(dropPosition, source.Item, dragAmount,
 				!source.Locked && ReferenceEquals(source.Items, Main.LocalPlayer.inventory))) {
 				dragSource = splitSource = null;
 				dragging = false;

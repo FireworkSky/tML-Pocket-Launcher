@@ -58,7 +58,7 @@ internal static partial class MobileWorldInteraction
 			if (p.X < 0 || p.Y < 0 || p.X >= PlayerInput.RealScreenWidth || p.Y >= PlayerInput.RealScreenHeight
 				|| MobileInventorySystem.BlocksControl(p) || MobileNativeInventorySlots.Contains(p)
 				|| MobileExternalUiSystem.BlocksInventory(p) || MobileChatSystem.BlocksControl(p)
-				|| MobileCalamityUiSystem.IsPowerCellSlot(p) || MobileInventorySystem.HasItemGesture) return false;
+				|| MobileCalamityUiSystem.IsMachineSlot(p) || MobileInventorySystem.HasItemGesture) return false;
 			if (Main.mapStyle == 1 && MobileJoystickLayout.GetMinimapBounds(MobileJoystickConfig.Instance,
 				PlayerInput.RealScreenWidth, PlayerInput.RealScreenHeight).Contains(p.ToPoint())) return false;
 			if (!TryTouchBatteryMachine(Main.LocalPlayer, ToWorld(p).ToTileCoordinates())) return false;

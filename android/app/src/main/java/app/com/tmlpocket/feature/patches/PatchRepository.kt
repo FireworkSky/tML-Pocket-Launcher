@@ -49,7 +49,7 @@ class PatchRepository(private val directory: File) {
                 "手机联机托管 · 实验性",
                 "在适配版本中，可从游戏多人入口或使用 /mobilehost 创建房间。",
                 "0.1.0",
-                target = "2026.9.3.1",
+                target = "2026.09.3.1 / 2026.10.3.1",
             ),
         )
 

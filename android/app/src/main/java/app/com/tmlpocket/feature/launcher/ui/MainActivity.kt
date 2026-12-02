@@ -44,7 +44,6 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import app.com.tmlpocket.BuildConfig
 import app.com.tmlpocket.R
-import app.com.tmlpocket.feature.files.FileBrowserAccess
 import app.com.tmlpocket.feature.game.GameActivity
 import app.com.tmlpocket.feature.game.GameLayoutEditor
 import app.com.tmlpocket.feature.game.GameCrashReports
@@ -153,6 +152,13 @@ class MainActivity : Activity() {
         }
         refreshFileAccess()
         publishSystemAppearance()
+        if (controller.settings.takeInitialFileAccessPrompt()) {
+            try {
+                requestFileAccess()
+            } catch (error: ActivityNotFoundException) {
+                Log.w("tMLPocketLauncher", "File access settings unavailable", error)
+            }
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -687,30 +693,7 @@ class MainActivity : Activity() {
                 respond(id, Result.success(true))
             }
             "files.permission" -> {
-                if (!FileBrowserAccess(this).granted()) {
-                    if (Build.VERSION.SDK_INT >= 30) {
-                        val intent =
-                            Intent(
-                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                Uri.parse("package:$packageName"),
-                            )
-                        try {
-                            startActivity(intent)
-                        } catch (_: android.content.ActivityNotFoundException) {
-                            startActivity(
-                                Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
-                            )
-                        }
-                    } else {
-                        requestPermissions(
-                            arrayOf(
-                                Manifest.permission.READ_EXTERNAL_STORAGE,
-                                Manifest.permission.WRITE_EXTERNAL_STORAGE,
-                            ),
-                            FILE_ACCESS,
-                        )
-                    }
-                }
+                requestFileAccess()
                 respond(id, Result.success(true))
             }
             "launch" -> {
@@ -927,6 +910,22 @@ class MainActivity : Activity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == FILE_ACCESS) refreshFileAccess()
+    }
+
+    private fun requestFileAccess() {
+        if (gameStorage.granted) return
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+            } catch (_: ActivityNotFoundException) {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }
+        } else {
+            requestPermissions(
+                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                FILE_ACCESS,
+            )
+        }
     }
 
     private fun refreshFileAccess() {
