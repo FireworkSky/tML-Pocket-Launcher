@@ -375,7 +375,7 @@ Configs: {
 
 		AimModeToggle: {
 			Label: Aim Mode Toggle
-			Tooltip: ""
+			Tooltip: Tap to switch left/right click. Double-tap to aim only. Tap again to restore the previous click mode.
 		}
 
 		TargetLockToggle: {
@@ -639,6 +639,7 @@ UI: {
 	AimAndUse: Aim and use
 	MouseLeftClick: Left click
 	MouseRightClick: Right click
+	MouseAimOnly: Aim only
 	AimDistance: Aim distance
 	AimMode: Aim Mode
 	AimOnly: Aim only

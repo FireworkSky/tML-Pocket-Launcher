@@ -207,9 +207,7 @@ function Header() {
       ? { label: '导入资源', action: 'get-terraria', run: getTerraria }
       : state.page === 'mods'
         ? nativeMode
-          ? state.modTab === 'packs'
-            ? { label: '导入 JSON', action: 'import-pack', run: () => importInfo('pack') }
-            : { label: '添加模组', action: 'add-mod', run: addMods }
+          ? { label: '导入', action: 'import-mod', run: addMods }
           : { label: '导入游戏模组', action: 'import-mod', run: () => importInfo('mod') }
         : state.page === 'patches' || (nativeMode && state.page === 'settings' && state.settingsTab === 'patches')
           ? { label: '导入补丁', action: 'import-patch', run: () => importInfo('patch') }
@@ -247,7 +245,11 @@ function Header() {
               title={t(primary.label)}
               onClick={primary.run}
             >
-              <Icon name="plus" />
+              {nativeMode && state.page === 'mods' ? (
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />
+                </svg>
+              ) : <Icon name="plus" />}
               <span>{t(primary.label)}</span>
             </Button>
           )}

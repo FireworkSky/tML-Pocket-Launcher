@@ -86,7 +86,9 @@ internal static class MobileTrackpad
         foreach (var touch in touches) {
             bool down = touch.State is TouchLocationState.Pressed or TouchLocationState.Moved;
             if (!directControls.TryGetValue(touch.Id, out bool direct) && down) {
-                direct = MobileJoystickInput.StartsOnDirectControl(touch);
+                direct = MobileJoystickInput.StartsOnDirectControl(touch)
+                    || MobileJoystickInput.AimOnlyWorld && !MobileExternalUiSystem.BlocksInventory(MobileJoystickInput.ScaleTouchPosition(touch.Position))
+                    && !MobileChatSystem.BlocksControl(MobileJoystickInput.ScaleTouchPosition(touch.Position));
                 directControls[touch.Id] = direct;
                 if (!direct && previousFinger == NoContact && fingerId == NoContact) {
                     fingerId = touch.Id;

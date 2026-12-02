@@ -1,6 +1,9 @@
+import { Select } from '../../components/form-controls';
 import { ItemGrid } from '../../components/item-grid';
 import { useEffect, useRef, useState } from 'react';
 import { NativePacks } from './packs';
+import { DownloadedTextures } from './downloaded-textures';
+import { NativeWorkshopCatalog } from './workshop';
 import {
   Badge,
   Button,
@@ -27,12 +30,7 @@ type UpdateMatch = { id: string; version: string; update: boolean };
 
 function InstalledMods() {
   const { t, locale } = useTranslation();
-  const { state, update, nativeState, openDialog, closeDialog, openWorkspace, notify } = useLauncher();
-  useEffect(() => {
-    if (state.modTab !== 'browse') return;
-    update((current) => ({ ...current, modTab: 'installed' }));
-    openWorkspace('resource-mods');
-  }, [state.modTab, update, openWorkspace]);
+  const { state, update, nativeState, openDialog, closeDialog, notify } = useLauncher();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [icons, setIcons] = useState<Record<string, string>>({});
@@ -147,35 +145,43 @@ function InstalledMods() {
         </>
       ),
     });
+  const [kind, setKind] = useState<'mods' | 'assets'>('mods');
+  const [assetQuery, setAssetQuery] = useState('');
+  const managingMods = kind === 'mods';
   const installed = (
     <>
-      <div className="native-mod-tools">
+      <div className="native-mod-tools management-tools">
+        <div className="management-search">
+          <div className="filter-group" role="group" aria-label={t('管理')}>
+            {(['mods', 'assets'] as const).map((value) => (
+              <Button key={value} className={`filter ${kind === value ? 'active' : ''}`} aria-pressed={kind === value} onClick={() => setKind(value)}>
+                {t(value === 'mods' ? '模组' : '资源')}
+              </Button>
+            ))}
+          </div>
         <label className="search-field">
           <Icon name="search" />
           <input
             type="search"
-            aria-label={t('搜索已安装模组')}
+            aria-label={t(managingMods ? '搜索已安装模组' : '搜索本地资源')}
             placeholder={t('搜索名称或作者')}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            value={managingMods ? query : assetQuery}
+            onChange={(event) => (managingMods ? setQuery : setAssetQuery)(event.target.value)}
           />
         </label>
-        <div className="filter-group" role="group" aria-label={t('筛选模组')}>
-          {[
-            ['all', '全部'],
-            ['enabled', '已启用'],
-            ['disabled', '已停用'],
-          ].map(([key, label]) => (
-            <Button
-              className={`filter ${filter === key ? 'active' : ''}`}
-              aria-pressed={filter === key}
-              key={key}
-              onClick={() => setFilter(key)}
-            >
-              {t(label)}
-            </Button>
-          ))}
         </div>
+        {managingMods && <>
+        <Select
+          label={t('筛选模组')}
+          action="manage-mod-status"
+          value={filter}
+          onChange={setFilter}
+          options={[
+            ['all', t('全部')],
+            ['enabled', t('已启用')],
+            ['disabled', t('已停用')],
+          ]}
+        />
         <ModSortSelect />
         <Button disabled={checking || nativeState?.busy || !mods.some((mod) => !mod.error && !mod.builtin)}
           onClick={() => void checkUpdates()}>
@@ -213,12 +219,13 @@ function InstalledMods() {
             })
           }
         />
+        </>}
       </div>
-      {!mods.length ? (
+      {!managingMods ? <DownloadedTextures query={assetQuery} clearSearch={() => setAssetQuery('')} /> : !mods.length ? (
         <EmptyState
           symbol="mod"
           title={t('还没有模组')}
-          description={t('使用右上角「添加模组」下载或导入游戏模组。')}
+          description={t('使用右上角「导入」添加本地模组。')}
         />
       ) : !filteredMods.length ? (
         <EmptyState
@@ -240,7 +247,7 @@ function InstalledMods() {
           <ItemGrid
             items={filteredMods}
             key={JSON.stringify([query, filter, state.localSort])}
-            minWidth={330}
+            columns={2}
           >
             {(mod) => (
               <div className="resource-row native-mod-row" key={mod.id}>
@@ -306,20 +313,22 @@ function InstalledMods() {
       )}
     </>
   );
-  const packs = <NativePacks />;
   return (
     <div className="native-mods-workspace">
       <WorkspaceTabs
-        value={state.modTab === 'browse' ? 'installed' : state.modTab}
+        value={state.modTab === 'versions' ? 'installed' : state.modTab}
         onChange={(modTab) => update((current) => ({ ...current, modTab }))}
+        className="reference-mod-tabs"
         label={t('模组分类')}
         items={[
-          { value: 'installed', label: t('已安装'), count: mods.length, content: installed },
+          { value: 'installed', label: t('管理'), content: installed },
+          { value: 'browse', label: t('模组'), content: <NativeWorkshopCatalog appId={1281930} /> },
+          { value: 'assets', label: t('资源'), content: <NativeWorkshopCatalog appId={105600} /> },
           {
             value: 'packs',
             label: t('模组包'),
             count: nativeState?.packs.length || 0,
-            content: packs,
+            content: <NativePacks />,
           },
         ]}
       />

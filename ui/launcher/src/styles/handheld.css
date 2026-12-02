@@ -196,6 +196,13 @@
   border-radius: 5px;
   background: var(--surface);
 }
+/* Match the two-column management cards in the landscape reference recording. */
+.app-shell .native-mod-list > .item-grid > .native-mod-row {
+  box-sizing: border-box;
+  aspect-ratio: 3.8 / 1;
+  width: 100%;
+  min-height: min-content;
+}
 .app-shell .panel:has(> .item-grid) {
   border: 0;
   box-shadow: none;
@@ -491,3 +498,85 @@
     gap: 6px;
   }
 }
+
+/* Center the tab group inside the space between the title and header actions. */
+.app-shell .topbar .page-tabs:has(.reference-mod-tabs) {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+.app-shell .topbar .page-tabs .reference-mod-tabs { width: max-content; margin: 0; }
+/* Match the local list switch to the navigation pills. */
+.app-shell .management-search > .filter-group {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 0;
+  padding: 1px;
+  border: 1px solid #c0d0e1;
+  border-radius: 999px;
+  background: #dee8f4;
+  box-shadow: none;
+}
+.app-shell .management-tools .management-search .filter {
+  border: 0;
+  border-radius: 999px;
+  color: #304c67;
+  background: transparent;
+  box-shadow: none;
+}
+.app-shell .management-tools .management-search .filter[aria-pressed='true'] {
+  color: #fff;
+  background: #265a96;
+}
+/* Colors sampled from the reference recording's light-blue toolbar. */
+.app-shell .topbar .page-tabs .reference-mod-tabs {
+  --tab-gap: 0px;
+  display: inline-flex;
+  align-items: stretch;
+  gap: 0;
+  padding: 1px;
+  border: 1px solid #c0d0e1;
+  border-radius: 999px;
+  background: #dee8f4;
+  box-shadow: none;
+  max-width: 100%;
+}
+.app-shell .topbar .reference-mod-tabs .tab {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+  min-height: 36px;
+  margin: 0;
+  padding: 0 clamp(8px, 1.7vw, 20px);
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  color: #304c67;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.app-shell .topbar .reference-mod-tabs .tab[aria-selected='true'] {
+  background: #265a96;
+  color: #fff;
+}
+.app-shell .topbar .reference-mod-tabs .tab::after,
+.app-shell .topbar .reference-mod-tabs [data-slot='tabs-indicator'],
+.app-shell .topbar .reference-mod-tabs .tab-count { display: none; }
+.app-shell .topbar:has(.reference-mod-tabs) #screen-action .screen-primary {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #b3c6de;
+  border-radius: 999px;
+  padding: 0 16px;
+  height: 38px;
+  min-height: 38px;
+  color: #274c71;
+  background: #d2e2f5;
+  box-shadow: none;
+}
+.app-shell .topbar:has(.reference-mod-tabs) #screen-action .screen-primary span { display: inline; }
+.app-shell .topbar:has(.reference-mod-tabs) #screen-action .screen-primary svg { width: 16px; height: 16px; }

@@ -14,6 +14,7 @@ export type FileKind =
   | 'terraria-gog'
   | 'tml'
   | 'mod'
+  | 'texture'
   | 'patch'
   | 'pack'
   | 'image'
@@ -57,6 +58,7 @@ const labels: Record<FileKind, string> = {
   'terraria-gog': 'GOG 安装包 · .sh',
   tml: 'tModLoader · ZIP',
   mod: '游戏模组',
+  texture: '材质包 · ZIP',
   patch: '补丁 · JSON',
   pack: '模组包 · JSON',
   image: '背景 · PNG / JPG / WebP',

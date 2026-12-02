@@ -20,7 +20,7 @@ export function ResourceBrowserLayout({
 }) {
   const { t } = useTranslation();
   const root = useRef<HTMLDivElement>(null);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(compactFilters);
   useEffect(() => {
     const container = root.current?.closest('.main');
     if (!container || compactFilters) return;

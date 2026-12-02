@@ -2,7 +2,7 @@ import type { LanguagePreference } from '../i18n';
 
 export type Page = 'home' | 'games' | 'mods' | 'patches' | 'settings';
 export type Profile = 'stable' | 'preview';
-export type ModTab = 'installed' | 'browse' | 'packs';
+export type ModTab = 'installed' | 'browse' | 'assets' | 'versions' | 'packs';
 export type GameTab = 'installed' | 'sources' | 'accounts';
 export type SettingsTab =
   | 'appearance'

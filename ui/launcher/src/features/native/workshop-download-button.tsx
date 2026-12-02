@@ -20,9 +20,8 @@ export function WorkshopDownloadButton({ id, title, appId, compact, disabled, ex
       (entry.status === 'queued' || entry.status === 'running');
   });
   const text = version ? t('更新至 {version}', { version }) : t(id ? '下载并安装' : '下载');
-  const progressText = task && (task.progress >= 0
-    ? task.progress + '%'
-    : task.message.split(' · ').at(-1)?.match(/^[\d.]+ MB$/)?.[0] || t('下载中'));
+  const size = task?.message.match(/\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?)? MB\b/)?.[0];
+  const progressText = task && (size || (task.progress >= 0 ? task.progress + '%' : t('下载中')));
   return (
     <Button className={compact ? 'workshop-download' : undefined} title={task?.message || text}
       aria-label={(progressText || text) + ' · ' + title} aria-busy={!!task}

@@ -1,14 +1,14 @@
-import { ItemGrid } from '../../components/item-grid';
-import { useEffect, useState } from 'react';
-import { LabeledSelect } from '../../components/form-controls';
-import { Badge, Button, WorkspaceTabs } from '../../components/ui';
+import { releaseInfo, releaseChannel } from '../../domain/tml-release';
+import './terraria-library.css';
+import { LabeledSelect, Select } from '../../components/form-controls';
+import { useEffect, useRef, useState } from 'react';
+import { Badge, Button } from '../../components/ui';
 import { useTranslation } from '../../i18n';
 import { nativeRequest } from '../../native/bridge';
 import type { TerrariaSource } from '../../native/models';
 import { useLauncher } from '../../state/launcher';
 import { useGameActions } from '../game-actions';
-import { NativeVersionManager } from './versions';
-import { NativeAcquireAction } from './controls';
+import { NativeReleaseCatalog } from './release-catalog';
 import { useNativeActions } from './actions';
 
 const editions = [
@@ -17,20 +17,55 @@ const editions = [
   { source: 'android', label: 'Terraria PE' },
 ] as const;
 
+function EditionIcon({ name }: { name: 'login' | 'folder' | 'lock' | 'unlock' }) {
+  return <img className="edition-action-icon" src={`./edition-icons/${name}.svg`} alt="" />;
+}
+
 export function NativeGamesPage() {
   const { t } = useTranslation();
-  const { state, update, nativeState, versions, importInfo, accounts } = useGameActions();
+  const { nativeState, accounts } = useGameActions();
   const launcher = useLauncher();
   const { openDialog, closeDialog, notify } = launcher;
-  const { importFile } = useNativeActions(launcher);
+  const { importFile, installedVersions } = useNativeActions(launcher);
   const [library, setLibrary] = useState<'terraria' | 'tml'>('terraria');
-  const tab = state.gameTab === 'accounts' ? 'sources' : state.gameTab;
+  const detectedPackage = useRef<string | undefined>(undefined);
+  const convertInFlight = useRef(false);
+  const [startingConversion, setStartingConversion] = useState(false);
+  const convertingPe = nativeState?.operation === 'terraria.mobile.convert' && nativeState.busy;
+  const [peStatus, setPeStatus] = useState<'checking' | 'missing' | 'unsupported' | 'ready' | 'error'>('checking');
+  useEffect(() => {
+    if (library !== 'terraria') return;
+    let generation = 0;
+    const inspect = async () => {
+      if (document.hidden) return;
+      const request = ++generation;
+      try {
+        const result = await nativeRequest<MobileTerrariaResult>('terraria.mobile.inspect');
+        if (request !== generation) return;
+        const candidates = result.packages.filter(candidate => candidate.status === 'unity');
+        const compatible = result.targetTml && (candidates.find(candidate => candidate.packageName === result.packageName) ?? candidates[0]);
+        detectedPackage.current = compatible ? compatible.packageName : undefined;
+        setPeStatus(compatible ? 'ready' : result.status === 'not-installed' ? 'missing' : 'unsupported');
+      } catch {
+        if (request === generation) { detectedPackage.current = undefined; setPeStatus('error'); }
+      }
+    };
+    void inspect();
+    window.addEventListener('focus', inspect);
+    document.addEventListener('visibilitychange', inspect);
+    return () => {
+      generation++;
+      window.removeEventListener('focus', inspect);
+      document.removeEventListener('visibilitychange', inspect);
+    };
+  }, [library]);
+  const availableVersions = nativeState?.installedVersions?.filter((version) => version.available) ?? [];
+  const selectedVersion = availableVersions.find((version) => version.active);
+  const [switchingVersion, setSwitchingVersion] = useState(false);
+  const currentTml = selectedVersion?.version
+    ?? (nativeState?.installedVersions ? undefined : nativeState?.tml);
+  const currentRelease = releaseInfo(currentTml);
   const installedEditions = nativeState?.installedTerraria ?? [];
-  const activeEdition = installedEditions.find((edition) => edition.active);
-  const editionOptions = editions.flatMap(({ source, label }) => {
-    const installed = installedEditions.find((edition) => edition.source === source);
-    return installed ? [[source, `${label} · ${installed.version}`] as const] : [];
-  });
   const install = (source: TerrariaSource) => {
     if (source === 'android') {
       openDialog({
@@ -66,6 +101,21 @@ export function NativeGamesPage() {
       ),
     });
   };
+  const convertDetectedPackage = async () => {
+    const packageName = detectedPackage.current;
+    if (!packageName || peStatus !== 'ready' || nativeState?.busy || convertInFlight.current) return;
+    convertInFlight.current = true;
+    setStartingConversion(true);
+    try {
+      await nativeRequest('terraria.mobile.convert', { packageName });
+      notify(t('Terraria PE 资源已就绪。'));
+    } catch (error) {
+      notify(t(error instanceof Error ? error.message : '转换失败'));
+    } finally {
+      setStartingConversion(false);
+      convertInFlight.current = false;
+    }
+  };
   const changeEdition = (
     method: 'terraria.select' | 'terraria.uninstall',
     source: TerrariaSource,
@@ -73,198 +123,118 @@ export function NativeGamesPage() {
 
   return (
     <div className="native-games-workspace">
-      <WorkspaceTabs
-        value={tab}
-        onChange={(gameTab) => update((current) => ({ ...current, gameTab }))}
-        label={t('游戏资源分类')}
-        items={[
-          {
-            value: 'installed',
-            label: t('已安装'),
-            content: (
-              <div className="native-game-library" data-library={library}>
-                <div className="library-picker" role="group" aria-label={t('游戏资源')}>
-                  <Button
-                    aria-pressed={library === 'terraria'}
-                    onClick={() => setLibrary('terraria')}
-                  >
-                    Terraria
-                  </Button>
-                  <Button aria-pressed={library === 'tml'} onClick={() => setLibrary('tml')}>
-                    tModLoader
-                  </Button>
-                </div>
-                <section
-                  className="panel native-version-panel"
-                  aria-labelledby="terraria-library-title"
-                >
-                  <div className="panel-header">
-                    <h2 id="terraria-library-title">{t('Terraria 游戏管理')}</h2>
-                  </div>
-                  <div className="native-versions version-list">
-                    {editionOptions.length > 0 && (
-                      <LabeledSelect
-                        className="version-selector"
-                        label={t('切换 Terraria 版本')}
-                        value={activeEdition?.source ?? ''}
-                        options={[
-                          ...(!activeEdition ? ([['', t('选择版本'), true]] as const) : []),
-                          ...editionOptions,
-                        ]}
-                        disabled={
-                          nativeState?.busy || (!!activeEdition && editionOptions.length === 1)
-                        }
-                        onChange={(source) =>
-                          changeEdition('terraria.select', source as TerrariaSource)
-                        }
-                      />
+      <div className="native-game-library" data-library={library}>
+        <div className="library-picker" role="group" aria-label={t('游戏资源')}>
+          <Button
+            aria-pressed={library === 'terraria'}
+            onClick={() => setLibrary('terraria')}
+          >
+            Terraria
+          </Button>
+          <Button aria-pressed={library === 'tml'} onClick={() => setLibrary('tml')}>
+            tModLoader
+          </Button>
+        </div>
+        <section
+          className="panel native-version-panel"
+          aria-labelledby="terraria-library-title"
+        >
+          <div className="panel-header">
+            <h2 id="terraria-library-title">{t('Terraria 游戏管理')}</h2>
+          </div>
+          <div className="native-versions version-list">
+            <div className="terraria-editions">
+              {editions.map(({ source, label }) => {
+                const installed = installedEditions.find(
+                  (edition) => edition.source === source,
+                );
+                const disabled = !nativeState || nativeState.busy;
+                return (
+                  <article className="terraria-edition" data-edition={source} key={source}>
+                    <header className="edition-heading">
+                      <h3><img className="edition-brand" src={source === 'android' ? './edition-icons/terraria-mobile-store.jpg' : `./edition-icons/${source}-brand.svg`} alt="" />{label}</h3>
+                      <div className="edition-status">
+                        <span>{installed?.version || t('未安装')}</span>
+                        <Button disabled={disabled} onClick={() => {
+                          if (!installed) { install(source); return; }
+                          openDialog({ title: label, description: installed.version,
+                            body: <div className="native-stack">
+                              {installed.active && <Badge>{t('当前使用')}</Badge>}
+                              {installed.hasPeTextures && <Badge>{t('带 PE 纹理')}</Badge>}
+                              {!installed.active && <Button onClick={() => { closeDialog(false); changeEdition('terraria.select', source); }}>{t('使用此版本')}</Button>}
+                              <Button onClick={() => { closeDialog(false); install(source); }}>{t('重新安装')}</Button>
+                              <Button onClick={() => openDialog({title: t('卸载 {source} 版 Terraria', {source: label}), description: t('删除此版本的游戏资源。存档和模组会保留。'), actions: <><Button onClick={() => closeDialog()}>{t('取消')}</Button><Button onClick={() => { closeDialog(false); changeEdition('terraria.uninstall', source); }}>{t('卸载')}</Button></>})}>{t('卸载')}</Button>
+                            </div> });
+                        }}>{t(installed ? '管理' : '安装游戏')}</Button>
+                      </div>
+                    </header>
+                    {source === 'android' ? (
+                      <>
+                        <Button className="edition-action edition-convert" disabled={disabled || startingConversion || peStatus !== 'ready'} onClick={convertDetectedPackage}>
+                          <EditionIcon name={peStatus === 'ready' ? 'unlock' : 'lock'} />{startingConversion || convertingPe ? `${t('正在转换…')}${convertingPe && nativeState.progress >= 0 ? ` ${nativeState.progress}%` : ''}` : t('转换资源')}
+                        </Button>
+                        <small className="edition-hint" role="status">{t(peStatus === 'ready' ? '已检测到可转换的安装包' : peStatus === 'missing' ? '安装手机版后可转换资源' : peStatus === 'checking' ? '正在检查本机安装包…' : peStatus === 'error' ? '安装包检查失败，请重新检测' : '当前安装包或转换配置不受支持')}</small>
+                      </>
+                    ) : (
+                      <>
+                        <Button className="edition-action" disabled={disabled} onClick={() => accounts(source)}>
+                          <EditionIcon name="login" />{t('登录')} {label}
+                        </Button>
+                        <Button className="edition-action" disabled={disabled} onClick={() => importFile(source === 'steam' ? 'terraria-steam' : 'terraria-gog')}>
+                          <EditionIcon name="folder" />{t('本地导入')}
+                        </Button>
+                      </>
                     )}
-                    <ItemGrid items={editions} minWidth={215}>
-                      {({ source, label }) => {
-                        const installed = installedEditions.find(
-                          (edition) => edition.source === source,
-                        );
-                        const disabled = !nativeState || nativeState.busy;
-                        return (
-                          <div className="version-item" key={source}>
-                            <div className="version-summary">
-                              <strong>{label}</strong>
-                              <span>{installed?.version || t('未安装')}</span>
-                              {installed?.active && <Badge tone="green">{t('当前使用')}</Badge>}
-                              {installed?.hasPeTextures && <Badge>{t('带 PE 纹理')}</Badge>}
-                            </div>
-                            <div className="version-actions">
-                              {installed && !installed.active && (
-                                <Button
-                                  disabled={disabled}
-                                  onClick={() => changeEdition('terraria.select', source)}
-                                >
-                                  {t('使用此版本')}
-                                </Button>
-                              )}
-                              <Button disabled={disabled} onClick={() => install(source)}>
-                                {t(installed ? '重新安装' : '安装游戏')}
-                              </Button>
-                              {installed && (
-                                <Button
-                                  disabled={disabled}
-                                  onClick={() =>
-                                    openDialog({
-                                      title: t('卸载 {source} 版 Terraria', { source: label }),
-                                      description: t('删除此版本的游戏资源。存档和模组会保留。'),
-                                      actions: (
-                                        <>
-                                          <Button onClick={() => closeDialog()}>{t('取消')}</Button>
-                                          <Button
-                                            onClick={() => {
-                                              closeDialog(false);
-                                              changeEdition('terraria.uninstall', source);
-                                            }}
-                                          >
-                                            {t('卸载')}
-                                          </Button>
-                                        </>
-                                      ),
-                                    })
-                                  }
-                                >
-                                  {t('卸载')}
-                                </Button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      }}
-                    </ItemGrid>
-                  </div>
-                </section>
-                <section
-                  className="panel native-version-panel"
-                  aria-labelledby="installed-versions-title"
-                >
-                  <div className="panel-header">
-                    <h2 id="installed-versions-title">{t('tModLoader 版本')}</h2>
-                  </div>
-                  <NativeVersionManager compact />
-                </section>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+        <section
+          className="panel native-version-panel"
+          aria-labelledby="installed-versions-title"
+        >
+          <div className="panel-header">
+            <h2 id="installed-versions-title">{t('tModLoader 版本')}</h2>
+          </div>
+          <div className="current-tml-version" aria-live="polite">
+            <img src="./tml-official-large.png" alt="" width="72" height="72" />
+            <div>
+              <strong>{currentTml ? `tModLoader ${currentTml}` : t(nativeState ? '尚未选择启动版本' : '正在读取已安装版本…')}</strong>
+              <div className="current-tml-meta">
+                {currentTml && <><Badge tone="green">{t('当前版本')}</Badge><Badge>{t(releaseChannel(currentTml))}</Badge></>}
+                {currentRelease && <span>{t('发布日期')} <time dateTime={currentRelease.published}>{currentRelease.published}</time></span>}
               </div>
-            ),
-          },
-          {
-            value: 'sources',
-            label: t('添加游戏'),
-            content: (
-              <div className="native-game-sources">
-                <section className="panel native-source-section" aria-label={t('添加 tModLoader')}>
-                  <div className="native-section-heading">
-                    <img src="/tmodloader.png" alt="" />
-                    <div>
-                      <h2>tModLoader</h2>
-                      <p>{t('各版本独立安装，模组与存档共用。')}</p>
-                    </div>
-                  </div>
-                  <div className="native-acquire-options">
-                    <NativeAcquireAction
-                      title={t('下载版本')}
-                      description={t('浏览官方稳定版与预览版')}
-                      symbol="download"
-                      action="versions"
-                      onClick={versions}
-                    />
-                    <NativeAcquireAction
-                      title={t('导入 ZIP')}
-                      description={t('安装本地预编译发行包')}
-                      symbol="folder"
-                      onClick={() => importInfo('tml')}
-                    />
-                  </div>
-                </section>
-                <section
-                  className="panel native-source-section"
-                  aria-label={t('获取 Terraria 资源')}
-                >
-                  <div className="native-section-heading">
-                    <img src="/terraria.png" alt="" />
-                    <div>
-                      <h2>{t('Terraria 原版资源')}</h2>
-                      <p>{t('Steam 和 GOG 版可直接使用内置触控纹理。')}</p>
-                    </div>
-                  </div>
-                  <div className="native-acquire-options">
-                    <NativeAcquireAction
-                      title="Steam"
-                      label={t('Steam 登录与下载')}
-                      description={t('账户登录、所有权验证与下载')}
-                      symbol="user"
-                      onClick={() => accounts('steam')}
-                    />
-                    <NativeAcquireAction
-                      title="GOG"
-                      label={t('GOG 登录与下载')}
-                      description={t('官方网页授权与已购资源下载')}
-                      symbol="user"
-                      onClick={() => accounts('gog')}
-                    />
-                    <NativeAcquireAction
-                      title={t('导入资源')}
-                      description={t('Steam ZIP 或 GOG Linux .sh')}
-                      symbol="folder"
-                      onClick={() => importInfo('terraria')}
-                    />
-                    <NativeAcquireAction
-                      title="Terraria PE"
-                      label={t('检测 Terraria PE')}
-                      description={t('从本机安装包转换游戏资源')}
-                      symbol="game"
-                      onClick={() => install('android')}
-                    />
-                  </div>
-                </section>
-              </div>
-            ),
-          },
-        ]}
-      />
+            </div>
+            <div className="current-tml-switch">
+              {availableVersions.length > 0 && <Select
+                label={t('切换 tModLoader 启动版本')}
+                value={selectedVersion?.id ?? ''}
+                options={[
+                  ...(!selectedVersion ? [['', t('选择版本'), true] as const] : []),
+                  ...availableVersions.map((version) => [version.id, version.version] as const),
+                ]}
+                disabled={switchingVersion || nativeState?.busy}
+                onChange={async (id) => {
+                  if (id === selectedVersion?.id || switchingVersion) return;
+                  setSwitchingVersion(true);
+                  try {
+                    await nativeRequest('versions.select', { id });
+                    notify(t('当前启动版本已切换。'));
+                  } catch (error) {
+                    notify(t(error instanceof Error ? error.message : '操作失败，请刷新后重试。'));
+                  } finally {
+                    setSwitchingVersion(false);
+                  }
+                }}
+              />}
+              <Button onClick={installedVersions}>{t('版本管理')}</Button>
+            </div>
+          </div>
+        </section>
+        {library === 'tml' && <NativeReleaseCatalog embedded />}
+      </div>
     </div>
   );
 }

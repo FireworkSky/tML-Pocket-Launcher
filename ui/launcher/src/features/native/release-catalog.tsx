@@ -1,3 +1,4 @@
+import { LabeledSelect } from '../../components/form-controls';
 import { ItemGrid } from '../../components/item-grid';
 import { useEffect, useRef, useState } from 'react';
 import { Badge, Button, EmptyState, Icon, IconButton } from '../../components/ui';
@@ -8,9 +9,7 @@ import { useLauncher } from '../../state/launcher';
 import { useNativeActions } from './actions';
 import { useDownloads } from './download-state';
 import {
-  ResourceBrowserLayout,
   ResourceSearch,
-  ResourceSelect,
   ResourceReset,
 } from './resource-layout';
 
@@ -27,7 +26,7 @@ function savedReleaseSource(): SourceChoice {
   return 'auto';
 }
 
-export function NativeReleaseCatalog() {
+export function NativeReleaseCatalog({ embedded = false }: { embedded?: boolean }) {
   const { t, locale } = useTranslation();
   const launcher = useLauncher();
   const { nativeState, closeDialog, openDialog } = launcher;
@@ -44,6 +43,8 @@ export function NativeReleaseCatalog() {
   const [failure, setFailure] = useState<Error | string>();
   const failureMessage = failure instanceof Error ? t(failure.message) : failure && t(failure);
   const [channel, setChannel] = useState('all');
+  const [expanded, setExpanded] = useState(true);
+  const bodyId = embedded ? 'game-release-downloads' : 'catalog-release-downloads';
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('latest');
   const pending = useRef(false);
@@ -149,9 +150,9 @@ export function NativeReleaseCatalog() {
       ),
     });
   return (
-    <ResourceBrowserLayout
-      title={t('tModLoader 发行版本')}
-      summary={t(
+    <section className="release-catalog-inline" aria-label={t('tModLoader 发行版本')}>
+      <header className="release-catalog-heading" data-expanded={expanded}>
+        <div><h2>{t('tModLoader 发行版本')}</h2><p role="status">{t(
         more
           ? '{matches} 个匹配 · 已加载 {loaded} 个版本，可继续加载'
           : '{matches} 个匹配 · 已加载 {loaded} 个版本',
@@ -159,10 +160,25 @@ export function NativeReleaseCatalog() {
           matches: visible.length.toLocaleString(locale),
           loaded: items.length.toLocaleString(locale),
         },
-      )}
-      toolbar={
-        <>
-          <div className="resource-channels" role="group" aria-label={t('发行通道')}>
+      )}</p></div>
+        {expanded && <ResourceSearch
+          label={t('搜索游戏版本')}
+          value={query}
+          onChange={setQuery}
+          placeholder={t('版本号或发行名称')}
+        />}
+                  {expanded && <IconButton
+            symbol="refresh"
+            label={t('刷新版本列表')}
+            disabled={loading || nativeState?.busy}
+            onClick={() => void load(1, true)}
+          />}
+        <Button className="release-disclosure" aria-expanded={expanded} aria-controls={bodyId}
+          onClick={() => setExpanded(open => !open)}>{t(expanded ? '收起下载' : '展开下载')}</Button>
+      </header>
+      <div className="catalog-fold" id={bodyId} data-open={expanded} inert={!expanded} aria-hidden={!expanded}>
+        <div className="catalog-fold-clip"><div className="release-download-body">
+      <div className="release-filter-line" role="group" aria-label={t('搜索与筛选')}>
             {[
               ['all', '全部'],
               ['stable', '稳定版'],
@@ -178,24 +194,7 @@ export function NativeReleaseCatalog() {
                 {t(label)}
               </Button>
             ))}
-          </div>
-          <IconButton
-            symbol="refresh"
-            label={t('刷新版本列表')}
-            disabled={loading || nativeState?.busy}
-            onClick={() => void load(1, true)}
-          />
-        </>
-      }
-      filters={
-        <>
-          <ResourceSearch
-            label={t('搜索游戏版本')}
-            value={query}
-            onChange={setQuery}
-            placeholder={t('版本号或发行名称')}
-          />
-          <ResourceSelect
+          <LabeledSelect className="release-filter-label"
             label={t('排序方式')}
             value={sort}
             onChange={setSort}
@@ -205,7 +204,7 @@ export function NativeReleaseCatalog() {
               ['name', t('版本号')],
             ]}
           />
-          <ResourceSelect
+          <LabeledSelect className="release-filter-label"
             label={t('版本来源')}
             value={sourceChoice}
             onChange={changeSource}
@@ -221,12 +220,11 @@ export function NativeReleaseCatalog() {
               ['github', 'GitHub'],
             ]}
           />
-          <Button onClick={() => importInfo('tml')}>{t('导入 ZIP')}</Button>
-          <Button onClick={installedVersions}>{t('管理已安装版本')}</Button>
-          <ResourceReset onClick={reset} />
-        </>
-      }
-    >
+      </div>
+      {!embedded && <div className="resource-pack-actions">
+        <Button onClick={installedVersions}>{t('版本管理')}</Button>
+        <Button onClick={() => importInfo('tml')}>{t('导入 ZIP')}</Button>
+      </div>}
       {pinnedOnly && (
         <p role="status">{t('在线版本目录暂不可用，可下载以下兼容版本或导入 ZIP。')}</p>
       )}
@@ -303,6 +301,8 @@ export function NativeReleaseCatalog() {
           {t('加载更多')}
         </Button>
       )}
-    </ResourceBrowserLayout>
+        </div></div>
+      </div>
+    </section>
   );
 }

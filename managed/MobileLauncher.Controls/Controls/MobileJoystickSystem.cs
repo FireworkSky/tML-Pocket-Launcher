@@ -90,7 +90,7 @@ public partial class MobileJoystickSystem : MobileSystem
 		orig(player);
 	}
 
-	private static bool HideNativeCursor => MobileJoystickConfig.Instance?.ShowMouseCursor != true;
+	private static bool HideNativeCursor => MobileJoystickConfig.Instance?.ShowMouseCursor != true || MobileJoystickInput.AimOnlyWorld;
 	private static bool drawTitleCursor;
 	private static bool CanDrawNativeCursor => !HideNativeCursor && (!Main.gameMenu || drawTitleCursor);
 	private static void DrawNativeCursor(On_Main.orig_DrawCursor orig, Vector2 bonus, bool smart)
@@ -285,7 +285,9 @@ public partial class MobileJoystickSystem : MobileSystem
 			DrawTexture(spriteBatch, GetButtonTexture(button), button.Center, button.Radius * 2f, active ? Color.White : color);
 		}
 
-		if (MobileJoystickInput.ShowTouchCrosshair) {
+		if (MobileJoystickInput.AimOnlyMode && !inventoryOverlay && !editingHud && !Main.mapFullscreen) {
+			MobilePrecisionMagnifier.DrawWorldCross(spriteBatch, MobileJoystickInput.AimOnlyCursor, layout.Scale * 1.08f);
+		} else if (MobileJoystickInput.ShowTouchCrosshair) {
 			Vector2 crosshairPosition = MobileJoystickInput.TouchCrosshairPosition;
 			MobilePrecisionMagnifier.DrawAimMarker(spriteBatch, crosshairPosition, layout.Scale * 1.08f);
 		}
@@ -387,7 +389,7 @@ public partial class MobileJoystickSystem : MobileSystem
 			return;
 		}
 
-		float textScale = 1.5f * MathHelper.Clamp(layout.Scale * 0.5f, .78f, 1.02f) * MobileUiMetrics.FontScale;
+		float textScale = (text == MobileJoystickInput.AimModeLabel ? 3f : 1.5f) * MathHelper.Clamp(layout.Scale * 0.5f, .78f, 1.02f) * MobileUiMetrics.FontScale;
 		float measuredWidth = FontAssets.MouseText.Value.MeasureString(text).X;
 		if (measuredWidth > 0f) textScale = Math.Min(textScale, PlayerInput.RealScreenWidth * .92f / measuredWidth);
 		Vector2 position = new(PlayerInput.RealScreenWidth * 0.5f, PlayerInput.RealScreenHeight * 0.705f);

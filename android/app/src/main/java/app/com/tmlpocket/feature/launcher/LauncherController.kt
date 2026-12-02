@@ -71,6 +71,7 @@ internal class LauncherController(private val context: Context) {
     private val stores = StoreRepository(context)
     private val steamDetails = SteamGameDetailsClient(File(context.cacheDir, "steam-details"))
     private val detailsWorker = Executors.newSingleThreadExecutor()
+    private val workshopReadWorker = Executors.newFixedThreadPool(2)
     private val filesWorker = Executors.newSingleThreadExecutor()
     private val fileBrowser = FileBrowserAccess(context)
     val settings = LauncherSettings(context)
@@ -152,7 +153,14 @@ internal class LauncherController(private val context: Context) {
     }
 
     fun request(name: String, params: JSONObject, reply: (Result<Any>) -> Unit) {
-        if (name in setOf("files.roots", "files.list", "files.image", "files.export", "mods.icons", "import", "controls.read", "controls.packs.read", "controls.packs.list", "controls.packs.preview")) {
+        if (name == "workshop.query" || name == "workshop.details") {
+            if (!closed) workshopReadWorker.execute {
+                val result = runCatching { stores.request(name, params) }
+                main.post { if (!closed) reply(result) }
+            }
+            return
+        }
+        if (name in setOf("files.roots", "files.list", "files.image", "files.export", "mods.icons", "textures.list", "import", "controls.read", "controls.packs.read", "controls.packs.list", "controls.packs.preview")) {
             if (!closed)
                 filesWorker.execute {
                     if (name == "import") {
@@ -181,6 +189,10 @@ internal class LauncherController(private val context: Context) {
                                     "files.roots" -> fileBrowser.status()
                                     "files.list" -> fileBrowser.repository().list(params)
                                     "files.image" -> fileBrowser.image(params)
+                                    "textures.list" -> {
+                                        check(params.getString("instance") == instances.activeId()) { "实例已切换，请刷新列表" }
+                                        app.com.tmlpocket.feature.mods.DownloadedTextures(gameStorage.userData()).list()
+                                    }
                                     "mods.icons" -> mods.icons(params.getJSONArray("ids").strings())
                                     "controls.read" -> mobileControls.read()
                                     "controls.packs.read" -> controlPacks.readForEdit(params.getString("id"), mobileControls)
@@ -343,12 +355,11 @@ internal class LauncherController(private val context: Context) {
                     "backups.delete",
                     "mods.enable",
                     "mods.delete",
+                    "textures.manage",
                     "packs.apply",
                     "patches.toggle",
                     "patches.delete",
-                    "workshop.query",
                     "workshop.checkMods",
-                    "workshop.details",
                     "workshop.download",
                     "controls.save",
                     "controls.packs.edit",
@@ -593,6 +604,12 @@ internal class LauncherController(private val context: Context) {
                         JSONObject().put("missingDependencies", JSONObject(missing.versions))
                     }
                 }
+                "textures.manage" -> {
+                    check(params.getString("instance") == instances.activeId()) { "实例已切换，请刷新列表" }
+                    app.com.tmlpocket.feature.mods.DownloadedTextures(gameStorage.userData()).manage(
+                        params.getString("file"), params.getBoolean("archived"), params.getString("action"),
+                    )
+                }
                 "mods.delete" -> {
                     mods.delete(params.getString("id"))
                     true
@@ -619,9 +636,7 @@ internal class LauncherController(private val context: Context) {
                     patches.delete(params.getString("id"))
                     true
                 }
-                "workshop.query",
-                "workshop.checkMods",
-                "workshop.details" -> stores.request(name, params, cancelled, ::progress)
+                "workshop.checkMods" -> stores.request(name, params, cancelled, ::progress)
                 "workshop.download" -> {
                     val result = stores.request(name, params, cancelled, ::progress) as JSONObject
                     val root = File(context.cacheDir, "store-downloads").canonicalFile
@@ -652,6 +667,7 @@ internal class LauncherController(private val context: Context) {
                                 params.optString("minimumVersion").ifEmpty { null },
                             )
                         JSONObject().put("modId", modId ?: JSONObject.NULL)
+                            .put("downloadedBytes", result.optLong("downloadedBytes", -1))
                     } finally {
                         directory.deleteRecursively()
                     }
@@ -790,6 +806,7 @@ internal class LauncherController(private val context: Context) {
                             "terraria-gog",
                             "tml",
                             "mod",
+                            "texture",
                             "patch",
                             "pack",
                         )
@@ -803,7 +820,7 @@ internal class LauncherController(private val context: Context) {
                 try {
                     val limit =
                         when (kind) {
-                            "mod" -> 1024L * 1024 * 1024
+                            "mod", "texture" -> 1024L * 1024 * 1024
                             "patch",
                             "pack" -> 1024L * 1024
                             else -> 8L * 1024 * 1024 * 1024
@@ -872,6 +889,7 @@ internal class LauncherController(private val context: Context) {
                                 archive.delete()
                             }
                         }
+                        "texture" -> app.com.tmlpocket.feature.mods.DownloadedTextures(gameStorage.userData()).importZip(file)
                         "mod" -> mods.importFile(file)
                         "patch" -> patches.importFile(file)
                         "pack" -> {
@@ -911,6 +929,7 @@ internal class LauncherController(private val context: Context) {
         cancellation.set(true)
         launchWorker.shutdownNow()
         worker.shutdownNow()
+        workshopReadWorker.shutdownNow()
         detailsWorker.shutdownNow()
         filesWorker.shutdownNow()
     }
@@ -936,7 +955,7 @@ internal class LauncherController(private val context: Context) {
         val token = AtomicBoolean(false)
         cancellation = token
         emit()
-        val browsingWorkshop = name in setOf("workshop.query", "workshop.details", "workshop.checkMods")
+        val browsingWorkshop = name == "workshop.checkMods"
         var refreshModsOnly = name == "mods.enable" && data.has("activeInstance")
         worker.execute {
             var result = runCatching {
@@ -1145,7 +1164,8 @@ internal class LauncherController(private val context: Context) {
 
     private fun progress(text: String, value: Int) {
         val now = System.nanoTime()
-        if (value != 100 && now - lastProgressNanos < 100_000_000) return
+        val finalWorkshopBytes = value == 90 && text.startsWith("正在下载工坊内容 · ")
+        if (value != 100 && !finalWorkshopBytes && now - lastProgressNanos < 100_000_000) return
         lastProgressNanos = now
         val translated =
             when {

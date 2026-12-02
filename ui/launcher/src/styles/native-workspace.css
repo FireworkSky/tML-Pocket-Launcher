@@ -162,6 +162,31 @@
   min-height: 44px;
   width: 132px;
 }
+.management-tools.native-mod-tools { position: sticky; top: 0; z-index: 4; background: var(--surface); padding-block: 4px; gap: clamp(3px, .65vw, 8px); }
+.management-search { display: flex; flex: 1 1 200px; align-items: center; gap: 4px; min-width: 0; }
+.management-tools .management-search .search-field {
+  flex: 1 1 106px;
+  min-width: 0;
+  max-width: 187px;
+}
+.management-tools .management-search > .filter-group {
+  order: 0;
+  flex: 0 0 auto;
+}
+.management-tools .management-search .filter {
+  min-height: 48px;
+  min-width: clamp(54px, 7vw, 80px);
+  padding-inline: 12px;
+  font-size: 14px;
+}
+.management-tools [data-action='manage-mod-status'] {
+  min-height: 44px;
+  width: 86px;
+  white-space: nowrap;
+}
+.management-search input { width: 100%; min-width: 0; }
+.management-tools.native-mod-tools .filter { padding-inline: clamp(4px, .8vw, 10px); white-space: nowrap; }
+.management-tools.native-mod-tools [data-action='mod-sort'] { width: clamp(84px, 12vw, 126px); }
 .native-mod-list .resource-copy > p {
   overflow-wrap: anywhere;
 }

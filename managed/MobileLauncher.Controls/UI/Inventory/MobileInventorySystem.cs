@@ -139,7 +139,6 @@ public partial class MobileInventorySystem : MobileSystem
 
 	internal void DrawInventoryForeground()
 	{
-		MobileCalamityUiSystem.DrawBatteryPanels(Main.spriteBatch);
 		DrawInventoryDragPreview();
 		Rectangle close = CloseButtonBounds;
 		InventorySurface(close, "Tool", Color.White);

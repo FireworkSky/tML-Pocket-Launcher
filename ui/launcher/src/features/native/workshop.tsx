@@ -1,14 +1,11 @@
 import { ItemGrid } from '../../components/item-grid';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Badge, Button, EmptyState, Icon } from '../../components/ui';
 import { LabeledSelect } from '../../components/form-controls';
 import { nativeRequest } from '../../native/bridge';
 import { useLauncher } from '../../state/launcher';
-import { useNativeActions } from './actions';
 import { useSteam } from './steam/state';
 import { WorkshopDownloadButton } from './workshop-download-button';
-import { NativeField } from './controls';
-import { ResourceBrowserLayout, ResourceSearch } from './resource-layout';
 import { useTranslation } from '../../i18n';
 
 type WorkshopApp = 105600 | 1281930;
@@ -43,7 +40,7 @@ interface WorkshopPage {
   total: number;
 }
 
-const WORKSHOP_PAGE_SIZE = 20;
+const WORKSHOP_COLUMNS = 3;
 let modFrontPage: { scope: string; expires: number; value: WorkshopPage } | undefined;
 
 function WorkshopPreview({ item }: { item: WorkshopItem }) {
@@ -135,28 +132,51 @@ const TML_LANGUAGES = [
 ];
 
 export function NativeWorkshopCatalog({ appId }: { appId: WorkshopApp }) {
+  // Changing app or Steam account starts a fresh catalog and invalidates in-flight responses.
+  const { account } = useSteam();
+  const scope = account ? JSON.stringify([account.phase, account.account]) : undefined;
+  return <WorkshopCatalog key={JSON.stringify([appId, scope])} appId={appId} scope={scope} />;
+}
+
+function WorkshopCatalog({ appId, scope }: { appId: WorkshopApp; scope?: string }) {
   const { t, locale } = useTranslation();
   const launcher = useLauncher();
   const { nativeState, notify } = launcher;
-  const { importInfo } = useNativeActions(launcher);
-  const { account } = useSteam();
-  const scope = account ? JSON.stringify([account.phase, account.account]) : undefined;
   const opened = useRef(false);
   const [query, setQuery] = useState('');
-  const [projectId, setProjectId] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(true);
+  const filtersId = `workshop-filters-${appId}`;
   const [sort, setSort] = useState<SortMode>('popular');
   const [days, setDays] = useState(90);
   const [category, setCategory] = useState('');
-  const [resourceType, setResourceType] = useState<'worlds' | 'packs'>('worlds');
+  const [resourceType, setResourceType] = useState<'worlds' | 'packs'>('packs');
   const [version, setVersion] = useState('');
   const [language, setLanguage] = useState('');
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<WorkshopPage | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [detail, setDetail] = useState<WorkshopItem | null>(null);
+  const [loading, setLoading] = useState(false);
+  const detailCard = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const card = detailCard.current;
+    const viewport = card?.closest<HTMLElement>('.page-scroll');
+    if (appId !== 105600 || !card || !viewport) return;
+    const results = card.parentElement!;
+    const note = results.querySelector<HTMLElement>('.resource-browser-note');
+    const resize = () => {
+      const gap = parseFloat(getComputedStyle(results).rowGap) || 0;
+      card.style.minHeight = `${Math.max(210, viewport.clientHeight - (note?.offsetHeight ?? 0) - gap)}px`;
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(viewport);
+    if (note) observer.observe(note);
+    card.scrollIntoView({ block: 'start', behavior: 'instant' });
+    return () => observer.disconnect();
+  }, [appId, detail?.id, loading]);
   const [failure, setFailure] = useState<Error | string>();
   const failureMessage = failure instanceof Error ? t(failure.message) : failure && t(failure);
-  const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const generation = useRef(0);
   const activeQuery = useRef<{
@@ -181,8 +201,10 @@ export function NativeWorkshopCatalog({ appId }: { appId: WorkshopApp }) {
   );
 
   const search = useCallback(
-    async (nextPage = 1, sortOverride = sort, daysOverride = days, useCache = false) => {
-      if (loading || loadingMore || nativeState?.busy) return;
+    async (nextPage = 1, sortOverride = sort, daysOverride = days, useCache = false,
+      typeOverride = resourceType, categoryOverride = category, versionOverride = version, languageOverride = language) => {
+      if (nextPage > 1 && (loading || loadingMore)) return;
+      const pageSize = WORKSHOP_COLUMNS * 7;
       const append = nextPage > 1;
       const filters = append
         ? activeQuery.current
@@ -191,16 +213,22 @@ export function NativeWorkshopCatalog({ appId }: { appId: WorkshopApp }) {
             search: query.trim(),
             sort: sortOverride,
             days: daysOverride,
-            category: category || undefined,
-            version: version || undefined,
-            language: language || undefined,
+            category: categoryOverride || (appId === 105600 ? (typeOverride === 'packs' ? '@terraria-packs' : '@terraria-worlds') : undefined),
+            version: versionOverride || undefined,
+            language: languageOverride || undefined,
           };
       if (!filters) return;
       const token = ++generation.current;
       const setPending = append ? setLoadingMore : setLoading;
       setPending(true);
       setFailure(undefined);
-      if (!append) setDetail(null);
+      if (!append) {
+        setLoadingMore(false);
+        setDetail(null);
+        setResult(null);
+        activeQuery.current = null;
+        setHasMore(false);
+      }
       try {
         const frontPage = !append && filters.appId === 1281930 && !filters.search &&
           !filters.category && !filters.version && !filters.language && filters.sort === 'popular' && filters.days === 90;
@@ -209,8 +237,9 @@ export function NativeWorkshopCatalog({ appId }: { appId: WorkshopApp }) {
         const value = cached ?? await nativeRequest<WorkshopPage>('workshop.query', {
           ...filters,
           page: nextPage,
-          pageSize: WORKSHOP_PAGE_SIZE,
+          pageSize: pageSize,
         });
+        if (token !== generation.current) return;
         if (frontPage && scope && !cached) {
           modFrontPage = { scope, expires: Date.now() + 5 * 60_000, value };
         }
@@ -226,7 +255,7 @@ export function NativeWorkshopCatalog({ appId }: { appId: WorkshopApp }) {
             }
             return { items, total: value.total };
           });
-          setHasMore(value.items.length > 0 && nextPage * WORKSHOP_PAGE_SIZE < value.total);
+          setHasMore(value.items.length > 0 && nextPage * pageSize < value.total);
           setPage(nextPage);
         }
       } catch (error) {
@@ -243,8 +272,8 @@ export function NativeWorkshopCatalog({ appId }: { appId: WorkshopApp }) {
       language,
       loading,
       loadingMore,
-      nativeState?.busy,
       query,
+      resourceType,
       scope,
       sort,
       version,
@@ -252,19 +281,18 @@ export function NativeWorkshopCatalog({ appId }: { appId: WorkshopApp }) {
   );
 
   useEffect(() => {
-    if (appId !== 1281930 || opened.current || nativeState?.busy) return;
+    if (opened.current) return;
     const timer = window.setTimeout(() => {
       opened.current = true;
       void search(1, 'popular', 90, true);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [appId, nativeState?.busy, search]);
+  }, [appId, search]);
 
   const openDetail = async (item: WorkshopItem) => {
-    if (loading || loadingMore || nativeState?.busy) return;
+    if (loading || loadingMore) return;
     const token = ++generation.current;
     setDetail(item);
-    setProjectId(item.id);
     setFailure(undefined);
     try {
       const value = await nativeRequest<WorkshopItem>('workshop.details', {
@@ -279,9 +307,8 @@ export function NativeWorkshopCatalog({ appId }: { appId: WorkshopApp }) {
     }
   };
 
-  const lookup = async () => {
-    const id = projectId.trim();
-    if (!/^[0-9]{1,20}$/.test(id) || loading || loadingMore || nativeState?.busy) return;
+  const lookup = async (id: string) => {
+    if (!/^[0-9]{1,20}$/.test(id) || loading || loadingMore) return;
     const token = ++generation.current;
     setLoading(true);
     setFailure(undefined);
@@ -310,7 +337,7 @@ export function NativeWorkshopCatalog({ appId }: { appId: WorkshopApp }) {
     ),
   ];
   const dependencyIds = detail?.dependencyIds ?? [];
-  const isLoading = loading || loadingMore || nativeState?.busy;
+  const isLoading = loading || loadingMore;
   const categoryOptions =
     appId === 1281930
       ? TML_CATEGORIES.map((item) => [item, item] as const)
@@ -318,107 +345,8 @@ export function NativeWorkshopCatalog({ appId }: { appId: WorkshopApp }) {
         ? TERRARIA_WORLD_CATEGORIES
         : TERRARIA_PACK_CATEGORIES;
 
-  const filters = (
+  const sortControls = (
     <>
-      <form
-        className="workshop-search-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void search();
-        }}
-      >
-        <ResourceSearch
-          label={t('搜索创意工坊')}
-          value={query}
-          onChange={setQuery}
-          placeholder={t('搜索名称或关键词')}
-        />
-        <Button type="submit" disabled={isLoading}>
-          <Icon name="search" />
-          <span>{t(loading ? '正在搜索…' : '搜索工坊')}</span>
-        </Button>
-      </form>
-      {appId === 105600 && (
-        <LabeledSelect
-          className="workshop-category-filter"
-          label={t('资源类型')}
-          value={resourceType}
-          onChange={(value) => {
-            setResourceType(value as 'worlds' | 'packs');
-            setCategory('');
-          }}
-          options={[
-            ['worlds', t('世界')],
-            ['packs', t('资源包')],
-          ]}
-        />
-      )}
-      <LabeledSelect
-        className="workshop-category-filter"
-        label={categoryLabel}
-        value={category}
-        onChange={setCategory}
-        options={[['', t('全部内容')], ...categoryOptions]}
-      />
-      {appId === 1281930 && (
-        <>
-          <LabeledSelect
-            className="workshop-category-filter"
-            label={t('tModLoader 版本')}
-            value={version}
-            onChange={setVersion}
-            options={[['', t('全部版本')], ...TML_VERSIONS.map((item) => [item, item] as const)]}
-          />
-          <LabeledSelect
-            className="workshop-category-filter"
-            label={t('模组语言')}
-            value={language}
-            onChange={setLanguage}
-            options={[['', t('全部语言')], ...TML_LANGUAGES.map((item) => [item, item] as const)]}
-          />
-        </>
-      )}
-      <form
-        className="resource-filter-tools"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void lookup();
-        }}
-      >
-        <NativeField
-          label={t('创意工坊项目编号')}
-          value={projectId}
-          onChange={setProjectId}
-          placeholder={t('输入项目编号')}
-        />
-        <Button type="submit" disabled={isLoading || !/^[0-9]{1,20}$/.test(projectId.trim())}>
-          {t('按编号查看')}
-        </Button>
-      </form>
-      <div className="resource-source">
-        <span>{t('当前工坊')}</span>
-        <Badge>
-          {appId} · {appId === 1281930 ? 'tModLoader' : 'Terraria'}
-        </Badge>
-        <p>{t('未登录时尝试匿名访问；Steam 限制访问时，请登录 Steam 账户后重试。')}</p>
-      </div>
-      {appId === 1281930 && <Button onClick={() => importInfo('mod')}>{t('导入本地模组')}</Button>}
-    </>
-  );
-
-  return (
-    <ResourceBrowserLayout
-      compactFilters={appId === 1281930}
-      title={title}
-      summary={
-        detail
-          ? t('工坊项目 · {id}', { id: detail.id })
-          : result
-            ? t('找到 {count} 个项目', { count: result.total.toLocaleString(locale) })
-            : t('搜索并浏览 Steam 创意工坊')
-      }
-      toolbar={
-        <div className="workshop-sort-tabs" aria-label={t('工坊排序')}>
           <LabeledSelect
             label={t('排序顺序')}
             value={sort}
@@ -441,10 +369,89 @@ export function NativeWorkshopCatalog({ appId }: { appId: WorkshopApp }) {
             }}
             options={DAY_RANGES.map(([value, label]) => [String(value), t(label)])}
           />
+    </>
+  );
+
+  const filters = (
+    <>
+      <div className="workshop-five-filters" style={appId === 105600 ? { gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' } : undefined}>
+        {sortControls}
+        {appId === 105600 && (
+          <LabeledSelect
+            className="workshop-category-filter"
+            label={t('资源类型')}
+            value={resourceType}
+            disabled={loadingMore}
+            onChange={(value) => {
+              const nextType = value as 'worlds' | 'packs';
+              setResourceType(nextType);
+              setCategory('');
+              void search(1, sort, days, false, nextType, '');
+            }}
+            options={[
+              ['worlds', t('世界')],
+              ['packs', t('资源包')],
+            ]}
+          />
+        )}
+        <LabeledSelect
+          className="workshop-category-filter"
+          label={categoryLabel}
+          value={category}
+          onChange={value => { setCategory(value); void search(1, sort, days, false, resourceType, value); }}
+          options={[['', t('全部内容')], ...categoryOptions]}
+        />
+        {appId === 1281930 && (
+          <>
+            <LabeledSelect
+              className="workshop-category-filter"
+              label={t('tModLoader 版本')}
+              value={version}
+              onChange={value => { setVersion(value); void search(1, sort, days, false, resourceType, category, value); }}
+              options={[['', t('全部版本')], ...TML_VERSIONS.map((item) => [item, item] as const)]}
+            />
+            <LabeledSelect
+              className="workshop-category-filter"
+              label={t('模组语言')}
+              value={language}
+              onChange={value => { setLanguage(value); void search(1, sort, days, false, resourceType, category, version, value); }}
+              options={[['', t('全部语言')], ...TML_LANGUAGES.map((item) => [item, item] as const)]}
+            />
+          </>
+        )}
+      </div>
+    </>
+  );
+
+  return (
+    <section className="workshop-pinned-catalog" aria-label={title}>
+      <header className="workshop-pinned-header">
+        <div className="workshop-pinned-top">
+          <h2>{title} <small role="status">{detail ? t('找到 {count} 个项目', { count: 1 }) : result ? t('找到 {count} 个项目', { count: result.total.toLocaleString(locale) }) : loading ? t('正在读取…') : ''}</small></h2>
+          <span className="workshop-app-id">{t('工坊编号')} {appId}</span>
+          <div className="workshop-search-actions">
+          <form className="workshop-unified-search" onSubmit={(event) => {
+            event.preventDefault();
+            const term = query.trim();
+            if (/^[0-9]{1,20}$/.test(term)) void lookup(term);
+            else void search();
+          }}>
+            <input type="search" aria-label={t('搜索名称或项目编号')} placeholder={t('搜索名称或项目编号')} value={query} onChange={event => setQuery(event.target.value)} />
+            <Button type="submit" disabled={isLoading} aria-label={t('搜索工坊')}><Icon name="search" /></Button>
+          </form>
+          <Button className="workshop-filters-toggle" aria-controls={filtersId} aria-expanded={filtersOpen}
+            aria-label={t(filtersOpen ? '收起筛选' : '展开筛选')} title={t(filtersOpen ? '收起筛选' : '展开筛选')}
+            onClick={() => setFiltersOpen(open => !open)}>
+            <Icon name="sliders" />
+            <Icon name="chevron" />
+          </Button>
+          </div>
         </div>
-      }
-      filters={filters}
-    >
+        <div className="catalog-fold" id={filtersId} data-open={filtersOpen} inert={!filtersOpen} aria-hidden={!filtersOpen}>
+          <div className="catalog-fold-clip">{filters}</div>
+        </div>
+      </header>
+      <section className="resource-browser-results" aria-label={title}>
       {failureMessage && (!result || detail) && (
         <div className="resource-catalog-error" role="alert">
           {failureMessage}
@@ -457,7 +464,7 @@ export function NativeWorkshopCatalog({ appId }: { appId: WorkshopApp }) {
         </div>
       )}
       {detail && !loading && (
-        <article className="resource-catalog-card resource-workshop-card">
+        <article ref={detailCard} className="resource-catalog-card resource-workshop-card">
           <span className="resource-cover">
             <WorkshopPreview item={detail} />
           </span>
@@ -519,35 +526,35 @@ export function NativeWorkshopCatalog({ appId }: { appId: WorkshopApp }) {
                 )}
               </details>
             )}
-            <div className="resource-pack-actions">
-              {result && (
-                <Button
-                  onClick={() => {
-                    generation.current++;
-                    setDetail(null);
-                    setFailure(undefined);
-                  }}
-                >
-                  {t('返回列表')}
-                </Button>
-              )}
+          </div>
+          <div className="resource-pack-actions workshop-detail-actions">
+            {result && (
               <Button
-                onClick={() =>
-                  void nativeRequest('openExternal', {
-                    url: `https://steamcommunity.com/sharedfiles/filedetails/?id=${detail.id}`,
-                  }).catch((error: Error) => notify(t(error.message)))
-                }
+                onClick={() => {
+                  generation.current++;
+                  setDetail(null);
+                  setFailure(undefined);
+                }}
               >
-                {t('查看 Steam 页面')}
+                {t('返回列表')}
               </Button>
-              <WorkshopDownloadButton {...detail} title={detail.title || detail.id} />
-            </div>
+            )}
+            <Button
+              onClick={() =>
+                void nativeRequest('openExternal', {
+                  url: `https://steamcommunity.com/sharedfiles/filedetails/?id=${detail.id}`,
+                }).catch((error: Error) => notify(t(error.message)))
+              }
+            >
+              {t('查看 Steam 页面')}
+            </Button>
+            <WorkshopDownloadButton {...detail} title={detail.title || detail.id} />
           </div>
         </article>
       )}
       {!detail && !loading && result && (
         <div className="workshop-results-grid">
-          <ItemGrid items={result.items} minWidth={230}>
+          <ItemGrid items={hasMore ? result.items.slice(0, result.items.length - result.items.length % WORKSHOP_COLUMNS) : result.items} minWidth={230} columns={WORKSHOP_COLUMNS}>
             {(item) => {
               const name = item.title || t('工坊项目 {id}', { id: item.id });
               return (
@@ -603,17 +610,8 @@ export function NativeWorkshopCatalog({ appId }: { appId: WorkshopApp }) {
           )}
         </div>
       )}
-      {appId === 1281930 && failureMessage && !detail && !result && !loading && (
+      {failureMessage && !detail && !result && !loading && (
         <Button disabled={isLoading} onClick={() => void search()}>{t('重试')}</Button>
-      )}
-      {appId === 105600 && !detail && !result && !loading && (
-        <EmptyState
-          symbol="mod"
-          title={t('浏览 Steam 创意工坊')}
-          description={t('选择工坊类型、搜索内容并查看可安装项目。')}
-        >
-          <Button onClick={() => void search()}>{t('加载热门项目')}</Button>
-        </EmptyState>
       )}
       <div className="resource-browser-note">
         <Icon name="info" />
@@ -623,6 +621,7 @@ export function NativeWorkshopCatalog({ appId }: { appId: WorkshopApp }) {
           )}
         </p>
       </div>
-    </ResourceBrowserLayout>
+    </section>
+    </section>
   );
 }

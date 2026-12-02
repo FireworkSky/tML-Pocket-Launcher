@@ -70,6 +70,7 @@ public sealed partial class MobileExternalUiSystem
 		silkyGetElement = null;
 		improveEnabled = improveNotSelectable = silkyUi = silkyRoot = silkyEnabled = silkyInteractable = null;
 		FindSilkyBounds(null);
+		UnbindHeroSearch();
 		legacyViews.Clear();
 		ClearForeignInterfaces();
 	}

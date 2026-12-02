@@ -129,6 +129,8 @@ public sealed partial class MobileCalamityUiSystem : MobileSystem
 	}
 	public override void ModifyInterfaceLayers(List<Terraria.UI.GameInterfaceLayer> layers)
 	{
+		// Expire any press left over when a later layer was hidden last frame.
+		machineClick = null;
 		drewDifficulty = false;
 		drawnMeters.Clear();
 	}
@@ -238,7 +240,7 @@ public sealed partial class MobileCalamityUiSystem : MobileSystem
 		Reset(); foreach (var hook in hooks) hook.Dispose(); hooks.Clear(); meters.Clear();
 		DifficultyAvailable = drewDifficulty = false;
 		isCalamityEnchanted = null;
-		charger = factory = null; pluggedItem = null; syncPluggedItem = null; powerCellIcon = null;
+		charger = factory = null; machineClick = null; cellTexture = weaponTexture = null;
 		computerApi = null; powerCellType = 0; consumedComputerClick = false;
 		config = null; configType = null; save = null; contactThisFrame = -1; layoutEditing = false;
 	}

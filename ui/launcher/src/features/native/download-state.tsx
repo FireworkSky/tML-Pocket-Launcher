@@ -22,7 +22,7 @@ export function translateDownloadProgress(
   const manifest = /^Steam：读取资源清单 (?<id>\d+)$/.exec(message);
   if (manifest?.groups) return t('Steam：读取资源清单 {id}', manifest.groups);
 
-  const workshop = /^正在下载工坊内容 · (?<size>\d+(?:\/\d+)? MB)$/.exec(message);
+  const workshop = /^正在下载工坊内容 · (?<size>\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?)? MB)$/.exec(message);
   if (workshop?.groups) return t('正在下载工坊内容 · {size}', workshop.groups);
 
   const release = /^正在下载 (?<version>.+) · (?<size>\d+ MB)$/.exec(message);
@@ -48,6 +48,7 @@ export interface DownloadTask extends DownloadRequest {
   error?: string;
   cancelling: boolean;
   installedModId?: string;
+  downloadedBytes?: number;
 }
 interface DownloadsContextValue {
   tasks: DownloadTask[];
@@ -193,7 +194,7 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
     activeId.current = id;
     cancelRequested.current = false;
     saveTask({ ...request, status: 'running', cancelling: false, message: '正在准备下载…' });
-    void nativeRequest<{ modId?: string | null } | boolean>(request.method, {
+    void nativeRequest<{ modId?: string | null; downloadedBytes?: number } | boolean>(request.method, {
       ...request.params,
       taskId: id,
     })
@@ -205,6 +206,7 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
           cancelling: false,
           progress: 100,
           message: '下载、校验与安装已完成。',
+          downloadedBytes: typeof result === 'object' && (result?.downloadedBytes ?? -1) > 0 ? result?.downloadedBytes : undefined,
           installedModId: typeof result === 'object' ? (result?.modId ?? undefined) : undefined,
         });
         notify(t('{name} 已下载、校验并安装。', { name: request.name }), '任务');
@@ -261,7 +263,13 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
           message: translateDownloadProgress(nativeState.message, t),
           progress: nativeState.progress,
         }
-      : { ...task, message: t(task.message), error: task.error && t(task.error) },
+      : {
+          ...task,
+          message: task.status === 'completed' && task.downloadedBytes
+            ? `${t(task.message)} · ${(task.downloadedBytes / 1_000_000).toLocaleString('en-US', { useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: task.downloadedBytes < 10000 ? 6 : 2 })} MB`
+            : t(task.message),
+          error: task.error && t(task.error),
+        },
   );
   return (
     <DownloadsContext.Provider

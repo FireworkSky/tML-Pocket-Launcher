@@ -1,3 +1,28 @@
+.native-mods-workspace .empty-state {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  justify-items: start;
+  text-align: start;
+  column-gap: 18px;
+  padding: clamp(16px, 3vw, 36px);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--faint);
+  color: inherit;
+}
+.native-mods-workspace .empty-state .empty-symbol {
+  grid-row: 1 / 4;
+  margin: 0;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+.native-mods-workspace .empty-state > :not(.empty-symbol) { grid-column: 2; }
+.native-mods-workspace .empty-state p { color: var(--muted); }
+.native-mods-workspace .native-mod-tools .filter.active {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
 .mods-tabs {
   gap: 22px;
 }
