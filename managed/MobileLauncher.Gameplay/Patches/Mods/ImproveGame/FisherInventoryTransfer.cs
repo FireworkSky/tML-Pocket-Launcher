@@ -9,11 +9,11 @@ public partial class MobileInventorySystem
 	private bool TryTransferToFisher(Vector2 dropPosition)
 	{
 		var held = dragSource.Value;
-		if (MobileExternalUiSystem.FisherOpen && !held.Locked && held.Context == ItemSlot.Context.InventoryItem
+		if (dragging && MobileExternalUiSystem.FisherOpen && !held.Locked && held.Context == ItemSlot.Context.InventoryItem
 			&& ReferenceEquals(held.Items, Main.LocalPlayer.inventory) && dragAmount == 0 && Main.mouseItem.IsAir
 			&& Main.LocalPlayer.ItemTimeIsZero && Main.LocalPlayer.itemAnimation == 0) {
-			var destination = dragging ? MobileExternalUiSystem.FisherSlotAt(dropPosition) : null;
-			if (destination != null || !dragging && held.Bounds.Contains(dropPosition.ToPoint()) && !MobileExternalUiSystem.BlocksInventory(dropPosition)) {
+			var destination = MobileExternalUiSystem.FisherSlotAt(dropPosition);
+			if (destination != null) {
 				TransferToFisher(held, destination, dropPosition);
 				dragSource = null;
 				dragging = false;

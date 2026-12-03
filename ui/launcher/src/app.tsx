@@ -541,7 +541,7 @@ function LaunchDock() {
             onClick={(event) => {
               if (nativeMode) {
                 if (ready) launchTransition.start(event.currentTarget);
-                else if (!nativeState?.tml) openWorkspace('resource-versions');
+                else if (!nativeState?.tml || nativeState.peContentMismatch) openWorkspace('resource-versions');
                 else openGameSources();
               } else if (state.demo) {
                 notice(

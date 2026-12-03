@@ -5,9 +5,7 @@ using Microsoft.Xna.Framework.Graphics;
 using MonoMod.RuntimeDetour;
 using ReLogic.Content;
 using Terraria;
-using Terraria.Audio;
 using Terraria.DataStructures;
-using Terraria.ID;
 using Terraria.ModLoader;
 
 namespace MobileJoystick;
@@ -15,9 +13,8 @@ namespace MobileJoystick;
 public sealed partial class MobileCalamityUiSystem
 {
 	private sealed record CodebreakerApi(PropertyInfo ViewedId, PropertyInfo Center, PropertyInfo Scale, PropertyInfo InDialog,
-		PropertyInfo AwaitingText, FieldInfo Count, FieldInfo Bloody, FieldInfo Countdown, MethodInfo Sync,
-		Asset<Texture2D> Background, Asset<Texture2D> Slot, FieldInfo HeldSchematic, MethodInfo InteractSchematic,
-		Asset<Texture2D> SchematicSlot);
+		FieldInfo Count, FieldInfo Bloody, FieldInfo Countdown, FieldInfo HeldSchematic, MethodInfo CellClick, MethodInfo SchematicClick,
+		int VeinType, Asset<Texture2D> Background, Asset<Texture2D> Slot, Asset<Texture2D> SchematicSlot);
 	private static CodebreakerApi computerApi;
 	private static bool consumedComputerClick;
 
@@ -31,32 +28,32 @@ public sealed partial class MobileCalamityUiSystem
 		var center = ui.GetProperty("BackgroundCenter", Flags);
 		var scale = ui.GetProperty("GeneralScale", Flags);
 		var inDialog = ui.GetProperty("DisplayingCommunicationText", Flags);
-		var awaitingText = ui.GetProperty("AwaitingDecryptionTextClose", Flags);
 		var count = entity.GetField("InputtedCellCount", Flags);
 		var bloody = entity.GetField("ContainsBloodyVein", Flags);
 		var countdown = entity.GetField("DecryptionCountdown", Flags);
-		var sync = entity.GetMethod("SyncContainedStuff", Flags, null, Type.EmptyTypes, null);
-		if (draw?.IsStatic != true || draw.ReturnType != typeof(void) || viewedId?.PropertyType != typeof(int)
-			|| center?.PropertyType != typeof(Vector2) || scale?.PropertyType != typeof(float)
-			|| inDialog?.PropertyType != typeof(bool) || awaitingText?.SetMethod == null || awaitingText.PropertyType != typeof(bool)
-			|| count?.FieldType != typeof(int) || bloody?.FieldType != typeof(bool) || countdown?.FieldType != typeof(int)
-			|| sync?.ReturnType != typeof(void)) return;
-		if (!ModContent.RequestIfExists<Texture2D>("CalamityMod/UI/DraedonSummoning/DraedonDecrypterBackground", out var background)
-			|| !ModContent.RequestIfExists<Texture2D>("CalamityMod/UI/DraedonsArsenal/PowerCellSlot_Empty", out var slot)) return;
-		hooks.Add(new Hook(draw, (Action<Action<SpriteBatch>, SpriteBatch>)DrawCodebreaker));
 		var heldSchematic = entity.GetField("HeldSchematicID", Flags);
-		var interact = ui.GetMethod("HandleSchematicSlotInteractions", Flags, null, new[] { entity, typeof(Vector2), typeof(Vector2) }, null);
+		var cellClick = ui.GetMethod("HandleCellSlotInteractions", Flags, null, new[] { entity, typeof(Item), typeof(Vector2), typeof(Vector2) }, null);
+		var schematicClick = ui.GetMethod("HandleSchematicSlotInteractions", Flags, null, new[] { entity, typeof(Vector2), typeof(Vector2) }, null);
+		if (draw?.IsStatic != true || draw.ReturnType != typeof(void) || viewedId?.PropertyType != typeof(int)
+			|| center?.PropertyType != typeof(Vector2) || scale?.PropertyType != typeof(float) || inDialog?.PropertyType != typeof(bool)
+			|| count?.FieldType != typeof(int) || bloody?.FieldType != typeof(bool) || countdown?.FieldType != typeof(int)
+			|| cellClick?.IsStatic != true || cellClick.ReturnType != typeof(void)) return;
+		if (!ModContent.RequestIfExists<Texture2D>("CalamityMod/UI/DraedonSummoning/DraedonDecrypterBackground", out var background)
+			|| !ModContent.RequestIfExists<Texture2D>("CalamityMod/UI/DraedonsArsenal/PowerCellSlot_Empty", out var slot)
+			|| !calamity.TryFind<ModItem>("BloodyVein", out var vein)) return;
 		ModContent.RequestIfExists<Texture2D>("CalamityMod/UI/DraedonSummoning/EncryptedSchematicSlotBackground", out var schematicSlot);
-		computerApi = new(viewedId, center, scale, inDialog, awaitingText, count, bloody, countdown, sync, background, slot,
-			heldSchematic, interact, schematicSlot);
+		computerApi = new(viewedId, center, scale, inDialog, count, bloody, countdown, heldSchematic, cellClick, schematicClick,
+			vein.Type, background, slot, schematicSlot);
+		hooks.Add(new Hook(draw, (Action<Action<SpriteBatch>, SpriteBatch>)DrawCodebreaker));
 	}
 
-	private static bool TryGetCodebreakerSlot(Vector2 pointer, out TileEntity entity, out Rectangle schematic)
+	private static bool TryGetCodebreakerSlot(Vector2 pointer, out TileEntity entity, out bool schematic)
 	{
 		entity = null;
-		schematic = default;
+		schematic = false;
 		var api = computerApi;
-		if (api == null || !MobileInventorySystem.Active || !Main.hasFocus || Main.LocalPlayer.channel || Main.LocalPlayer.dead) return false;
+		if (api == null || !MobileInventorySystem.Active || !Main.hasFocus || Main.mapFullscreen || Main.LocalPlayer.channel || Main.LocalPlayer.dead
+			|| MobileExternalUiSystem.BlocksInventory(pointer)) return false;
 		int id = (int)api.ViewedId.GetValue(null);
 		if (id < 0 || !TileEntity.ByID.TryGetValue(id, out entity) || !api.Count.DeclaringType.IsInstanceOfType(entity)
 			|| (bool)api.InDialog.GetValue(null)) return false;
@@ -66,63 +63,52 @@ public sealed partial class MobileCalamityUiSystem
 		float scale = (float)api.Scale.GetValue(null);
 		Vector2 center = (Vector2)api.Center.GetValue(null) + (new Vector2(60f) - api.Background.Value.Size() * .5f) * scale;
 		if (Utils.CenteredRectangle(center, api.Slot.Value.Size() * scale).Contains(pointer.ToPoint())) return true;
+		if (api.SchematicClick?.IsStatic != true || api.SchematicClick.ReturnType != typeof(void) || api.HeldSchematic?.FieldType != typeof(int)
+			|| api.SchematicSlot == null) return false;
 		center.Y += 70f * scale;
-		if (api.InteractSchematic?.IsStatic != true || api.HeldSchematic?.FieldType != typeof(int) || api.SchematicSlot == null) return false;
-		schematic = Utils.CenteredRectangle(center, api.SchematicSlot.Value.Size() * scale);
-		return schematic.Contains(pointer.ToPoint());
+		schematic = Utils.CenteredRectangle(center, api.SchematicSlot.Value.Size() * scale).Contains(pointer.ToPoint());
+		return schematic;
 	}
 
-	private static bool UseCodebreakerSchematic(TileEntity entity, Rectangle bounds, Vector2 pointer, Item source, bool sourceAllowed)
+	private static bool UseCodebreakerSlot(TileEntity entity, bool schematic, Item source, int amount, bool sourceAllowed)
 	{
-		consumedComputerClick = true;
-		Item cursor = Main.mouseItem;
-		if (!sourceAllowed || source == null || !cursor.IsAir && !ReferenceEquals(source, cursor)) return true;
-		// Calamity expects a single schematic on the cursor. Other mods can raise its stack limit.
-		bool stacked = source.stack > 1;
-		int held = (int)computerApi.HeldSchematic.GetValue(entity);
-		if (stacked && held != 0) return true;
-		Item offered = stacked ? source.Clone() : source;
-		if (stacked) offered.stack = 1;
-		bool left = Main.mouseLeft, release = Main.mouseLeftRelease;
-		int mouseX = Main.mouseX, mouseY = Main.mouseY;
-		try {
-			Main.mouseItem = offered;
-			Main.mouseLeft = Main.mouseLeftRelease = true;
-			Main.mouseX = (int)pointer.X;
-			Main.mouseY = (int)pointer.Y;
-			computerApi.InteractSchematic.Invoke(null, new object[] { entity, bounds.Center.ToVector2(), bounds.Size() });
-			if (stacked && offered.IsAir) source.stack--;
-		}
-		finally {
-			Main.mouseItem = cursor;
-			Main.mouseLeft = left;
-			Main.mouseLeftRelease = release;
-			Main.mouseX = mouseX;
-			Main.mouseY = mouseY;
-		}
-		if ((int)computerApi.HeldSchematic.GetValue(entity) != held) Recipe.FindRecipes();
-		return true;
-	}
-
-	private static bool DropCodebreakerCells(TileEntity entity, Item source, int amount, bool sourceAllowed)
-	{
-		// Leave other cursor items (e.g. a Bloody Vein in a secret seed) to the mod's own click handler.
-		if (source != null && !source.IsAir && ReferenceEquals(source, Main.mouseItem) && source.type != powerCellType) return false;
 		consumedComputerClick = true;
 		var api = computerApi;
-		if (!sourceAllowed || source == null || source.IsAir || source.type != powerCellType
-			|| (!Main.mouseItem.IsAir && !ReferenceEquals(source, Main.mouseItem)) || (int)api.Countdown.GetValue(entity) > 0) return true;
-		int stored = (int)api.Count.GetValue(entity);
-		if (stored < 0 || stored >= 9999 || stored > 0 && (bool)api.Bloody.GetValue(entity)) return true;
-		int count = Math.Min(9999 - stored, amount > 0 ? Math.Min(amount, source.stack) : source.stack);
-		if (count <= 0) return true;
-		api.Bloody.SetValue(entity, false);
-		api.Count.SetValue(entity, stored + count);
-		source.stack -= count;
-		if (source.stack == 0) source.TurnToAir();
-		api.AwaitingText.SetValue(null, false);
-		api.Sync.Invoke(entity, null);
-		SoundEngine.PlaySound(SoundID.Grab);
+		if (!sourceAllowed || source == null || (int)api.Countdown.GetValue(entity) > 0) return true;
+		Item cursor = Main.mouseItem;
+		bool fromBag = !ReferenceEquals(cursor, source);
+		Item[] inventory = Main.LocalPlayer.inventory;
+		int index = fromBag ? Array.FindIndex(inventory, item => ReferenceEquals(item, source)) : -1;
+		if (fromBag && (index < 0 || !cursor.IsAir || source.IsAir)) return true;
+
+		// Calamity consumes/switches the entire cursor for a schematic. Offer one
+		// to an empty dock, and only swap occupied docks with individual schematics.
+		if (schematic && source.stack > 1) {
+			if ((int)api.HeldSchematic.GetValue(entity) != 0) return true;
+			amount = 1;
+		}
+		bool split = amount > 0 && amount < source.stack;
+		bool left = Main.mouseLeft, release = Main.mouseLeftRelease;
+		try {
+			Main.mouseItem = split ? ItemLoader.TransferWithLimit(source, amount) : source;
+			Main.mouseLeft = Main.mouseLeftRelease = true;
+			// The real touch has already hit this slot. Its native handler compares
+			// its rectangle with MouseScreenArea; avoid moving the global pointer.
+			Vector2 center = Main.MouseScreen, area = new Vector2(2f);
+			if (schematic) api.SchematicClick.Invoke(null, new object[] { entity, center, area });
+			else {
+				int type = (bool)api.Bloody.GetValue(entity) ? api.VeinType : powerCellType;
+				var stored = new Item(type) { stack = (int)api.Count.GetValue(entity) };
+				api.CellClick.Invoke(null, new object[] { entity, stored, center, area });
+			}
+		} finally {
+			Main.mouseLeft = left;
+			Main.mouseLeftRelease = release;
+			if (split) {
+				if (!Main.mouseItem.IsAir) source.stack += Main.mouseItem.stack;
+			} else if (fromBag) inventory[index] = Main.mouseItem;
+			if (split || fromBag) Main.mouseItem = cursor;
+		}
 		Recipe.FindRecipes();
 		return true;
 	}

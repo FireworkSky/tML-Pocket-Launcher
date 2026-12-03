@@ -1,3 +1,4 @@
+import { NativeWorkshopCatalog } from './workshop';
 import { rankTitles } from '../../domain/title-search';
 import { Select } from '../../components/form-controls';
 import { ItemGrid } from '../../components/item-grid';
@@ -31,13 +32,8 @@ export function NativeModsPage() {
 
 function InstalledMods() {
   const { t, locale } = useTranslation();
-  const { state, update, nativeState, openDialog, closeDialog, openWorkspace } = useLauncher();
+  const { state, update, nativeState, openDialog, closeDialog } = useLauncher();
   const { matches, checking, canCheck, check: checkUpdates } = useModUpdates();
-  useEffect(() => {
-    if (state.modTab !== 'browse') return;
-    update((current) => ({ ...current, modTab: 'installed' }));
-    openWorkspace('resource-mods');
-  }, [state.modTab, update, openWorkspace]);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [icons, setIcons] = useState<Record<string, string>>({});
@@ -220,28 +216,31 @@ function InstalledMods() {
           <ItemGrid
             items={filteredMods}
             key={JSON.stringify([query, filter, state.localSort])}
-            columns={2}
+            minWidth={360}
           >
             {(mod) => (
               <div className="resource-row native-mod-row" key={mod.id}>
-                <span className="resource-icon">
-                  {icons[iconKey(mod)] ? (
-                    <img src={icons[iconKey(mod)]} alt="" />
-                  ) : (
-                    <Icon name="mod" />
-                  )}
-                </span>
-                <div className="resource-copy">
-                  <h3>
-                    {stripTerrariaTags(mod.title)} <Badge>{mod.version || t('无法读取')}</Badge>{' '}
-                    {mod.builtin && <Badge tone="green">{t('内置触控')}</Badge>}
-                  </h3>
-                  <p>
-                    {mod.author || mod.id} · {(mod.size / 1048576).toFixed(1)} MB
-                  </p>
-                  {mod.error && <p>{t(mod.error)}</p>}
-                  {matches[mod.id] === null && <p>{t('未找到可确认的工坊版本')}</p>}
-                  {matches[mod.id]?.update === false && <p>{t('已是最新兼容版本')}</p>}
+                <div className="native-mod-summary">
+                  <span className="resource-icon">
+                    {icons[iconKey(mod)] ? (
+                      <img src={icons[iconKey(mod)]} alt="" />
+                    ) : (
+                      <Icon name="mod" />
+                    )}
+                  </span>
+                  <div className="resource-copy">
+                    <h3>{stripTerrariaTags(mod.title)}</h3>
+                    <div className="native-mod-badges">
+                      <Badge>{mod.version || t('无法读取')}</Badge>
+                      {mod.builtin && <Badge tone="green">{t('内置触控')}</Badge>}
+                    </div>
+                    <p>
+                      {mod.author || mod.id} · {(mod.size / 1048576).toFixed(1)} MB
+                    </p>
+                    {mod.error && <p>{t(mod.error)}</p>}
+                    {matches[mod.id] === null && <p>{t('未找到可确认的工坊版本')}</p>}
+                    {matches[mod.id]?.update === false && <p>{t('已是最新兼容版本')}</p>}
+                  </div>
                 </div>
                 <div className="native-mod-actions">
                   {matches[mod.id]?.update && (
@@ -289,12 +288,14 @@ function InstalledMods() {
   return (
     <div className="native-mods-workspace">
       <WorkspaceTabs
-        value={state.modTab === 'packs' ? 'packs' : 'installed'}
+        value={state.modTab === 'versions' ? 'installed' : state.modTab}
         onChange={(modTab) => update((current) => ({ ...current, modTab }))}
         className="reference-mod-tabs"
         label={t('模组分类')}
         items={[
           { value: 'installed', label: t('管理'), content: installed },
+          { value: 'browse', label: t('模组'), content: <NativeWorkshopCatalog appId={1281930} /> },
+          { value: 'assets', label: t('资源'), content: <NativeWorkshopCatalog appId={105600} /> },
           {
             value: 'packs',
             label: t('模组包'),

@@ -420,7 +420,7 @@ internal static partial class MobileJoystickInput
 				return true;
 			}
 			bool overPanel = MobileExternalUiSystem.BlocksInventory(contact.Position);
-			if (overPanel && MobileInventorySystem.Active && MobileCalamityUiSystem.IsMachineSlot(contact.Position, includeEmptyCursorCellSlot: false)) return false;
+			if (overPanel && MobileInventorySystem.Active && MobileCalamityUiSystem.IsMachineSlot(contact.Position)) return false;
 			if (overPanel && contact.State == TouchLocationState.Pressed) externalUiContacts.Add(contact.Id);
 			return overPanel;
 		});

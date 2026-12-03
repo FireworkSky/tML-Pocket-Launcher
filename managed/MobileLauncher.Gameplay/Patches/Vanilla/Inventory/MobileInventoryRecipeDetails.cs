@@ -58,6 +58,8 @@ public partial class MobileInventorySystem
 			recipeDetailsExpires = InventoryUiTick + 300;
 		if (InventoryUiTick >= recipeDetailsExpires) { CloseRecipeDetails(); return; }
 		if (pointerPressed) {
+			if (rightPage == 1 && !MobileShop && !Main.InReforgeMenu && (layout.CraftAction.Contains(pointer.ToPoint())
+				|| layout.EquipmentVisibility.Contains(pointer.ToPoint()))) { CloseRecipeDetails(); return; }
 			if (!itemDetailsSource.HasValue && (layout.CraftFilterButton(craftingExpanded).Contains(pointer.ToPoint())
 				|| layout.CraftSearchButton(craftingExpanded).Contains(pointer.ToPoint())
 				|| layout.CraftAction.Contains(pointer.ToPoint()))) { CloseRecipeDetails(); return; }

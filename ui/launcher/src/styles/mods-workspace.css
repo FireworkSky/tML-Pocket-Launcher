@@ -94,6 +94,45 @@
   color: var(--muted);
   padding: 0 3px 6px;
 }
+/* Keep the icon with the description when the action group needs its own line. */
+.native-mod-list > .item-grid > .native-mod-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+}
+.native-mod-row .native-mod-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.native-mod-summary h3,
+.native-mod-summary .badge {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.native-mod-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+.native-mod-badges .badge { max-width: 100%; }
+.native-mod-row .native-mod-actions {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-inline-start: auto;
+}
+.native-mod-actions > .button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .mod-list {
   overflow: hidden;
 }

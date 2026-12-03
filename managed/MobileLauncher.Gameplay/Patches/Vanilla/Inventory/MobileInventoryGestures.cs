@@ -72,7 +72,7 @@ public partial class MobileInventorySystem
 
 	private bool CanUseOutsideBag => Active && Main.hasFocus && !Main.mapFullscreen && !HousingCursorActive
 		&& Main.LocalPlayer.talkNPC < 0 && !MobileChatSystem.IsOpen && !Main.drawingPlayerChat
-		&& !inventoryToolsOpen && !craftingCategoryOpen && !dragSource.HasValue && !splitSource.HasValue && touchId < 0;
+		&& !inventoryToolsOpen && !infoPanelOpen && !craftingCategoryOpen && !dragSource.HasValue && !splitSource.HasValue && touchId < 0;
 
 	private bool WorldItemStillSelected(Player player) => worldChestTouch || (usingCursorItem
 		? !Main.mouseItem.IsAir && Main.mouseItem.type == cursorUseType
@@ -140,13 +140,14 @@ public partial class MobileInventorySystem
 		}
 		// Vanilla's dropItemCheck selects cursor slot 58 after SetControls and handles consumption.
 		MobileWorldInteraction.SetPointer(inventory.cursorUsePosition);
-		player.mouseInterface = Main.blockMouse = player.delayUseItem = false;
+		player.mouseInterface = Main.blockMouse = false;
+		if (inventory.worldUsePressed) player.delayUseItem = false;
 		player.controlUseTile = inventory.worldUseRight;
 		player.controlUseItem = !inventory.worldUseRight;
 		if (inventory.worldUseRight) {
 			if (inventory.worldUsePressed) player.releaseUseTile = true;
 		}
-		else if (inventory.worldUsePressed || player.ItemTimeIsZero && player.itemAnimation == 0) player.releaseUseItem = true;
+		else if (inventory.worldUsePressed) player.releaseUseItem = true;
 		inventory.worldUsePressed = false;
 		inventory.explicitUseActive = true;
 		inventory.explicitUseGrace = 2;
@@ -199,8 +200,9 @@ public partial class MobileInventorySystem
 		lastTappedItem = null;
 		selectedShopSlot = selectedShopNpc = -1;
 		selectedShopStock = null;
-		heldShopItem = null;
+		EndShopRepeat();
 		inventoryToolsOpen = false;
+		infoPanelOpen = false;
 		trashOpen = false;
 		heldHint = null;
 		touchCursorItem = null;
@@ -285,7 +287,7 @@ public partial class MobileInventorySystem
 	private void RightClickSelectedItem()
 	{
 		if (!Active || leftPage != 0 || (uint)selectedSlot >= 50 || touchId >= 0 || dragSource.HasValue || splitSource.HasValue
-			|| inventoryToolsOpen || craftingCategoryOpen || !Main.mouseItem.IsAir) return;
+			|| inventoryToolsOpen || infoPanelOpen || craftingCategoryOpen || !Main.mouseItem.IsAir) return;
 		Player player = Main.LocalPlayer;
 		if (ItemLoader.CanRightClick(player.inventory[selectedSlot]))
 			MobileJoystickInput.UseRightClickItem(player, selectedSlot);

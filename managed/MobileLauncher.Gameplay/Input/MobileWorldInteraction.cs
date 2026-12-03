@@ -245,9 +245,11 @@ internal static partial class MobileWorldInteraction
 			SetPointer(target);
 			Main.SmartCursorWanted_Mouse = player.controlSmart = false;
 			player.controlUseTile = false;
-			player.delayUseItem = false;
 			player.controlUseItem = true;
-			if (directToolStarted) player.releaseUseItem = true;
+			if (directToolStarted) {
+				player.delayUseItem = false;
+				player.releaseUseItem = true;
+			}
 			player.mouseInterface = false;
 			Main.blockMouse = false;
 			return;

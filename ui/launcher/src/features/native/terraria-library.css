@@ -1,10 +1,26 @@
-.native-game-library:has(.terraria-editions) .library-picker { display:flex; gap:4px; }
+/* The picker and its selected panel occupy successive full-width rows on tablets too. */
+.native-games-workspace .native-game-library {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+.native-game-library[data-library] .library-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.native-game-library[data-library] > * { min-width: 0; }
 .native-game-library[data-library='terraria'] [aria-labelledby='installed-versions-title'],
 .native-game-library[data-library='tml'] [aria-labelledby='terraria-library-title'] { display:none; }
 .native-games-workspace .native-game-library [aria-labelledby='terraria-library-title'] { padding:0; background:transparent; border:0; box-shadow:none; }
 .native-game-library [aria-labelledby='terraria-library-title'] .panel-header { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
 .native-game-library [aria-labelledby='terraria-library-title'] .version-list { padding:0; }
-.terraria-editions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.8vw; width:100%; }
+.terraria-editions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: clamp(4px, .8vw, 12px);
+  width: 100%;
+}
 .terraria-edition { --edition-unit:clamp(0.8px,0.114vw,1.8px); box-sizing:border-box; display:grid; grid-template-rows: 1fr 1.05fr 1.05fr; gap:calc(7 * var(--edition-unit)); padding:calc(7 * var(--edition-unit)); min-width:0; min-height:calc(267 * var(--edition-unit)); border:1px solid var(--line); border-radius:calc(12 * var(--edition-unit)); background:var(--surface); }
 .terraria-edition .edition-heading { display:grid; align-content:space-evenly; padding:0 calc(12 * var(--edition-unit)); background:var(--accent-soft); border-radius:calc(8 * var(--edition-unit)); }
 .edition-heading h3 { display:flex; align-items:center; gap:calc(8 * var(--edition-unit)); font-size:calc(21 * var(--edition-unit)); color:var(--strong); line-height:1.1; margin:0; }
@@ -119,3 +135,37 @@
 :root[data-theme='dark'][data-skin='tml'] .terraria-edition[data-edition='steam'] .edition-heading + .edition-action:not(:disabled) { background-image: url('/edition-icons/palette-navy-steam.svg'); }
 :root[data-theme='dark'][data-skin='tml'] .terraria-edition[data-edition='gog'] .edition-heading + .edition-action:not(:disabled) { background-image: url('/edition-icons/palette-navy-gog.svg'); }
 :root[data-theme='dark'][data-skin='tml'] .terraria-edition[data-edition='android'] .edition-heading + .edition-action:not(:disabled) { background-image: url('/edition-icons/palette-navy-android.svg'); }
+
+/* Keep each button's ink paired with its surface when a skin replaces button materials. */
+.terraria-edition {
+  --edition-paper: #edf3f7;
+  --edition-ink: #193b56;
+  --edition-muted: #435b6c;
+  --edition-primary: #265a89;
+}
+.terraria-edition[data-edition='gog'] { --edition-primary: #63427c; }
+.terraria-edition[data-edition='android'] { --edition-primary: #246855; }
+:root[data-theme='dark'] .terraria-edition {
+  --edition-paper: #293747;
+  --edition-ink: #f4f7fc;
+  --edition-muted: #d0dae4;
+}
+:root[data-theme='dark'][data-skin='tml'] .terraria-edition { --edition-paper: #334372; }
+:root[data-theme='dark'] .terraria-edition:not([data-edition='android']) .edition-brand {
+  filter: brightness(0) invert(1);
+}
+.terraria-edition .edition-action-icon { background-color: currentColor; }
+:root[data-theme] .terraria-editions .terraria-edition :is(.edition-action, .edition-status .button) {
+  /* Glass skins apply a high-specificity generic fill after the edition styles. */
+  background: var(--edition-paper) !important;
+  color: var(--edition-ink);
+}
+:root[data-theme] .terraria-editions .terraria-edition .edition-heading + .edition-action:enabled {
+  background: var(--edition-primary) !important;
+  color: #fff;
+}
+:root[data-theme] .terraria-editions .terraria-edition :is(.edition-action, .edition-status .button):disabled {
+  color: var(--edition-muted);
+  opacity: 1;
+  border: 1px dashed var(--edition-muted);
+}

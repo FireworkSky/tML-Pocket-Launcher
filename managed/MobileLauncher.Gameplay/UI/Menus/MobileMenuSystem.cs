@@ -75,6 +75,7 @@ public partial class MobileMenuSystem : MobileSystem
 	private bool inventoryBeforePause, pauseEditorView;
 	internal const string EditorLayerName = "MobileJoystick: Interface Editor";
 	internal static bool DrawingEditorScene => EditingInterfaceLayout || TouchEditorOpen;
+	internal static bool DrawingModLayout => MobileControlsSession.Get<MobileMenuSystem>().interfaceEditor is { IsOpen: true, ExternalView: true };
 	private static bool TouchEditorOpen => Main.ingameOptionsWindow && MobileControlsSession.Get<MobileMenuSystem>() is { session: true, page: Page.TouchEditor };
 	internal static bool DrawingEditorHud => MobileControlsSession.Get<MobileMenuSystem>().interfaceEditor is { IsOpen: true, InventoryView: false }
 		|| TouchEditorOpen && MobileControlsSession.Get<MobileMenuSystem>().showTouchEditorHud;
@@ -939,9 +940,8 @@ public partial class MobileMenuSystem : MobileSystem
 				interfaceGestureCenter = bounds.Center.ToVector2();
 				interfaceGestureScale = adapter.Scale;
 				interfaceGestureWidth = Math.Max(1, bounds.Width);
-				float handleSize = 30 * scale;
-				Rectangle handle = new(bounds.Right - (int)handleSize, bounds.Bottom - (int)handleSize, (int)handleSize, (int)handleSize);
-				interfaceRegionSizing = adapter.CanScale && handle.Contains(pressPosition.ToPoint());
+				// On a small icon the resize target must leave the same drag area as its drawn handle.
+				interfaceRegionSizing = adapter.CanScale && ResizeHandle(bounds).Contains(pressPosition.ToPoint());
 				interfaceRegionDragging = !interfaceRegionSizing;
 				interfaceEditor.BeginGesture();
 				consumed = true;

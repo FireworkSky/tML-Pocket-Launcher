@@ -10,7 +10,7 @@ public partial class MobileMenuSystem
 {
 	private static readonly (MobileInterfaceRegion Region, bool Categories)[] elementPages = {
 		(MobileInterfaceRegion.InventoryItems, false), (MobileInterfaceRegion.CoinAmmo, false),
-		(MobileInterfaceRegion.Equipment, false), (MobileInterfaceRegion.Crafting, false),
+		(MobileInterfaceRegion.Equipment, false), (MobileInterfaceRegion.Equipment, true), (MobileInterfaceRegion.Crafting, false),
 		(MobileInterfaceRegion.Crafting, true), (MobileInterfaceRegion.InventoryActions, false),
 		(MobileInterfaceRegion.Container, false), (MobileInterfaceRegion.Shop, false),
 		(MobileInterfaceRegion.Housing, false), (MobileInterfaceRegion.Pvp, false),
@@ -59,7 +59,9 @@ public partial class MobileMenuSystem
 		string action = id switch {
 			"ShopClose" or "ContainerClose" or "ReforgeClose" => "Close",
 			"ShopBuy" => "Buy", "ShopSell" => "Sell", "ContainerOption" => Terraria.Main.LocalPlayer.chest == -5 ? "Vacuum" : "Rename",
+			"InfoPhone" => "InfoPhoneButton", "InfoPanel" => "LayoutInfoDisplays",
 			"SelectedAction" => "OpenUse", "ReforgeAction" or "ReforgeSlot" => "LayoutReforge",
+			"CraftAction" when element.Material == "Equipment" => "Unequip", "EquipmentVisibility" => "EquipmentVisibility",
 			"Trash" => "InvArtTrash", "CraftClearSearch" => "InventoryClearSearch",
 			"HousingPrevious" or "CraftPrevious" => "InventoryPreviousPage",
 			"HousingNext" or "CraftNext" => "InventoryNextPage",
@@ -99,7 +101,7 @@ public partial class MobileMenuSystem
 	private string InventoryPageLabel(int index)
 	{
 		var page = elementPages[index];
-		return page.Categories ? T("InventoryCraftCategories") : InterfaceRegionName(page.Region);
+		return page.Categories ? T(page.Region == MobileInterfaceRegion.Equipment ? "LayoutInfoDisplays" : "InventoryCraftCategories") : InterfaceRegionName(page.Region);
 	}
 
 	private void DrawInventoryPagePicker(SpriteBatch batch, int width, int height, float scale)

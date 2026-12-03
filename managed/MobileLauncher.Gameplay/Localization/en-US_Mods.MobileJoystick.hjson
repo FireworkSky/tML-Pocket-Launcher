@@ -740,6 +740,8 @@ UI: {
 	EnterAValidIPAddressOrHostName: Enter a valid IP address or host name.
 	EnterYourName: Enter your name...
 	Equip: Equip
+	Unequip: Unequip
+	EquipmentVisibility: Equipment visibility
 	Equipment: Equipment
 	EquipmentAndLoadouts: Equipment and loadouts
 	Evil: Evil
@@ -764,6 +766,8 @@ UI: {
 	HealthAndManaStyle: Health and mana style
 	HeatDistortion: Heat distortion
 	HiddenSuffix: " (hidden)"
+	InfoPhoneEmpty: No active info displays
+	InfoPhoneButton: Cell Phone
 	Hide: Hide
 	HideGameControls: Hide game controls
 	High: High

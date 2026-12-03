@@ -249,11 +249,20 @@
 }
 .workshop-result {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  align-content: center;
   gap: 2px;
 }
 .workshop-result .workshop-item {
-  flex: 1;
+  flex: 1 1 215px;
+}
+.workshop-result .workshop-download {
+  min-width: 44px;
+  max-width: 100%;
+  margin-inline-start: auto;
+  padding-inline: 6px;
+  white-space: normal;
 }
 .workshop-download {
   display: grid;
@@ -333,11 +342,11 @@
   color: var(--muted);
 }
 .workshop-item-copy strong {
-  overflow: hidden;
   color: var(--strong);
   font-size: 13px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .workshop-item-copy > span {
   overflow: hidden;

@@ -740,6 +740,8 @@ UI: {
 	EnterAValidIPAddressOrHostName: 请输入有效的 IP 地址或主机名。
 	EnterYourName: 输入您的名称……
 	Equip: 装备
+	Unequip: 摘下
+	EquipmentVisibility: 装备可见性
 	Equipment: 装备
 	EquipmentAndLoadouts: 装备与配装
 	Evil: 邪恶环境
@@ -764,6 +766,8 @@ UI: {
 	HealthAndManaStyle: 生命与魔力样式
 	HeatDistortion: 热浪扭曲
 	HiddenSuffix: （已隐藏）
+	InfoPhoneEmpty: 当前没有可显示的信息
+	InfoPhoneButton: 手机
 	Hide: 隐藏
 	HideGameControls: 隐藏游戏控制
 	High: 高
