@@ -3,17 +3,13 @@ import { createPortal } from 'react-dom';
 import type { ComponentProps, ReactNode } from 'react';
 import { Button as AnimateButton } from '@animate-ui/react/primitives/buttons/button';
 import * as SwitchPrimitive from '@animate-ui/react/primitives/radix-ui/switch';
-import * as AnimatedTabs from '@animate-ui/react/primitives/radix-ui/tabs';
-import { Tabs } from 'radix-ui';
-import { supportsControlAnimations } from '../webview-compat';
+import * as TabsPrimitive from '@animate-ui/react/primitives/radix-ui/tabs';
 import * as ProgressPrimitive from '@animate-ui/react/primitives/radix-ui/progress';
 import { Tooltip } from './tooltip';
 import { Menu } from './icons/menu';
 import { LayoutTemplate } from './icons/layout-template';
 import { Settings } from './icons/settings';
 import { useTranslation } from '../i18n';
-
-const TabsPrimitive = supportsControlAnimations ? AnimatedTabs : Tabs;
 
 export function Icon({ name, className = '' }: { name: string; className?: string }) {
   if (name === 'home') return <Menu aria-hidden="true" focusable="false" className={className} />;
@@ -42,6 +38,7 @@ export function Button({
     <AnimateButton
       type="button"
       className={`${!className || variant ? 'button' : ''} ${variant} ${className}`}
+      data-glass-opt-out={symbol && children == null ? '' : undefined}
       {...props}
     >
       {symbol && <Icon name={symbol} />} {children}
@@ -55,7 +52,7 @@ export function IconButton({
 }: ComponentProps<typeof AnimateButton> & { symbol: string; label: string }) {
   return (
     <Tooltip label={label}>
-      <AnimateButton type="button" className="icon-button" aria-label={label} {...props}>
+      <AnimateButton type="button" className="icon-button" data-glass-opt-out="" aria-label={label} {...props}>
         <Icon name={symbol} />
       </AnimateButton>
     </Tooltip>
@@ -80,6 +77,7 @@ export function Switch({
   return (
     <SwitchPrimitive.Root
       className="switch animate-switch"
+      data-glass-opt-out=""
       checked={checked}
       onCheckedChange={onChange}
       aria-label={label}
@@ -173,8 +171,7 @@ export function WorkspaceTabs<T extends string>({
             ref={list}
             className={`tabbar ${className}`}
             aria-label={label}
-            {...(supportsControlAnimations && { transition: { duration: 0.18, ease: [0.23, 1, 0.32, 1] } })}
-            data-static-tabs={supportsControlAnimations ? undefined : ''}
+            transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
             onKeyDown={(event) => {
               if (event.key !== 'Home' && event.key !== 'End') return;
               event.preventDefault();
@@ -205,10 +202,12 @@ export function WorkspaceTabs<T extends string>({
           key={item.value}
           value={item.value}
           className="workspace-tab-panel"
-          {...(supportsControlAnimations && {
-            transition: { duration: 0.16, ease: [0.23, 1, 0.32, 1], height: { duration: 0 } },
-            exitTransition: { duration: 0.08 },
-          })}
+          transition={{
+            duration: 0.16,
+            ease: [0.23, 1, 0.32, 1],
+            height: { duration: 0 },
+          }}
+          exitTransition={{ duration: 0.08 }}
         >
           {item.content}
         </TabsPrimitive.Content>
@@ -228,19 +227,17 @@ export function TaskProgress({ value = 38 }: { value?: number | null }) {
 }
 export function SettingRow({
   title,
-  symbol,
   description,
   children,
 }: {
   title: string;
-  symbol?: string;
   description?: string;
   children: ReactNode;
 }) {
   return (
     <div className="setting-row">
       <div>
-        <strong>{symbol && <Icon className="about-row-icon" name={symbol} />}{title}</strong>
+        <strong>{title}</strong>
         {description && <p>{description}</p>}
       </div>
       {children}

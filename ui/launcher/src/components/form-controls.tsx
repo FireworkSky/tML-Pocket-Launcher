@@ -1,11 +1,8 @@
-import * as AnimatedSelect from '@animate-ui/react/primitives/radix-ui/select';
-import { Select as RadixSelect } from 'radix-ui';
-import { supportsControlAnimations } from '../webview-compat';
+import { Select as SelectPrimitive } from 'radix-ui';
 import * as SliderPrimitive from '@animate-ui/react/primitives/radix-ui/slider';
 import { useCallback, useState } from 'react';
 import { Icon } from './ui';
 
-const SelectPrimitive = supportsControlAnimations ? AnimatedSelect : RadixSelect;
 
 type SelectProps = {
   label: string;
@@ -31,12 +28,15 @@ export function Select({
   action,
   disabled,
 }: SelectProps) {
+  const [open, setOpen] = useState(false);
   const [dialog, setDialog] = useState<HTMLDialogElement | null>(null);
   const triggerRef = useCallback((element: HTMLButtonElement | null) => {
     setDialog(element?.closest('dialog') ?? null);
   }, []);
   return (
     <SelectPrimitive.Root
+      open={open}
+      onOpenChange={setOpen}
       value={value === undefined ? undefined : optionValue(value)}
       defaultValue={defaultValue === undefined ? undefined : optionValue(defaultValue)}
       disabled={disabled}
@@ -56,6 +56,8 @@ export function Select({
       <SelectPrimitive.Portal container={dialog}>
         <SelectPrimitive.Content
           className="select-content primitive-popup"
+          inert={!open}
+          aria-hidden={open ? undefined : true}
           position="popper"
           sideOffset={6}
           collisionPadding={12}

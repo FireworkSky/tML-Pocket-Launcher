@@ -22,6 +22,7 @@ export const defaultPreferences: Preferences = {
   themeStyle: 'tml',
   liquidBlur: 18,
   liquidHighlight: 65,
+  liquidTint: '',
   liquidTransparency: 20,
   liquidRefraction: 90,
   liquidDispersion: 65,
@@ -53,6 +54,7 @@ export function readPreferences(): Preferences {
       if (typeof value === 'number' && Number.isFinite(value))
         result[key] = Math.max(0, Math.min(max, Math.round(value)));
     }
+    if (typeof saved.liquidTint === 'string' && /^#[0-9a-f]{6}$/i.test(saved.liquidTint)) result.liquidTint = saved.liquidTint;
     if (saved.orientation === 'landscape' || saved.orientation === 'portrait')
       result.orientation = saved.orientation;
     if (typeof saved.motion === 'boolean') result.motion = saved.motion;

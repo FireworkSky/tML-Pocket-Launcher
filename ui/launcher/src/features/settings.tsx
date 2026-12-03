@@ -1,3 +1,4 @@
+import { TintPalette } from './tint-palette';
 ﻿import { useEffect, useRef, useState } from 'react';
 import { LaunchEmblem } from './launch/emblem';
 import { LiquidSettings } from './liquid-settings';
@@ -20,15 +21,13 @@ import { projectCommunity, projectUrl } from '../domain/project';
 import { prepareBackground } from '../native/background';
 import { nativeRequest } from '../native/bridge';
 import { isLanguagePreference, useTranslation } from '../i18n';
-import { hexToRgb, rgbToHex, tintGradient, tintInk, type TintRGB } from '../domain/background-tint';
+import { tintGradient, tintInk } from '../domain/background-tint';
 import { useNativeFileBrowser } from './native/files';
 import { NativePatchesPage } from './native/pages';
 import { LauncherNoticeContent } from './launcher-notice';
 import { useLauncherUpdate } from './native/launcher-update';
-import './about.css';
 import {
   NativeRuntimeSettings,
-  NativeRenderingSettings,
   NativeControlsSettings,
   NativeStorageSettings,
 } from './native/settings';
@@ -47,22 +46,10 @@ const settingsTabs: TabItem<SettingsTab>[] = [
     content: <Runtime />,
   },
   {
-    value: 'rendering',
-    label: '游戏渲染',
-    id: 'settings-tab-rendering',
-    content: <Rendering />,
-  },
-  {
     value: 'controls',
     label: '触控与输入',
     id: 'settings-tab-controls',
     content: <Controls />,
-  },
-  {
-    value: 'patches',
-    label: '补丁管理',
-    id: 'settings-tab-patches',
-    content: <NativePatchesPage />,
   },
   {
     value: 'storage',
@@ -81,7 +68,18 @@ const settingsTabs: TabItem<SettingsTab>[] = [
 export function SettingsPage() {
   const { t } = useTranslation();
   const { state, update, nativeMode } = useWorkspaceActions();
-  const items = settingsTabs.filter((item) => nativeMode || item.value !== 'patches');
+  const items: TabItem<SettingsTab>[] = nativeMode
+    ? [
+        ...settingsTabs.slice(0, 3),
+        {
+          value: 'patches',
+          label: '补丁管理',
+          id: 'settings-tab-patches',
+          content: <NativePatchesPage />,
+        },
+        ...settingsTabs.slice(3),
+      ]
+    : settingsTabs;
   return (
     <WorkspaceTabs
       value={state.settingsTab}
@@ -194,8 +192,8 @@ function Appearance() {
   return (
     <>
       <section className="settings-section">
-        <h2>{t('界面外观')}</h2>
-        <div className="panel">
+        <div className="panel settings-glass-group">
+          <h2>{t('界面外观')}</h2>
           <SettingRow title={t('界面语言')} description={t('选择启动器的显示语言。')}>
             <Select
               label={t('界面语言')}
@@ -281,8 +279,8 @@ function Appearance() {
         </div>
       </section>
       <section className="settings-section">
-        <h2>{t('自定义背景')}</h2>
-        <div className="panel">
+        <div className="panel settings-glass-group">
+          <h2>{t('自定义背景')}</h2>
           <SettingRow title={t('背景样式')} description={t(nativeMode ? '纯色、自定义色调、本地图片或视频。' : '纯色、自定义色调或本地图片。')}>
             {prefs.background === 'video' ? (
               <Button variant="ghost" disabled={videoBusy} onClick={() => void changeVideo(true)}>{t('移除视频')}</Button>
@@ -360,8 +358,8 @@ function Appearance() {
         </div>
       </section>
       <section className="settings-section">
-        <h2>{t('工作空间')}</h2>
-        <div className="panel">
+        <div className="panel settings-glass-group">
+          <h2>{t('工作空间')}</h2>
           <SettingRow
             title={t('首页快捷入口')}
             description={t('固定四项常用操作，按你的习惯选择。')}
@@ -422,54 +420,6 @@ function Appearance() {
     </>
   );
 }
-function TintPalette({
-  value,
-  onApply,
-  onCancel,
-}: {
-  value: string;
-  onApply: (tint: string) => void;
-  onCancel: () => void;
-}) {
-  const { t } = useTranslation();
-  const [rgb, setRgb] = useState<TintRGB>(() => hexToRgb(value));
-  const tint = rgbToHex(rgb);
-  return (
-    <div className="tint-palette">
-      <div className="tint-preview" style={{ background: tintGradient(tint) }} />
-      <div className="tint-value">{tint.toUpperCase()}</div>
-      {(['R', 'G', 'B'] as const).map((channel, index) => (
-        <div className="tint-channel" key={channel}>
-          <span>{channel}</span>
-          <Slider
-            id={`tint-${channel.toLowerCase()}`}
-            label={t('{channel} 通道', { channel })}
-            value={rgb[index]}
-            min={0}
-            max={255}
-            unit=""
-            onChange={(next) =>
-              setRgb(
-                (current) =>
-                  current.map((component, position) =>
-                    position === index ? next : component,
-                  ) as TintRGB,
-              )
-            }
-          />
-        </div>
-      ))}
-      <div className="dialog-actions">
-        <Button variant="ghost" data-action="cancel-tint" onClick={onCancel}>
-          {t('取消')}
-        </Button>
-        <Button data-action="apply-tint" onClick={() => onApply(tint)}>
-          {t('确定')}
-        </Button>
-      </div>
-    </div>
-  );
-}
 function LocalSwitch({
   title,
   description,
@@ -504,33 +454,14 @@ function Runtime() {
   if (nativeMode) return <NativeRuntimeSettings />;
   return (
     <section className="settings-section">
-      <h2>{t('游戏与运行')}</h2>
-      <div className="panel">
+      <div className="panel settings-glass-group">
+        <h2>{t('游戏与运行')}</h2>
         <LocalSwitch
           title={t('启动前校验')}
           description={t('检查游戏资源、运行时与启动器补丁。')}
           label={t('启动前校验')}
           action="setting-validation"
         />
-        <SettingRow title={t('启动参数')} description={t('高级选项，启动时应用。')}>
-          <Button variant="ghost" symbol="chevron" onClick={() => showInfo('launch-args')}>
-            {t('编辑参数')}
-          </Button>
-        </SettingRow>
-      </div>
-      <ContextNote>{t('设置项在正式接入运行时后生效；不提供无效的内存上限滑块。')}</ContextNote>
-    </section>
-  );
-}
-
-function Rendering() {
-  const { t } = useTranslation();
-  const { nativeMode } = useWorkspaceActions();
-  if (nativeMode) return <NativeRenderingSettings />;
-  return (
-    <section className="settings-section">
-      <h2>{t('游戏渲染')}</h2>
-      <div className="panel">
         <SettingRow title={t('渲染模式')} description={t('只展示当前设备可用的渲染选项。')}>
           <Select
             label={t('渲染模式')}
@@ -541,7 +472,13 @@ function Rendering() {
             ]}
           />
         </SettingRow>
+        <SettingRow title={t('启动参数')} description={t('高级选项，启动时应用。')}>
+          <Button variant="ghost" symbol="chevron" onClick={() => showInfo('launch-args')}>
+            {t('编辑参数')}
+          </Button>
+        </SettingRow>
       </div>
+      <ContextNote>{t('设置项在正式接入运行时后生效；不提供无效的内存上限滑块。')}</ContextNote>
     </section>
   );
 }
@@ -552,8 +489,8 @@ function Controls() {
   if (nativeMode) return <NativeControlsSettings />;
   return (
     <section className="settings-section">
-      <h2>{t('触控与输入')}</h2>
-      <div className="panel">
+      <div className="panel settings-glass-group">
+        <h2>{t('触控与输入')}</h2>
         <LocalSwitch
           title={t('屏幕虚拟按键')}
           description={t('显示游戏内的虚拟控制布局。')}
@@ -587,8 +524,8 @@ function Storage() {
   if (nativeMode) return <NativeStorageSettings />;
   return (
     <section className="settings-section">
-      <h2>{t('存储与下载')}</h2>
-      <div className="panel">
+      <div className="panel settings-glass-group">
+        <h2>{t('存储与下载')}</h2>
         <SettingRow title={t('游戏与用户数据')} description={t('资源、存档与模组分开保存。')}>
           <Button variant="ghost" symbol="folder" onClick={() => showInfo('storage-paths')}>
             {t('查看目录')}
@@ -631,9 +568,9 @@ function About() {
   const { showInfo, nativeMode, nativeState } = useWorkspaceActions();
   return (
     <section className="settings-section">
-      <h2>{t('关于启动器')}</h2>
-      <div className="panel">
-        <div className="about-brand">
+      <div className="panel settings-glass-group">
+        <h2>{t('关于启动器')}</h2>
+        <div className="resource-row">
           <span className="resource-icon">
             <img src="/pocket-launcher.png" alt="" />
           </span>
@@ -665,28 +602,20 @@ function About() {
           ) : <AboutLink href={projectUrl + '/releases'} label={t('查看发布版本')} />}
         </SettingRow>
       </div>
-      <h2>{t('社区交流')}</h2>
-      <div className="panel">
-        <div className="about-communities">
-          {[
-            ['chat', t('QQ 群'), t('tML Pocket Launcher 一群'), projectCommunity.qqInvite],
-            ['game', 'Discord', t('加入 Discord'), projectCommunity.discordInvite],
-            ['channel', t('腾讯频道'), t('tMLPocketLauncher启动器'), projectCommunity.qqChannel],
-            ['video', 'YouTube', '@tMLPocketLauncher', projectCommunity.youtube],
-          ].map(([icon, title, label, href]) => (
-            <a key={icon} className="about-community" href={href}>
-              <Icon className={'community-icon icon-' + icon} name={icon} />
-              <span><strong>{title}</strong><small>{label}</small></span>
-              <Icon className="community-arrow" name="chevron" />
-            </a>
-          ))}
-        </div>
-        <SettingRow symbol="info" title={t('报告问题或提出建议')} description={t('遇到能重复出现的问题，可以在 GitHub Issues 留下操作步骤和诊断日志，并在同一条记录里跟进进展。')}>
+      <div className="panel settings-glass-group">
+        <h2>{t('社区交流')}</h2>
+        <SettingRow title={t('QQ 群')} description={t('在「tML Pocket Launcher 一群」聊模组搭配、分享触控布局，或请群友一起排查安装问题。')}>
+          <AboutLink href={projectCommunity.qqInvite} label={t('加入 QQ 群')} />
+        </SettingRow>
+        <SettingRow title="Discord" description={t('来和其他玩家交流游玩体验。分享设备型号、模组版本和截图，方便大家比较同一模组在不同手机上的表现。')}>
+          <AboutLink href={projectCommunity.discordInvite} label={t('加入 Discord')} />
+        </SettingRow>
+        <SettingRow title={t('报告问题或提出建议')} description={t('遇到能重复出现的问题，可以在 GitHub Issues 留下操作步骤和诊断日志，并在同一条记录里跟进进展。')}>
           <AboutLink href={projectUrl + '/issues'} label={t('查看 GitHub Issues')} />
         </SettingRow>
       </div>
-      <h2>{t('支持我们')}</h2>
-      <div className="panel">
+      <div className="panel settings-glass-group">
+        <h2>{t('支持我们')}</h2>
         <SettingRow title={t('赞助地址')} description={t('如果你喜欢用这款启动器玩模组，可以通过 FireworkSky 的爱发电主页自愿赞助项目。')}>
           <AboutLink href={projectCommunity.sponsorshipUrl} label={t('前往爱发电')} />
         </SettingRow>
@@ -705,8 +634,8 @@ function About() {
           )}
         </SettingRow>
       </div>
-      <h2>{t('日志与许可')}</h2>
-      <div className="panel">
+      <div className="panel settings-glass-group">
+        <h2>{t('日志与许可')}</h2>
         <SettingRow title={t('诊断日志')} description={t('查看并分享最近的游戏运行日志。')}>
           <Button variant="ghost" symbol="chevron" onClick={() => showInfo('logs')}>
             {t('查看日志')}

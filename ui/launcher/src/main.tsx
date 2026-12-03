@@ -1,6 +1,7 @@
 import './webview-compat';
 import { createRoot } from 'react-dom/client';
 import { App } from './app';
+import { PopupMaterial } from './components/popup-material';
 import { LauncherProvider } from './state/launcher';
 import { TooltipProvider } from './components/tooltip';
 import './styles/styles.css';
@@ -37,6 +38,7 @@ if (import.meta.hot) import.meta.hot.dispose(removeGlassFeedback);
 createRoot(document.getElementById('root')!).render(
   <LauncherNoticeGate>
     <LauncherProvider>
+      <PopupMaterial />
       <TooltipProvider delayDuration={400} skipDelayDuration={300}>
         <DownloadsProvider>
           <SteamProvider>
