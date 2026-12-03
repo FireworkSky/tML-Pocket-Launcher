@@ -192,17 +192,23 @@ public partial class MobileInventorySystem
 
 	private void NativeTouchClick(Action action)
 	{
+		int oldMouseX = Main.mouseX, oldMouseY = Main.mouseY;
 		bool oldLeft = Main.mouseLeft;
 		bool oldRelease = Main.mouseLeftRelease;
 		bool oldRight = Main.mouseRight;
 		bool oldRightRelease = Main.mouseRightRelease;
 		try {
+			// Move mouse offscreen so foreign UI ItemSlot detours (e.g. MagicStorage's
+			// ItemSlotDetours.PreventActions) don't swallow programmatic slot clicks.
+			Main.mouseX = Main.mouseY = -1;
 			Main.mouseLeft = true;
 			Main.mouseLeftRelease = true;
 			Main.mouseRight = Main.mouseRightRelease = false;
 			action();
 		}
 		finally {
+			Main.mouseX = oldMouseX;
+			Main.mouseY = oldMouseY;
 			Main.mouseLeft = oldLeft;
 			Main.mouseLeftRelease = oldRelease;
 			Main.mouseRight = oldRight;

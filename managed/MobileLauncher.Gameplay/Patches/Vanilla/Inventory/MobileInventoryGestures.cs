@@ -214,6 +214,7 @@ public partial class MobileInventorySystem
 		heldHint = null;
 		touchCursorItem = null;
 		ClearWorldUse();
+		ClearMagicStorageTouch();
 		CloseRecipeDetails();
 		dragSource = splitSource = null;
 		dragItem = splitItem = null;
@@ -337,6 +338,7 @@ public partial class MobileInventorySystem
 			thumb.Y = SplitTrack.Center.Y - thumb.Height / 2;
 			InventorySurface(thumb, "SliderKnob", Color.White);
 		}
+		CommitPendingMagicStorageDragOut(fresh);
 		if (!dragSource.HasValue) return;
 		if (!fresh || !pointerReleased) return;
 		Vector2 dropPosition = pointerReleasePosition;
@@ -457,6 +459,7 @@ public partial class MobileInventorySystem
 	private void DrawInventoryDragPreview()
 	{
 		bool previewDrag = dragging && dragSource.HasValue && dragItem != null && !dragItem.IsAir;
+		bool previewMagicOut = !previewDrag && magicDragging && magicDragPreview != null && !magicDragPreview.IsAir;
 		Item preview;
 		Vector2 position;
 		if (previewDrag) {
@@ -469,6 +472,19 @@ public partial class MobileInventorySystem
 			if (dragAmount > 0) preview.stack = dragAmount;
 			position = pointer;
 		}
+		else if (previewMagicOut) {
+			if (!MobileExternalUiSystem.BlocksInventory(magicDragPos)) {
+				Point hoverPoint = magicDragPos.ToPoint();
+				foreach (var candidate in gestureSlots) {
+					if (!candidate.Locked && candidate.Bounds.Contains(hoverPoint)) {
+						Border(candidate.Bounds, Color.Gold);
+						break;
+					}
+				}
+			}
+			preview = magicDragPreview;
+			position = magicDragPos;
+		}
 		else {
 			if (!HasTouchCursorPreview) return;
 			preview = Main.mouseItem;
@@ -476,7 +492,7 @@ public partial class MobileInventorySystem
 		}
 		Rectangle r = layout.At(0, 0, 48, 48);
 		r.X = (int)position.X - r.Width / 2;
-		r.Y = (int)position.Y - (previewDrag ? r.Height / 2 : r.Height);
+		r.Y = (int)position.Y - ((previewDrag || previewMagicOut) ? r.Height / 2 : r.Height);
 		float previousScale = Main.inventoryScale;
 		try {
 			SetSlotScale(r);
@@ -536,9 +552,11 @@ public partial class MobileInventorySystem
 		// A swap also needs to fit back into its source equipment/ammo slot.
 		if (!target.Item.IsAir && target.Item.type != source.Item.type
 			&& (source.Locked || !source.Accepts(target.Item))) return;
+		int oldMouseX = Main.mouseX, oldMouseY = Main.mouseY;
 		bool oldLeft = Main.mouseLeft, oldRelease = Main.mouseLeftRelease;
 		int oldOverride = Main.cursorOverride;
 		try {
+			Main.mouseX = Main.mouseY = -1;
 			Main.mouseLeft = Main.mouseLeftRelease = true;
 			Main.cursorOverride = 0;
 			if (dragAmount > 0) Main.mouseItem = ItemLoader.TransferWithLimit(source.Item, dragAmount);
@@ -554,6 +572,7 @@ public partial class MobileInventorySystem
 			Recipe.FindRecipes();
 		}
 		finally {
+			Main.mouseX = oldMouseX; Main.mouseY = oldMouseY;
 			Main.mouseLeft = oldLeft; Main.mouseLeftRelease = oldRelease;
 			Main.cursorOverride = oldOverride;
 		}
