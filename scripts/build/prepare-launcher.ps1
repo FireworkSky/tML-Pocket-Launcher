@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param()
+param([switch]$Arm32)
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -19,15 +19,23 @@ foreach ($generatedPath in @($publishRoot, $assetRoot, (Join-Path $assetParent '
     }
 }
 
-dotnet publish $hostProject -c Release -r linux-arm64 --self-contained false -o $publishRoot
+# Android starts both assemblies through hostfxr in the current process.
+dotnet publish $hostProject -c Release -p:UseAppHost=false --self-contained false -o $publishRoot
 if ($LASTEXITCODE -ne 0) { throw "Launcher publish failed with exit code $LASTEXITCODE" }
 
-dotnet publish (Join-Path $repoRoot 'managed/MobileLauncher.Stores/MobileLauncher.Stores.csproj') -c Release -r linux-arm64 --self-contained false -o (Join-Path $publishRoot 'Stores')
+dotnet publish (Join-Path $repoRoot 'managed/MobileLauncher.Stores/MobileLauncher.Stores.csproj') -c Release -p:UseAppHost=false --self-contained false -o (Join-Path $publishRoot 'Stores')
 if ($LASTEXITCODE -ne 0) { throw "Store service publish failed with exit code $LASTEXITCODE" }
 
 New-Item -ItemType Directory -Path $assetRoot -Force | Out-Null
 Copy-Item -Path (Join-Path $publishRoot '*') -Destination $assetRoot -Recurse -Force
-& (Join-Path $PSScriptRoot 'prepare-monomod-jit.ps1') -Destination (Join-Path $assetRoot 'MonoMod.Android/MonoMod.Core.dll')
+$compatDirectory = if ($Arm32) { 'MonoMod.Android' } else { 'MonoMod.Android11' }
+$compat11 = New-Item -ItemType Directory -Force -Path (Join-Path $assetRoot $compatDirectory)
+Copy-Item (Join-Path $repoRoot 'external/monomod-arm32/*.dll') -Destination $compat11 -Force
+Copy-Item (Join-Path $repoRoot 'external/monomod-arm32/LICENSE') -Destination $compat11 -Force
+if (-not $Arm32) {
+    & (Join-Path $PSScriptRoot 'prepare-monomod-jit.ps1') -Dotnet11 -Destination (Join-Path $compat11 'MonoMod.Core.dll')
+    & (Join-Path $PSScriptRoot 'prepare-monomod-jit.ps1') -Destination (Join-Path $assetRoot 'MonoMod.Android/MonoMod.Core.dll')
+}
 python (Join-Path $PSScriptRoot 'draw-control-art.py') (Join-Path $assetRoot 'touch-drawings.json')
 if ($LASTEXITCODE -ne 0) { throw 'Touch drawing compilation failed' }
 & (Join-Path $PSScriptRoot 'prepare-game-references.ps1')
@@ -54,6 +62,7 @@ Get-ChildItem -LiteralPath $assetRoot -Recurse -File | ForEach-Object {
 foreach ($required in @('MobileLauncher.Host.dll', 'MobileLauncher.Host.deps.json', 'MobileLauncher.Host.runtimeconfig.json', 'MobileLauncher.Bootstrap.dll', 'MobileLauncher.Patches.dll', 'MobileLauncher.Gameplay.dll')) {
     if (-not $hashes.Contains($required)) { throw "Launcher publish is missing $required" }
 }
-@{ formatVersion = 3; assembly = 'MobileLauncher.Host.dll'; runtime = '10.0.4'; files = $hashes } |
+$runtimeVersion = if ($Arm32) { '11.0.0' } else { '10.0.4' }
+@{ formatVersion = 3; assembly = 'MobileLauncher.Host.dll'; runtime = $runtimeVersion; supportedRuntimes = @($runtimeVersion, '11.0.0' | Select-Object -Unique); files = $hashes } |
     ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $assetRoot 'manifest.json') -Encoding utf8
 Write-Output 'Prepared launcher-only assets. tML, FNA.dll and Terraria Content are supplied by imported packages.'

@@ -87,7 +87,7 @@ class GameActivity : SDLActivity() {
             }
         }
         // The launcher already owns the default WebView profile in the main process.
-        if (!profileConfigured) {
+        if (!profileConfigured && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             WebView.setDataDirectorySuffix("game")
             profileConfigured = true
         }
@@ -242,7 +242,7 @@ class GameActivity : SDLActivity() {
     fun enterImmersiveMode() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN)
         window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
-        window.attributes = window.attributes.apply {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode =
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS

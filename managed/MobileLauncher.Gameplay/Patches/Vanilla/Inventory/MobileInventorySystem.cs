@@ -41,7 +41,7 @@ public partial class MobileInventorySystem : MobileSystem
 	internal static bool BlocksControl(Vector2 point) => Active && Instance.HitArea(point);
 	internal static bool AllowsWorldItem => !Active || !Instance.HousingCursorActive && !Instance.inventoryToolsOpen && !Instance.infoPanelOpen
 		&& !Instance.craftingCategoryOpen && !Instance.splitSource.HasValue && !Instance.dragSource.HasValue;
-	internal static bool MinimapVisible => Instance.rightPage < 0 && !MobileShop && !Main.InReforgeMenu;
+	internal static bool MinimapVisible => Instance.rightPage < 0 && Instance.display.Owner == null && !MobileShop && !Main.InReforgeMenu;
 	internal static bool OwnsContact(int id) => id >= 0 && Active && (Instance.touchId == id || Instance.worldUseFinger == id);
 	internal static void OpenedFromControl()
 	{
@@ -62,7 +62,7 @@ public partial class MobileInventorySystem : MobileSystem
 		foreach (Rectangle area in visibleHitAreas) if (area.Contains(point)) return true;
 		return recipeDetailsOpen && recipeDetailsBounds.Contains(point)
 			|| splitSource.HasValue && (SplitPanel.Contains(point) || SplitTouchBounds.Contains(point))
-			|| inventoryToolsOpen && layout.InventoryTools.Contains(point)
+			|| inventoryToolsOpen && InsideInventoryTools(point)
 			|| craftingCategoryOpen && layout.CraftCategoryPanel(craftingExpanded).Contains(point);
 	}
 
@@ -102,6 +102,7 @@ public partial class MobileInventorySystem : MobileSystem
 	}
 	public override void OnWorldUnload()
 	{
+		display = default;
 		EndEditorInventory();
 		if (guideSession) CloseGuideSession();
 		RestoreInventoryCamera();
@@ -248,10 +249,12 @@ public partial class MobileInventorySystem : MobileSystem
 		if (!Main.ingameOptionsWindow) UpdateGuideSession();
 		if (!Active) {
 			EndShopRepeat();
+			UpdateDisplayInventory(default);
 			visibleHitAreas.Clear();
 			orig(self);
 			return;
 		}
+		UpdateDisplayInventory(DisplayInventory.Read(Main.LocalPlayer.tileEntityAnchor.GetTileEntity()));
 		Recipe.GetThroughDelayedFindRecipes();
 		layout = new(PlayerInput.RealScreenWidth, PlayerInput.RealScreenHeight);
 		bool fresh = inputVersion != drawnVersion;
@@ -337,7 +340,8 @@ public partial class MobileInventorySystem : MobileSystem
 		if (leftPage == 0) DrawBag();
 		else if (leftPage == 1) DrawHousing();
 		else DrawPvp();
-		if (MobileShop) DrawShop();
+		if (display.Owner != null) DrawDisplayInventory();
+		else if (MobileShop) DrawShop();
 		else if (Main.InReforgeMenu) DrawReforge();
 		else if (rightPage == 0) DrawCrafting();
 		else if (rightPage == 1) { DrawInfoPhone(); DrawEquipment(); DrawEquipmentActions(); }
@@ -379,7 +383,7 @@ public partial class MobileInventorySystem : MobileSystem
 				leftPage = index; Main.EquipPage = index == 1 ? 1 : 0;
 			}
 		}
-		if (MobileShop || Main.InReforgeMenu || guideSession) return;
+		if (display.Owner != null || MobileShop || Main.InReforgeMenu || guideSession) return;
 		for (int i = 0; i < 2; i++) {
 			if (NavigationButton(layout.RightTab(i), i == 0 ? "Craft" : "Equipment", i == 0 ? T("Crafting") : T("Equipment"), rightPage == i)) {
 				if (i == 0 && rightPage == 0) ToggleCraftingSize();

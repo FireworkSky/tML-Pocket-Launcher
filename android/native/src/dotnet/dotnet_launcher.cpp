@@ -4,6 +4,10 @@
 #include <unistd.h>
 #include <mutex>
 #include <utility>
+#include <dlfcn.h>
+#include <filesystem>
+#include <map>
+#include <stdexcept>
 
 #include <jni.h>
 
@@ -40,6 +44,49 @@ std::string append_hostfxr_error(std::string message) {
     return message;
 }
 
+// Microsoft's Android .NET 11 runtime packs export the CoreCLR hosting API directly.
+int launch_coreclr11(const std::string& assembly, const std::vector<std::string>& args,
+                 const std::filesystem::path& framework) {
+    namespace fs = std::filesystem;
+    const auto app = fs::path(assembly).parent_path();
+    void* library = dlopen((framework / "libcoreclr.so").c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (!library) throw std::runtime_error(dlerror());
+    using Initialize = int (*)(const char*, const char*, int, const char**, const char**, void**, unsigned*);
+    using Execute = int (*)(void*, unsigned, int, const char**, const char*, unsigned*);
+    const auto initialize = reinterpret_cast<Initialize>(dlsym(library, "coreclr_initialize"));
+    const auto execute = reinterpret_cast<Execute>(dlsym(library, "coreclr_execute_assembly"));
+    if (!initialize || !execute) throw std::runtime_error("Missing CoreCLR hosting exports");
+
+    std::map<std::string, fs::path> assemblies;
+    for (const auto& directory : {app, framework}) {
+        for (const auto& entry : fs::directory_iterator(directory)) {
+            if (entry.path().extension() == ".dll" && entry.is_regular_file())
+                assemblies.try_emplace(entry.path().filename().string(), entry.path());
+        }
+    }
+    std::string trusted;
+    for (const auto& [name, path] : assemblies) {
+        if (!trusted.empty()) trusted += ':';
+        trusted += path.string();
+    }
+    const std::string base = app.string() + "/";
+    const char* keys[] = {"TRUSTED_PLATFORM_ASSEMBLIES", "APP_PATHS", "APP_CONTEXT_BASE_DIRECTORY",
+                          "NATIVE_DLL_SEARCH_DIRECTORIES", "System.Globalization.Invariant"};
+    const char* invariant = std::getenv("DOTNET_SYSTEM_GLOBALIZATION_INVARIANT");
+    const char* values[] = {trusted.c_str(), app.c_str(), base.c_str(), framework.c_str(),
+                            invariant && std::string_view(invariant) == "1" ? "true" : "false"};
+    void* host = nullptr;
+    unsigned domain = 0;
+    int result = initialize(assembly.c_str(), assembly.c_str(), 5, keys, values, &host, &domain);
+    if (result < 0) throw std::runtime_error("coreclr_initialize failed: " + std::to_string(result));
+    std::vector<const char*> argv;
+    for (const auto& arg : args) argv.push_back(arg.c_str());
+    unsigned exit_code = 0;
+    result = execute(host, domain, static_cast<int>(argv.size()), argv.data(), assembly.c_str(), &exit_code);
+    if (result < 0) throw std::runtime_error("coreclr_execute_assembly failed: " + std::to_string(result));
+    return static_cast<int>(exit_code);
+}
+
 }
 
 namespace mobile_launcher::dotnet {
@@ -62,9 +109,14 @@ int launch(const std::string& assembly_path,
         set_error("failed to set DOTNET_ROOT");
         return -1;
     }
-    setenv("DOTNET_ROOT_ARM64", dotnet_root.c_str(), 1);
 
     try {
+        const auto framework = std::filesystem::path(dotnet_root) / "shared/Microsoft.NETCore.App/11.0.0";
+        if (std::filesystem::is_directory(framework))
+            return launch_coreclr11(assembly_path, args, framework);
+#if defined(__arm__)
+        throw std::runtime_error("Android ARM requires the .NET 11 runtime pack");
+#else
         auto hostfxr = dotnethost::Nethost::load_hostfxr();
         if (!hostfxr) {
             set_error("hostfxr loading returned null");
@@ -96,6 +148,7 @@ int launch(const std::string& assembly_path,
             set_error(append_hostfxr_error("managed application exited with code " + std::to_string(exit_code)));
         }
         return exit_code;
+#endif
     } catch (const dotnethost::HostingException& error) {
         set_error(append_hostfxr_error(std::string("hostfxr error: ") + error.what()));
         return -1;

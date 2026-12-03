@@ -8,6 +8,7 @@ import android.system.Os
 import android.system.OsConstants
 import android.system.StructPollfd
 import app.com.tmlpocket.core.platform.NativeCoreClr
+import app.com.tmlpocket.core.runtime.DotnetRuntime
 import app.com.tmlpocket.core.runtime.AssetBootstrap
 import app.com.tmlpocket.core.runtime.GameRuntime
 import java.io.File
@@ -33,9 +34,10 @@ internal object StoreRuntime {
         Thread(
                 {
                     try {
-                        val (runtime, launcher) = AssetBootstrap.prepareLauncher(context)
+                        val storeRuntime = DotnetRuntime.supported.first()
+                        val (runtime, launcher) = AssetBootstrap.prepareLauncher(context, storeRuntime)
                         System.loadLibrary("main")
-                        GameRuntime.loadAndroidCryptoProvider(runtime.absolutePath)
+                        GameRuntime.loadAndroidCryptoProvider(runtime.absolutePath, storeRuntime)
                         GameRuntime.configureXiaomiStartup(context, forStore = true)
                         for ((name, value) in
                             mapOf(

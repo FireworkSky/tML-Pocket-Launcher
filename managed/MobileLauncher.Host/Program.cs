@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.Loader;
 using MobileLauncher.Bootstrap.Platform;
+using MobileLauncher.Bootstrap.Runtime;
 using MobileLauncher.Host;
 
 var gameRoot = Environment.GetEnvironmentVariable("TML_ANDROID_GAME_ROOT")
@@ -17,7 +18,7 @@ RuntimeLogging.Initialize(gameRoot);
 Environment.SetEnvironmentVariable("TML_ANDROID_FILES", gameRoot);
 
 // The launcher ships its own Android detour libraries, independently of the game package.
-var compatibilityRoot = Path.Combine(AppContext.BaseDirectory, "MonoMod.Android");
+var compatibilityRoot = GameAssemblyResolver.BundledCompatibilityDirectory;
 Environment.SetEnvironmentVariable("MONOMOD_PATH", compatibilityRoot);
 AssemblyLoadContext.Default.Resolving += (_, name) =>
 {

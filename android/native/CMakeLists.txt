@@ -106,6 +106,9 @@ set(SDL3_LIBRARIES SDL3-shared)
 include(cmake/Sdl2CompatOptions.cmake)
 include(cmake/FaudioOptions.cmake)
 include(cmake/Fna3dOptions.cmake)
+if(ANDROID_ABI STREQUAL "armeabi-v7a")
+    include(cmake/Theorafile.cmake)
+endif()
 
 # Keep debug symbols while benchmarking the graphics stack at release optimization,
 # and use -O3 + ThinLTO for non-Debug release/RelWithDebInfo builds.

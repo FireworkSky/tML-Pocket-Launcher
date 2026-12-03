@@ -39,9 +39,8 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.webkit.JavaScriptReplyProxy
+import app.com.tmlpocket.core.platform.LocalWebChannel
 import androidx.webkit.WebViewAssetLoader
-import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import app.com.tmlpocket.BuildConfig
 import app.com.tmlpocket.R
@@ -63,7 +62,8 @@ class MainActivity : Activity() {
     private lateinit var controller: LauncherController
     private lateinit var web: WebView
     private var updateRequired = false
-    private var channel: JavaScriptReplyProxy? = null
+    private val bridge = LocalWebChannel(ORIGIN, "LauncherNative", "/index.html")
+    private var channel: ((String) -> Unit)? = null
     private var gogRequestId: String? = null
     private var wallpaperLayer: WallpaperSurface? = null
     private var wallpaperMaterial = JSONObject()
@@ -308,6 +308,7 @@ class MainActivity : Activity() {
         wallpaperWorker.shutdown()
         crashWorker.shutdown()
         updateWorker.shutdownNow()
+        bridge.close()
         channel = null
         if (::web.isInitialized) {
             web.stopLoading()
@@ -364,7 +365,7 @@ class MainActivity : Activity() {
         val supportsBridge = runCatching {
             WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
         }.getOrDefault(false)
-        if (!supportsBridge) {
+        if (!supportsBridge && Build.VERSION.SDK_INT < 23) {
             web = providerView
             updateRequired = true
             web.settings.apply {
@@ -400,7 +401,9 @@ class MainActivity : Activity() {
                 settings.mediaPlaybackRequiresUserGesture = false // Restore the muted wallpaper on cold start.
                 webViewClient =
                     object : WebViewClient() {
+                        override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) = bridge.close()
                         override fun onPageFinished(view: WebView, url: String) {
+                            bridge.pageReady(view, url)
                             if (Uri.parse(url).host == HOST)
                                 Log.i("tMLPocketLauncher", "Launcher UI loaded")
                         }
@@ -513,22 +516,15 @@ class MainActivity : Activity() {
                 }
             }
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
-        WebViewCompat.addWebMessageListener(web, "LauncherNative", setOf(ORIGIN)) {
-            _,
-            message,
-            origin,
-            mainFrame,
-            reply ->
-            if (!mainFrame || origin.toString() != ORIGIN) return@addWebMessageListener
+        bridge.bind(web) { text, reply ->
             channel = reply
-            val text = message.data ?: return@addWebMessageListener
             if (text.length > MobileControlsSettings.MAX_BYTES + 4096) {
                 // The bridge writes the request id first. Reject oversized edits
                 // without parsing an unbounded profile or leaving a pending promise.
                 BRIDGE_ID.find(text.take(160))?.groupValues?.get(1)?.let {
                     respond(it, Result.failure(IllegalArgumentException("请求内容过大（触控配置上限 2 MiB）")))
                 }
-                return@addWebMessageListener
+                return@bind
             }
             var id: String? = null
             try {
@@ -551,7 +547,7 @@ class MainActivity : Activity() {
             // Forward IME and system-bar insets so keyboard resizing still works.
             setOnApplyWindowInsetsListener { _, insets ->
                 @Suppress("DEPRECATION")
-                insets.consumeDisplayCutout()
+                if (Build.VERSION.SDK_INT >= 28) insets.consumeDisplayCutout() else insets
             }
             addView(web)
         })
@@ -1048,7 +1044,7 @@ class MainActivity : Activity() {
 
     private fun send(message: JSONObject) {
         if (!isDestroyed && !isFinishing && ::web.isInitialized)
-            runCatching { channel?.postMessage(message.toString()) }
+            runCatching { channel?.invoke(message.toString()) }
     }
 
     @Deprecated("Web launcher owns page navigation")

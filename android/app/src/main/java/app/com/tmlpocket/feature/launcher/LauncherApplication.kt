@@ -6,7 +6,9 @@ import android.os.Process
 class LauncherApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        if (getProcessName() != packageName) return
+        val process = if (android.os.Build.VERSION.SDK_INT >= 28) getProcessName()
+            else java.io.File("/proc/self/cmdline").inputStream().bufferedReader().use { it.readText().substringBefore('\u0000') }
+        if (process != packageName) return
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {

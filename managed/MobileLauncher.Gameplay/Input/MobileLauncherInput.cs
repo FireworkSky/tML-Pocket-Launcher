@@ -199,7 +199,6 @@ internal static partial class MobileJoystickInput
 	private static void HoldLauncherTrigger(string trigger)
 	{
 		bool pressed = launcherTriggers.Add(trigger) && !previousLauncherTriggers.Contains(trigger);
-		if (trigger is "HotbarMinus" or "HotbarPlus") { if (pressed) LauncherScroll(trigger == "HotbarMinus" ? 1 : -1); return; }
 		if (trigger.StartsWith("Hotbar", StringComparison.Ordinal) && int.TryParse(trigger[6..], out int slot) && slot >= 1 && slot <= 10) {
 			if (pressed && !Main.playerInventory) Main.LocalPlayer.selectedItem = slot - 1;
 			return;
@@ -209,10 +208,5 @@ internal static partial class MobileJoystickInput
 		else MobileModKeybinds.Hold(trigger);
 		// SetControls can read movement directly even if native UI input was suppressed.
 		JoystickVector += trigger switch { "Left" => -Vector2.UnitX, "Right" => Vector2.UnitX, "Up" => -Vector2.UnitY, "Down" => Vector2.UnitY, _ => Vector2.Zero };
-	}
-	private static void LauncherScroll(int steps)
-	{
-		if (Main.playerInventory || Main.mapFullscreen || MobileInventorySystem.BlocksWorldUse) return;
-		Main.LocalPlayer.selectedItem = ((Main.LocalPlayer.selectedItem - steps) % 10 + 10) % 10;
 	}
 }

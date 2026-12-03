@@ -4,8 +4,7 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
   build: {
-    // Android WebView 83 already supports the launcher's origin-scoped message bridge.
-    target: 'chrome83',
+    target: 'chrome81',
     sourcemap: true,
     rollupOptions: {
       input: ['index.html', 'game.html'],

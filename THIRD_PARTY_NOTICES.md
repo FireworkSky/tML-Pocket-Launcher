@@ -7,9 +7,11 @@ Preserve upstream copyright, license and notice files when distributing this pro
 | SDL2 | `external/SDL`, RotatingArtDev/SDL | Android rendering/input host |
 | FNA3D | `external/FNA3D`, RotatingArtDev/FNA3D | Android graphics backend |
 | Theorafile | [FNA-XNA/Theorafile](https://github.com/FNA-XNA/Theorafile), Android arm64 [binary from RotatingartLauncher](https://github.com/FireworkSky/RotatingartLauncher/blob/c51587113615f5ff7032c954aad87aef9b7aadfa/app/src/main/jniLibs/arm64-v8a/libtheorafile.so) | FNA video decoding |
+| Theorafile for the ARMv7 native build | [FNA-XNA/Theorafile at 70fef0f](https://github.com/FNA-XNA/Theorafile/tree/70fef0f8f38727da61039a23c7003f481f583e1c/licenses) | Theorafile (zlib) and its bundled Ogg, Vorbis and Theora codecs (BSD) |
 | FAudio | `external/FAudio`, RotatingArtDev/FAudio | Android audio backend |
 | dotnethost | `android/native/dotnethost` | hostfxr adapter |
 | .NET runtime | `android/app/src/main/assets/runtime/dotnet.tar.xz`, version 10.0.4 | Android arm64 CoreCLR |
+| .NET 11 runtime | Microsoft.NETCore.App.Runtime.android-arm64 and android-arm 11.0.0 (NuGet) | Android CoreCLR, includes package license and notices |
 | MonoMod and Mono.Cecil | `external/monomod` | Prebuilt Android runtime patch dependencies |
 | Apache Commons Compress | Gradle version catalog | Archive reading and validation |
 | XZ for Java | Gradle version catalog | Runtime archive extraction |

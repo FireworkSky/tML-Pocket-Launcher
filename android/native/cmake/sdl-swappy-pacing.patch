@@ -85,7 +85,7 @@ index b4fe30f..d0cf4fa 100644
 +            if (swappy != NULL) {
 +                swappy->destroySwapchain(
 +                    renderer->logicalDevice,
-+                    (Uint64)(uintptr_t)windowData->swapchain);
++                    (Uint64)windowData->swapchain);
 +            }
 +            windowData->swappyActive = false;
 +        }
@@ -125,7 +125,7 @@ index b4fe30f..d0cf4fa 100644
 +                swappy->initSwapchain(
 +                    renderer->physicalDevice,
 +                    renderer->logicalDevice,
-+                    (Uint64)(uintptr_t)windowData->swapchain,
++                    (Uint64)windowData->swapchain,
 +                    nativeWindow) != 0;
 +        }
 +    }

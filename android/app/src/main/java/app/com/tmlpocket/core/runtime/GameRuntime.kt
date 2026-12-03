@@ -32,10 +32,11 @@ object GameRuntime {
             strings.getString(R.string.launch_prepare),
             -1,
         )
-        val prepared = AssetBootstrap.prepare(context, arguments)
-        loadAndroidCryptoProvider(prepared.runtimeRoot)
+        val preferences = LauncherSettings(context).read()
+        val runtime = DotnetRuntime.select(preferences.optString("dotnetRuntime"))
+        val prepared = AssetBootstrap.prepare(context, arguments, runtime)
+        loadAndroidCryptoProvider(prepared.runtimeRoot, runtime)
         setEnvironment("DOTNET_ROOT", prepared.runtimeRoot)
-        setEnvironment("DOTNET_ROOT_ARM64", prepared.runtimeRoot)
         setEnvironment("HOME", prepared.userDataDirectory)
         setEnvironment("XDG_DATA_HOME", prepared.userDataDirectory)
         setEnvironment("XDG_CONFIG_HOME", prepared.userDataDirectory)
@@ -56,7 +57,6 @@ object GameRuntime {
         setEnvironment("TML_LAYOUT_CONTROL_ART", prepared.layoutArtDirectory)
         setEnvironment("TML_DRAWN_CONTROL_ART", TouchDrawings.load(context).prepareGame(context, prepared.controlArtDirectory).absolutePath)
         setEnvironment("TML_ANDROID_CACHE", context.cacheDir.absolutePath)
-        val preferences = LauncherSettings(context).read()
         setEnvironment("TML_CPU_SCHEDULING", preferences.optString("cpuScheduling", "system"))
         val gcConserveMemory = when (preferences.optString("managedMemoryMode")) {
             "balanced" -> "5"
@@ -66,13 +66,15 @@ object GameRuntime {
         setEnvironment("DOTNET_GCConserveMemory", gcConserveMemory)
         // CoreCLR parses this setting as a hexadecimal byte count before creating managed threads.
         setEnvironment("DOTNET_Thread_DefaultStackSize", THREAD_STACK_BYTES.toString(16))
-        // Disable DATAS heap shrinking so modded allocation bursts don't thrash GC, and keep workstation concurrent GC + Tiered PGO explicit.
+        // Disable DATAS heap shrinking so modded allocation bursts don't thrash GC.
         setEnvironment("DOTNET_GCDynamicAdaptationMode", "0")
         setEnvironment("DOTNET_gcServer", "0")
         setEnvironment("DOTNET_gcConcurrent", "1")
         configureManagedGcLimits(context, gcConserveMemory)
-        setEnvironment("DOTNET_TieredCompilation", "1")
-        setEnvironment("DOTNET_TieredPGO", "1")
+        // Recompiling a hooked method on ARMv7 can leave its Thumb entry invalid.
+        val tiering = if (android.os.Process.is64Bit()) "1" else "0"
+        setEnvironment("DOTNET_TieredCompilation", tiering)
+        setEnvironment("DOTNET_TieredPGO", tiering)
         configureXiaomiStartup(context, forStore = false)
         val renderResolution = preferences.optInt("renderResolutionPercent", 100)
         setEnvironment("TML_RENDER_RESOLUTION_PERCENT", renderResolution.toString())
@@ -93,7 +95,7 @@ object GameRuntime {
         }
         setEnvironment("SDL_TOUCH_MOUSE_EVENTS", "0")
         setEnvironment("SDL_MOUSE_TOUCH_EVENTS", "0")
-        setEnvironment("SDL_AUDIODRIVER", "aaudio")
+        setEnvironment("SDL_AUDIODRIVER", if (Build.VERSION.SDK_INT >= 27) "aaudio" else "openslES")
 
         check(NativeCoreClr.nativeChdir(prepared.workingDirectory) == 0) {
             "runtime: failed to change working directory to ${prepared.workingDirectory}"
@@ -157,11 +159,11 @@ object GameRuntime {
         Log.i(TAG, "CoreCLR GC limits: conserve=$gcConserveMemory hardLimit=0x$hardLimitHex highMemPct=$highMemHex gen0Size=$gen0Hex")
     }
 
-    internal fun loadAndroidCryptoProvider(runtimeRoot: String) {
+    internal fun loadAndroidCryptoProvider(runtimeRoot: String, runtime: DotnetRuntime) {
         synchronized(cryptoLoadLock) {
             if (cryptoLibraryLoaded) return
 
-            val library = File(runtimeRoot, AssetBootstrap.ANDROID_CRYPTO_LIBRARY)
+            val library = File(runtimeRoot, runtime.cryptoLibrary)
             check(library.isFile) { "Android crypto provider is missing: ${library.absolutePath}" }
             // Runtime archives extracted by older releases may still have writable libraries.
             Os.chmod(library.absolutePath, AssetBootstrap.cryptoLibraryMode)

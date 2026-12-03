@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -248,10 +249,10 @@ internal class GameToolsOverlay(private val activity: GameActivity) : FrameLayou
         }
     }
 
-    private val leftLimit get() = dp(6) + (rootWindowInsets?.displayCutout?.safeInsetLeft ?: 0)
-    private val topLimit get() = dp(6) + (rootWindowInsets?.displayCutout?.safeInsetTop ?: 0)
-    private val rightLimit get() = width - dp(6) - (rootWindowInsets?.displayCutout?.safeInsetRight ?: 0)
-    private val bottomLimit get() = height - dp(6) - (rootWindowInsets?.displayCutout?.safeInsetBottom ?: 0)
+    private val leftLimit get() = dp(6) + if (Build.VERSION.SDK_INT >= 28) rootWindowInsets?.displayCutout?.safeInsetLeft ?: 0 else 0
+    private val topLimit get() = dp(6) + if (Build.VERSION.SDK_INT >= 28) rootWindowInsets?.displayCutout?.safeInsetTop ?: 0 else 0
+    private val rightLimit get() = width - dp(6) - if (Build.VERSION.SDK_INT >= 28) rootWindowInsets?.displayCutout?.safeInsetRight ?: 0 else 0
+    private val bottomLimit get() = height - dp(6) - if (Build.VERSION.SDK_INT >= 28) rootWindowInsets?.displayCutout?.safeInsetBottom ?: 0 else 0
     private val travelX get() = (rightLimit - leftLimit - ball.measuredWidth).coerceAtLeast(0)
     private val travelY get() = (bottomLimit - topLimit - ball.measuredHeight).coerceAtLeast(0)
 

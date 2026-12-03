@@ -3,6 +3,7 @@
 
 package net.dot.android.crypto;
 
+import android.net.http.X509TrustManagerExtensions;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import javax.net.ssl.X509TrustManager;
@@ -16,22 +17,54 @@ import javax.net.ssl.X509TrustManager;
 public final class DotnetProxyTrustManager implements X509TrustManager {
     private final long sslStreamProxyHandle;
 
-    public DotnetProxyTrustManager(long sslStreamProxyHandle) {
-        this.sslStreamProxyHandle = sslStreamProxyHandle;
+    private final X509TrustManager platform;
+    private final X509TrustManagerExtensions extensions;
+    private final String targetHost;
+
+    // .NET 10 and 11 resolve different constructors and native callback signatures via JNI.
+    public DotnetProxyTrustManager(long handle) {
+        sslStreamProxyHandle = handle;
+        platform = null;
+        extensions = null;
+        targetHost = null;
     }
 
-    public void checkClientTrusted(X509Certificate[] chain, String authType)
-            throws CertificateException {
-        if (!verifyRemoteCertificate(sslStreamProxyHandle)) {
-            throw new CertificateException();
-        }
+    public DotnetProxyTrustManager(long handle, X509TrustManager platform, String targetHost) {
+        sslStreamProxyHandle = handle;
+        this.platform = platform;
+        extensions = new X509TrustManagerExtensions(platform);
+        this.targetHost = targetHost;
     }
 
-    public void checkServerTrusted(X509Certificate[] chain, String authType)
-            throws CertificateException {
-        if (!verifyRemoteCertificate(sslStreamProxyHandle)) {
-            throw new CertificateException();
+    public void checkClientTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+        String error = null;
+        if (platform != null) {
+            try {
+                platform.checkClientTrusted(chain, authType);
+            } catch (CertificateException failure) {
+                error = failure.toString();
+            }
         }
+        checkManagedTrust(error);
+    }
+
+    public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+        String error = null;
+        if (platform != null) {
+            try {
+                if (targetHost == null) platform.checkServerTrusted(chain, authType);
+                else extensions.checkServerTrusted(chain, authType, targetHost);
+            } catch (CertificateException failure) {
+                error = failure.toString();
+            }
+        }
+        checkManagedTrust(error);
+    }
+
+    private void checkManagedTrust(String error) throws CertificateException {
+        boolean trusted = platform == null ? verifyRemoteCertificate(sslStreamProxyHandle)
+                : verifyRemoteCertificate(sslStreamProxyHandle, error);
+        if (!trusted) throw new CertificateException();
     }
 
     public X509Certificate[] getAcceptedIssuers() {
@@ -39,4 +72,5 @@ public final class DotnetProxyTrustManager implements X509TrustManager {
     }
 
     static native boolean verifyRemoteCertificate(long sslStreamProxyHandle);
+    static native boolean verifyRemoteCertificate(long sslStreamProxyHandle, String platformError);
 }

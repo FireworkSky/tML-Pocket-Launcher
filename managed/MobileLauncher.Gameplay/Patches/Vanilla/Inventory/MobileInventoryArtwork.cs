@@ -121,7 +121,10 @@ public partial class MobileInventorySystem
 	private static string SlotPlaceholder(int context, int index)
 		=> context switch {
 			1 => "EmptyCoin", 2 => "EmptyAmmo",
-			8 => index switch { 0 => "EmptyHead", 1 => "EmptyBody", _ => "EmptyLegs" },
+			8 or ItemSlot.Context.DisplayDollArmor => index switch { 0 => "EmptyHead", 1 => "EmptyBody", _ => "EmptyLegs" },
+			ItemSlot.Context.HatRackHat => "EmptyHead",
+			ItemSlot.Context.DisplayDollAccessory => "EmptyAccessory",
+			ItemSlot.Context.HatRackDye or ItemSlot.Context.DisplayDollDye => "EmptyDye",
 			9 => index switch { 10 => "EmptyVanityHead", 11 => "EmptyVanityBody", _ => "EmptyVanityLegs" },
 			10 => "EmptyAccessory", 11 => "EmptyVanityAccessory",
 			12 or 33 => "EmptyDye", 16 => "EmptyGrapple", 17 => "EmptyMount",

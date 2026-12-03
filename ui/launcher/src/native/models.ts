@@ -46,6 +46,7 @@ export interface NativePreferences extends Partial<Preferences> {
   wifiOnly?: boolean;
   launchArguments?: string[];
   rendererPlugin?: string;
+  dotnetRuntime?: '10' | '11';
   cpuScheduling?: 'system' | 'performance';
   renderResolutionPercent?: number;
   fixed1080p?: boolean;
@@ -104,6 +105,7 @@ export interface NativeSnapshot {
   peContentMismatch?: boolean;
   storageGranted?: boolean;
   runtime: boolean;
+  dotnetRuntimes?: ('10' | '11')[];
   terraria: string | null;
   packageRevision?: number;
   terrariaSource?: TerrariaSource | null;

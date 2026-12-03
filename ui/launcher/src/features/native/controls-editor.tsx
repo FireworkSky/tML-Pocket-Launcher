@@ -154,6 +154,8 @@ const ACTIONS = [
   'TogglePointerMode',
   'PerformanceDisplay',
   'ShowKeyboard',
+  'PreviousHotbarSlot',
+  'NextHotbarSlot',
 ];
 const ACTION_LABELS = [
   '跳跃',
@@ -195,6 +197,8 @@ const ACTION_LABELS = [
   '切换触屏和鼠标',
   '性能显示',
   '弹出输入法',
+  '快捷栏上一格',
+  '快捷栏下一格',
 ];
 const clamp = (value: number, lower = 0, upper = 1) => Math.min(upper, Math.max(lower, value));
 const enumIndex = (value: number | string | undefined, names: readonly string[]) => {
@@ -332,6 +336,12 @@ function ControlArtwork({
     );
   }
   const buttonAction = ACTIONS[enumIndex(control.Action, ACTIONS)];
+  if (!isStick(control) && (buttonAction === 'PreviousHotbarSlot' || buttonAction === 'NextHotbarSlot')) {
+    return <>
+      <Artwork name="PhoneTealCircle" textures={textures} />
+      <span className="controls-art-launcher-label">{buttonAction === 'PreviousHotbarSlot' ? '<' : '>'}</span>
+    </>;
+  }
   const toolbarGlyph: Record<string, string> = { PerformanceDisplay: 'PerformanceGlyph', TogglePointerMode: 'DirectTouchGlyph', ShowKeyboard: 'KeyboardGlyph' };
   if (!isStick(control) && toolbarGlyph[buttonAction]) {
     return (
