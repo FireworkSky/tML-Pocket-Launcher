@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input.Touch;
 using Terraria;
+using Terraria.GameInput;
 
 namespace MobileJoystick;
 
@@ -72,10 +73,14 @@ internal static class MobileTrackpad
                 switchingContacts.RemoveWhere(id => !ContainsActiveContact(current, id));
                 if (switchingContacts.Count > 0) return (cursor * (Bounds - Vector2.One), false);
             }
-            return Enabled ? (cursor * (Bounds - Vector2.One), false) : directMouse;
+            return Enabled && !PlayerInput.UsingGamepad ? (cursor * (Bounds - Vector2.One), false) : directMouse;
         }
 
         TouchCollection touches = MobileTouchInput.GetState();
+        if (PlayerInput.UsingGamepad && touches.Count == 0) {
+            ClearGesture();
+            return null;
+        }
         if (!active) {
             // A finger held across a mode/focus change must lift before it can click.
             foreach (var touch in touches) directControls[touch.Id] = false;

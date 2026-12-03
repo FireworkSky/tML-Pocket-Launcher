@@ -89,7 +89,7 @@ public partial class MobileJoystickSystem : MobileSystem
 		orig(player);
 	}
 
-	private static bool HideNativeCursor => MobileJoystickConfig.Instance?.ShowMouseCursor != true || MobileJoystickInput.AimOnlyWorld;
+	private static bool HideNativeCursor => !PlayerInput.UsingGamepad && (MobileJoystickConfig.Instance?.ShowMouseCursor != true || MobileJoystickInput.AimOnlyWorld);
 	private static bool drawTitleCursor;
 	private static bool CanDrawNativeCursor => !HideNativeCursor && (!Main.gameMenu || drawTitleCursor);
 	private static void DrawNativeCursor(On_Main.orig_DrawCursor orig, Vector2 bonus, bool smart)
@@ -117,7 +117,7 @@ public partial class MobileJoystickSystem : MobileSystem
 			finally { Main.spriteBatch.End(); }
 		}
 		MobileKeyboardButton.Draw(Main.spriteBatch);
-		if (!Main.gameMenu || HideNativeCursor || TextureAssets.Cursors[0]?.IsLoaded != true) return;
+		if (!Main.gameMenu || HideNativeCursor || PlayerInput.UsingGamepad || TextureAssets.Cursors[0]?.IsLoaded != true) return;
 		Vector2 cursor = MobileTrackpad.ScreenPosition;
 		int oldX = Main.mouseX, oldY = Main.mouseY;
 		Main.spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp,
@@ -141,7 +141,7 @@ public partial class MobileJoystickSystem : MobileSystem
 		if (HideNativeCursor) foreach (var layer in layers)
 			if (layer.Name == "Vanilla: Cursor") layer.Active = false;
 		MobileJoystickConfig config = MobileJoystickConfig.Instance;
-		if (config != null && config.EnableMobileControls && (!Main.playerInventory || MobileMenuSystem.DrawingEditorHud) && !Main.gameMenu) {
+		if (config != null && config.EnableMobileControls && !PlayerInput.UsingGamepad && (!Main.playerInventory || MobileMenuSystem.DrawingEditorHud) && !Main.gameMenu) {
 			int hotbarIndex = layers.FindIndex(layer => layer.Name.Equals("Vanilla: Hotbar"));
 			if (hotbarIndex != -1) {
 				layers[hotbarIndex] = new LegacyGameInterfaceLayer(

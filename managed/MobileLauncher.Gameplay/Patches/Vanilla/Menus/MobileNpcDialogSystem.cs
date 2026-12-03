@@ -25,7 +25,7 @@ internal sealed class MobileNpcDialogSystem : MobileSystem
 
 	private static string T(string key) => MobileSettingsCatalog.Text(key);
 	internal static bool IsTalking => UiTextureAssets.Available && MobileJoystickConfig.Instance?.EnableMobileControls == true
-		&& !Main.gameMenu && !Main.playerInventory && !Main.editSign && !Main.editChest
+		&& !PlayerInput.UsingGamepad && !Main.gameMenu && !Main.playerInventory && !Main.editSign && !Main.editChest
 		&& Main.LocalPlayer.talkNPC >= 0 && Main.LocalPlayer.talkNPC < Main.maxNPCs
 		&& !string.IsNullOrEmpty(Main.npcChatText);
 

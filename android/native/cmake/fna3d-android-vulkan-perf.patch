@@ -236,13 +236,12 @@ index c9b39f7..28b2443 100644
  
  	if (!renderer->needNewRenderPass)
 @@ -858,7 +932,9 @@ static void SDLGPU_INTERNAL_BeginRenderPass(
++		/* Avoid LOADOP_DONT_CARE on color targets: non-cleared passes expose
++		 * uninitialized TBDR/GMEM tile memory on Adreno 8xx Vulkan drivers. */
  		colorAttachmentInfos[i].load_op =
  			renderer->shouldClearColorOnBeginPass ?
  				SDL_GPU_LOADOP_CLEAR :
--				SDL_GPU_LOADOP_LOAD;
-+				(renderer->discardColorOnNextPass ?
-+					SDL_GPU_LOADOP_DONT_CARE :
-+					SDL_GPU_LOADOP_LOAD);
+ 				SDL_GPU_LOADOP_LOAD;
  
  		/* We always have to store just in case changing render state breaks the render pass. */
  		/* FIXME: perhaps there is a way around this? */
@@ -572,7 +571,7 @@ index c9b39f7..28b2443 100644
 +			renderer->renderPass == NULL &&
 +			!renderer->shouldClearColorOnBeginPass
 +		) {
-+			renderer->discardColorOnNextPass = 1;
++			renderer->discardColorOnNextPass = 0;
 +			if (newDepthStencil != NULL)
 +			{
 +				newDepthStencil->hasValidDepthContents = 0;
@@ -599,7 +598,7 @@ index c9b39f7..28b2443 100644
 +	renderer->nextRenderPassMultisampleCount = newMultisampleCount;
 +	renderer->nextRenderPassDepthStencilAttachment = newDepthStencil;
 +	renderer->renderTargetInUse = newRenderTargetInUse;
-+	renderer->discardColorOnNextPass = (preserveTargetContents == 0) ? 1 : 0;
++	renderer->discardColorOnNextPass = 0;
 +	if (preserveTargetContents == 0 && newDepthStencil != NULL)
 +	{
 +		newDepthStencil->hasValidDepthContents = 0;
