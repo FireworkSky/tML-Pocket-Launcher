@@ -28,6 +28,7 @@ replay_*.log
 *.7z
 *.apk
 android/app/release/
+android/app/libs/discord_partner_sdk.aar
 
 # Python tooling and local credentials
 __pycache__/

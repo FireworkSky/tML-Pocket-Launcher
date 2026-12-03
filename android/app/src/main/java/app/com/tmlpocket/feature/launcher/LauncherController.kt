@@ -1062,6 +1062,7 @@ internal class LauncherController(private val context: Context) {
             .put("packs", mods.packs())
             .put("patches", patches.list())
             .put("appVersion", app.com.tmlpocket.BuildConfig.VERSION_NAME)
+            .put("discordPresenceAvailable", app.com.tmlpocket.BuildConfig.DISCORD_APP_ID != 0L)
     }
 
     private fun prepareMobileTerraria(cancelled: () -> Boolean, info: PackageInfo) {

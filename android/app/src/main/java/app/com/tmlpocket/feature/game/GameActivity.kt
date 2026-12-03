@@ -118,6 +118,7 @@ class GameActivity : SDLActivity() {
         AndroidBridge.attach(this)
         bridgeAttached = true
         AndroidBridge.setStartupLoading(true)
+        DiscordPresence.start(this, intent.getStringExtra("tmlVersion"))
         val filter = IntentFilter(EDITOR_REJOIN)
         if (Build.VERSION.SDK_INT >= 33)
             registerReceiver(editorRejoin, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -280,6 +281,7 @@ class GameActivity : SDLActivity() {
             AndroidBridge.onActivityPaused(this)
             AndroidBridge.postLifecycle(true)
         }
+        DiscordPresence.hide()
         super.onPause()
     }
 
@@ -292,6 +294,7 @@ class GameActivity : SDLActivity() {
             AndroidBridge.onActivityResumed(this)
             AndroidBridge.postLifecycle(false)
         }
+        DiscordPresence.show()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -429,7 +432,9 @@ class GameActivity : SDLActivity() {
         }
         super.onDestroy()
         // CoreCLR and SDL cannot be initialized twice in this process.
-        Handler(Looper.getMainLooper()).postDelayed({ Process.killProcess(Process.myPid()) }, 100)
+        DiscordPresence.stop {
+            Handler(Looper.getMainLooper()).postDelayed({ Process.killProcess(Process.myPid()) }, 100)
+        }
     }
 
     private fun ensureOverlay(): GameOverlay =

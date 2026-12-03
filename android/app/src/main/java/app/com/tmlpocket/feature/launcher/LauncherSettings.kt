@@ -83,6 +83,7 @@ class LauncherSettings(private val context: Context) {
                 "textureMemorySaving",
                 "textureOriginalsOnDisk",
                 "fixed1080p",
+                "discordPresence",
                 "autoBackup" -> require(value is Boolean)
                 "glass" -> require(value is Number && value.toInt() in 25..50)
                 "touchOpacity" -> require(value is Number && value.toInt() in 20..100)

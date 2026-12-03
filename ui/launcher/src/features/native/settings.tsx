@@ -68,6 +68,19 @@ export function NativeRuntimeSettings() {
             </Button>
           </SettingRow>
         )}
+        {nativeState?.discordPresenceAvailable && (
+          <SettingRow
+            title={t('Discord 游戏状态')}
+            description={t('游玩时通过本机 Discord 应用显示正在游玩的模组状态。下次启动游戏时生效。')}
+          >
+            <Switch
+              label={t('Discord 游戏状态')}
+              checked={nativeState?.preferences.discordPresence !== false}
+              onChange={(discordPresence) => void nativeRequest('settings.save', { preferences: { discordPresence } })
+                .catch((error: Error) => notify(t(error.message)))}
+            />
+          </SettingRow>
+        )}
         <SettingRow title={t('启动参数')} description={t('每行一个参数，在下一次启动生效。')}>
           <Button variant="ghost" onClick={() => showInfo('launch-args')}>
             {t('编辑参数')}

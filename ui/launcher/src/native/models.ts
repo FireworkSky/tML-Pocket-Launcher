@@ -56,6 +56,7 @@ export interface NativePreferences extends Partial<Preferences> {
   textureMemorySaving?: boolean;
   textureOriginalsOnDisk?: boolean;
   managedMemoryMode?: 'default' | 'balanced' | 'aggressive';
+  discordPresence?: boolean;
 }
 export interface NativeRenderer {
   identity: string;
@@ -120,6 +121,7 @@ export interface NativeSnapshot {
   renderers?: NativeRenderer[];
   preferences: NativePreferences;
   appVersion: string;
+  discordPresenceAvailable?: boolean;
 }
 export interface NativeRelease {
   id: string;

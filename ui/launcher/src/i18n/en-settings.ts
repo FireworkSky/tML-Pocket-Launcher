@@ -278,6 +278,9 @@ const settings: Record<string, string> = {
     'The selected renderer is unavailable. Refresh the renderer list.',
   'Android 操作失败': 'The Android operation failed',
   '操作等待超时，请查看任务或重试': 'The operation timed out. Check your tasks or try again',
+  'Discord 游戏状态': 'Discord Rich Presence',
+  '游玩时通过本机 Discord 应用显示正在游玩的模组状态。下次启动游戏时生效。':
+    'Show your active mods on Discord via the installed Discord app while playing. Applies on the next launch.',
 };
 
 export default settings;
