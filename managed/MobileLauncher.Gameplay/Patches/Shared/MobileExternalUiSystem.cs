@@ -56,6 +56,7 @@ public sealed partial class MobileExternalUiSystem : MobileSystem
 	{
 		if (!Main.dedServ) On_UserInterface.Update -= UpdateExternalInterface;
 		UnloadRecipeBrowser();
+		UnloadMagicStorage();
 		UnloadForeignInterfaces();
 	}
 }

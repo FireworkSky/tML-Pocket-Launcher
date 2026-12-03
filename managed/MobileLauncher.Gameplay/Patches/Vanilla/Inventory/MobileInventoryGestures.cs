@@ -388,6 +388,12 @@ public partial class MobileInventorySystem
 				CloseRecipeDetails();
 				return;
 			}
+			if (TryTransferToMagicStorage(dropPosition)) {
+				dragSource = splitSource = null;
+				dragging = false;
+				CloseRecipeDetails();
+				return;
+			}
 			if (MobileExternalUiSystem.TryImproveSearch(dropPosition, source.Item)
 				|| MobileExternalUiSystem.TryQueryItem(dropPosition, source.Item)) {
 				dragSource = null; dragging = false;
@@ -456,6 +462,7 @@ public partial class MobileInventorySystem
 		if (previewDrag) {
 			Rectangle queryBounds = MobileExternalUiSystem.ImproveSearchBounds(pointer);
 			if (queryBounds.IsEmpty) queryBounds = MobileExternalUiSystem.QueryDropBounds(pointer);
+			if (queryBounds.IsEmpty) queryBounds = MobileExternalUiSystem.MagicStorageDropBounds(pointer);
 			if (!queryBounds.IsEmpty) Border(queryBounds, Color.Gold);
 			else DrawTrashDropPreview();
 			preview = dragItem.Clone();
