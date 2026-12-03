@@ -66,7 +66,7 @@ public sealed partial class MobileExternalUiSystem
 		drawingLegacyBounds.Clear();
 	}
 
-	public override void OnWorldUnload() => ClearForeignInterfaces();
+	public override void OnWorldUnload() { ResetForeignTouchScroll(); ClearForeignInterfaces(); }
 
 	private static void ClearForeignInterfaces()
 	{

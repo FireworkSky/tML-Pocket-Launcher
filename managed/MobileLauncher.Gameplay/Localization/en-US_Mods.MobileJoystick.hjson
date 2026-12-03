@@ -59,6 +59,11 @@ Configs: {
 			Tooltip: ""
 		}
 
+		ShowModHotkeyWheel: {
+			Label: Mod Hotkey Wheel
+			Tooltip: Show a 4-way quick radial wheel for top mod hotkeys (Rage, Adrenaline, Dash, Relocator) when mods with keybinds are loaded.
+		}
+
 		UseMobileMinimap: {
 			Label: Mobile Minimap
 			Tooltip: Use a compact landscape minimap while mobile controls are active.
@@ -869,6 +874,7 @@ UI: {
 	ModConfiguration: Mod configuration
 	ModConfigurationAllMods: Mod configuration (all mods)
 	ModKeybind: Mod keybind
+	ModHotkeyWheel: Mod hotkey wheel
 	ModKeybinds: Mod keybinds
 	ModUI: Mod UI
 	HideLayoutToolbar: Hide toolbar

@@ -59,6 +59,11 @@ Configs: {
 			// Tooltip: ""
 		}
 
+		ShowModHotkeyWheel: {
+			Label: 模组快捷键轮盘
+			Tooltip: 加载带快捷键的模组后，显示四向快捷轮盘（怒气、肾上腺素、冲刺、谐和之杖等）。
+		}
+
 		UseMobileMinimap: {
 			Label: 手机版小地图
 			Tooltip: 控制界面启用时，将小地图改为横向金色边框布局。
@@ -869,6 +874,7 @@ UI: {
 	ModConfiguration: 模组配置
 	ModConfigurationAllMods: 模组配置（全部模组）
 	ModKeybind: 模组按键
+	ModHotkeyWheel: 模组快捷键轮盘
 	ModKeybinds: 模组按键
 	ModUI: 模组 UI
 	HideLayoutToolbar: 收起工具栏

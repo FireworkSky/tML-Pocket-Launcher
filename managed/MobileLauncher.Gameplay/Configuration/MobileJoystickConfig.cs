@@ -87,6 +87,8 @@ public class MobileJoystickConfig
 
 	public bool ShowTopButtons { get; set; } = true;
 
+	public bool ShowModHotkeyWheel { get; set; } = true;
+
 	[JsonIgnore]
 	public bool UseMobileMinimap { get; set; } = true;
 

@@ -54,6 +54,7 @@ public sealed partial class MobileExternalUiSystem : MobileSystem
 
 	public override void Unload()
 	{
+		ResetForeignTouchScroll();
 		if (!Main.dedServ) On_UserInterface.Update -= UpdateExternalInterface;
 		UnloadRecipeBrowser();
 		UnloadMagicStorage();
