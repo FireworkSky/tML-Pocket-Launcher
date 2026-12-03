@@ -1,0 +1,309 @@
+#!/usr/bin/env python3
+"""Cross-platform (Linux/macOS) equivalents of the Windows PowerShell Gradle preBuild scripts."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+REQUIRED_SUBMODULES = [
+    ("external/SDL", "a11d64ff44fdeb22af604d7bc1c77e941bfd0d67"),
+    ("external/FNA3D", "d8f5025adc24e0afdd2c747e2c93b7b03f34616d"),
+    ("external/FAudio", "c370ada0eedcab8d9c270b5c5fc2274f4e7f3ec6"),
+]
+
+REQUIRED_REFERENCES = [
+    "FNA",
+    "ReLogic",
+    "TerrariaHooks",
+    "Newtonsoft.Json",
+    "log4net",
+    "Hjson",
+]
+
+
+def find_executable(name: str, extra_dirs: list[Path]) -> str:
+    found = shutil.which(name)
+    if found:
+        return found
+    for directory in extra_dirs:
+        candidate = directory / name
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    raise RuntimeError(f"Required executable '{name}' was not found in PATH or standard user paths.")
+
+
+def run(cmd: list[str], cwd: Path | None = None, env: dict[str, str] | None = None) -> None:
+    print("+", " ".join(cmd), flush=True)
+    subprocess.run(cmd, cwd=cwd, env=env, check=True)
+
+
+def verify_external_sources() -> None:
+    git = find_executable("git", [])
+    git_dir = Path(
+        subprocess.check_output(
+            [git, "-C", str(REPO_ROOT), "rev-parse", "--absolute-git-dir"],
+            text=True,
+        ).strip()
+    )
+    for rel_path, expected in REQUIRED_SUBMODULES:
+        sub_path = REPO_ROOT / rel_path
+        if not sub_path.is_dir() or not (sub_path / ".git").exists():
+            raise RuntimeError(
+                f"Submodule '{rel_path}' is not initialized. "
+                "Run 'git submodule update --init --recursive external/SDL external/FNA3D external/FAudio'."
+            )
+        mod_dir = git_dir / "modules" / rel_path
+        if mod_dir.is_dir():
+            head = subprocess.check_output(
+                [git, "--git-dir", str(mod_dir), "--work-tree", str(sub_path), "rev-parse", "HEAD"],
+                text=True,
+            ).strip()
+        else:
+            head = subprocess.check_output(
+                [git, "-C", str(sub_path), "rev-parse", "HEAD"],
+                text=True,
+            ).strip()
+        if head != expected:
+            raise RuntimeError(f"Submodule '{rel_path}' is at '{head}', expected '{expected}'.")
+        print(f"Verified {rel_path} at {head}")
+
+
+def prepare_launcher_ui() -> None:
+    ui_root = REPO_ROOT / "ui/launcher"
+    asset_root = (REPO_ROOT / "android/app/src/main/assets/ui").resolve()
+    if not str(asset_root).startswith(str(REPO_ROOT.resolve()) + os.sep):
+        raise RuntimeError("UI asset output must remain inside the checkout")
+
+    home = Path.home()
+    node = find_executable("node", [home / ".local/share/node/bin", home / ".local/bin"])
+    npm = find_executable("npm", [home / ".local/share/node/bin", home / ".local/bin"])
+    env = os.environ.copy()
+    node_dir = str(Path(node).parent)
+    env["PATH"] = f"{node_dir}{os.pathsep}{env.get('PATH', '')}"
+
+    if not (ui_root / "node_modules/vite/bin/vite.js").is_file():
+        run([npm, "ci"], cwd=ui_root, env=env)
+    run([node, "node_modules/typescript/lib/tsc.js", "--noEmit"], cwd=ui_root, env=env)
+    run([node, "node_modules/vite/bin/vite.js", "build"], cwd=ui_root, env=env)
+
+    if asset_root.exists():
+        shutil.rmtree(asset_root)
+    shutil.copytree(ui_root / "dist", asset_root)
+
+    for map_file in asset_root.rglob("*.map"):
+        map_file.unlink()
+    preview = asset_root / "preview.html"
+    if preview.exists():
+        preview.unlink()
+    print("Prepared offline production launcher UI.")
+
+
+def prepare_game_references() -> None:
+    references = REPO_ROOT / "build/game-references"
+    config_file = references / "source.txt"
+    tml_root_str = os.environ.get("TML_REFERENCE_ROOT", "").strip()
+    if not tml_root_str and config_file.is_file():
+        tml_root_str = config_file.read_text(encoding="utf-8").strip()
+    if not tml_root_str or not (Path(tml_root_str) / "tMLMod.targets").is_file():
+        raise RuntimeError(
+            "Set TML_REFERENCE_ROOT to an installed, precompiled tModLoader release "
+            "(containing tMLMod.targets and tModLoader.dll)."
+        )
+    tml_root = Path(tml_root_str).resolve()
+    references.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(tml_root / "tModLoader.dll", references / "tModLoader.dll")
+
+    libraries = tml_root / "Libraries"
+    for name in REQUIRED_REFERENCES:
+        matches = [
+            p
+            for p in libraries.rglob(f"{name}.dll")
+            if p.is_file()
+            and not any(
+                part.startswith("runtime") or part == "BuildHost-netcore"
+                for part in p.relative_to(libraries).parts
+            )
+        ]
+        if len(matches) != 1:
+            raise RuntimeError(f"Expected one precompiled reference for {name}; found {len(matches)}")
+        shutil.copy2(matches[0], references / f"{name}.dll")
+
+    config_file.write_text(str(tml_root), encoding="utf-8")
+    print(f"Prepared local compile-only references from {tml_root} (not packaged in the APK).")
+
+
+def prepare_launcher_assets() -> None:
+    home = Path.home()
+    dotnet = find_executable("dotnet", [home / ".dotnet", Path("/usr/share/dotnet")])
+    env = os.environ.copy()
+    env["DOTNET_ROOT"] = str(Path(dotnet).parent)
+    env["PATH"] = f"{Path(dotnet).parent}{os.pathsep}{env.get('PATH', '')}"
+
+    host_project = REPO_ROOT / "managed/MobileLauncher.Host/MobileLauncher.Host.csproj"
+    stores_project = REPO_ROOT / "managed/MobileLauncher.Stores/MobileLauncher.Stores.csproj"
+    gameplay_project = REPO_ROOT / "managed/MobileLauncher.Gameplay/MobileLauncher.Gameplay.csproj"
+    patches_project = REPO_ROOT / "external/tML-Pocket-Patches/MobileLauncher.Patches.csproj"
+    patcher_project = REPO_ROOT / "scripts/build/monomod-jit-patcher/MonoModJitPatcher.csproj"
+
+    publish_root = REPO_ROOT / "build/launcher-publish"
+    asset_parent = (REPO_ROOT / "android/app/src/main/assets").resolve()
+    asset_root = asset_parent / "launcher"
+
+    for generated in (publish_root, asset_root, asset_parent / "game"):
+        resolved = generated.resolve()
+        if not str(resolved).startswith(str(REPO_ROOT.resolve()) + os.sep):
+            raise RuntimeError(f"Refusing to clean path outside checkout: {resolved}")
+        if resolved.exists():
+            shutil.rmtree(resolved)
+
+    run(
+        [
+            dotnet,
+            "publish",
+            str(host_project),
+            "-c",
+            "Release",
+            "-r",
+            "linux-arm64",
+            "--self-contained",
+            "false",
+            "-o",
+            str(publish_root),
+        ],
+        cwd=REPO_ROOT,
+        env=env,
+    )
+    run(
+        [
+            dotnet,
+            "publish",
+            str(stores_project),
+            "-c",
+            "Release",
+            "-r",
+            "linux-arm64",
+            "--self-contained",
+            "false",
+            "-o",
+            str(publish_root / "Stores"),
+        ],
+        cwd=REPO_ROOT,
+        env=env,
+    )
+
+    shutil.copytree(publish_root, asset_root)
+
+    run(
+        [
+            dotnet,
+            "run",
+            "--project",
+            str(patcher_project),
+            "-c",
+            "Release",
+            "--",
+            str(REPO_ROOT / "external/monomod/MonoMod.Core.dll"),
+            str(asset_root / "MonoMod.Android/MonoMod.Core.dll"),
+        ],
+        cwd=REPO_ROOT,
+        env=env,
+    )
+
+    run(
+        [
+            sys.executable,
+            str(REPO_ROOT / "scripts/build/draw-control-art.py"),
+            str(asset_root / "touch-drawings.json"),
+        ],
+        cwd=REPO_ROOT,
+        env=env,
+    )
+
+    prepare_game_references()
+
+    run(
+        [dotnet, "build", str(gameplay_project), "-c", "Release", "--nologo"],
+        cwd=REPO_ROOT,
+        env=env,
+    )
+    shutil.copy2(
+        REPO_ROOT / "managed/MobileLauncher.Gameplay/bin/Release/net10.0/MobileLauncher.Gameplay.dll",
+        asset_root / "MobileLauncher.Gameplay.dll",
+    )
+
+    run(
+        [
+            dotnet,
+            "build",
+            str(patches_project),
+            "-c",
+            "Release",
+            "--nologo",
+            f"-p:LauncherRoot={REPO_ROOT}",
+            f"-p:DirectoryBuildPropsPath={REPO_ROOT / 'managed/Directory.Build.props'}",
+        ],
+        cwd=REPO_ROOT,
+        env=env,
+    )
+    shutil.copy2(
+        REPO_ROOT / "external/tML-Pocket-Patches/bin/Release/net10.0/MobileLauncher.Patches.dll",
+        asset_root / "MobileLauncher.Patches.dll",
+    )
+    shutil.copy2(
+        REPO_ROOT / "external/tML-Pocket-Patches/LICENSE",
+        asset_root / "RotatingartLauncher-LICENSE.txt",
+    )
+
+    hashes: dict[str, str] = {}
+    for file_path in sorted(p for p in asset_root.rglob("*") if p.is_file()):
+        rel = file_path.relative_to(asset_root).as_posix()
+        hashes[rel] = hashlib.sha256(file_path.read_bytes()).hexdigest().lower()
+
+    for required in (
+        "MobileLauncher.Host.dll",
+        "MobileLauncher.Host.deps.json",
+        "MobileLauncher.Host.runtimeconfig.json",
+        "MobileLauncher.Bootstrap.dll",
+        "MobileLauncher.Patches.dll",
+        "MobileLauncher.Gameplay.dll",
+    ):
+        if required not in hashes:
+            raise RuntimeError(f"Launcher publish is missing {required}")
+
+    manifest = {
+        "formatVersion": 3,
+        "assembly": "MobileLauncher.Host.dll",
+        "runtime": "10.0.4",
+        "files": hashes,
+    }
+    (asset_root / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    print("Prepared launcher-only assets.")
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print("Usage: prepare-launcher-linux.py <verify-sources|prepare-ui|prepare-launcher>", file=sys.stderr)
+        return 2
+    action = sys.argv[1]
+    if action == "verify-sources":
+        verify_external_sources()
+    elif action == "prepare-ui":
+        prepare_launcher_ui()
+    elif action == "prepare-launcher":
+        prepare_launcher_assets()
+    else:
+        print(f"Unknown action: {action}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -19,11 +19,13 @@ export const toolIds: Tool[] = [
 export const defaultPreferences: Preferences = {
   language: 'system',
   theme: 'system',
-  themeStyle: 'tml',
+  themeStyle: 'liquid',
+  liquidVariant: 'regular',
+  liquidLensing: true,
   liquidBlur: 18,
   liquidHighlight: 65,
   liquidTint: '',
-  liquidTransparency: 20,
+  liquidTransparency: 48,
   liquidRefraction: 90,
   liquidDispersion: 65,
   orientation: 'landscape',
@@ -49,6 +51,13 @@ export function readPreferences(): Preferences {
     }
     if (saved.themeStyle === 'default' || saved.themeStyle === 'tml' || saved.themeStyle === 'liquid')
       result.themeStyle = saved.themeStyle;
+    if (!saved.liquidRedesignV1 && result.themeStyle === 'tml') {
+      result.themeStyle = 'liquid';
+    }
+    if (saved.liquidVariant === 'regular' || saved.liquidVariant === 'clear')
+      result.liquidVariant = saved.liquidVariant;
+    if (typeof saved.liquidLensing === 'boolean')
+      result.liquidLensing = saved.liquidLensing;
     for (const [key, max] of [['liquidBlur', 32], ['liquidHighlight', 100], ['liquidTransparency', 100], ['liquidRefraction', 100], ['liquidDispersion', 100]] as const) {
       const value = saved[key];
       if (typeof value === 'number' && Number.isFinite(value))
@@ -103,6 +112,7 @@ export function savePreferences(preferences: Preferences) {
       JSON.stringify({
         ...safe,
         version: 1,
+        liquidRedesignV1: true,
         background: safe.background === 'custom' && !image ? 'none' : safe.background,
         customImage: image,
       }),

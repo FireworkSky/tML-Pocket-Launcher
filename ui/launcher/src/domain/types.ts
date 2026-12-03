@@ -28,6 +28,8 @@ export interface Preferences {
   language: LanguagePreference;
   theme: 'dark' | 'light' | 'system' | 'tml';
   themeStyle: 'default' | 'tml' | 'liquid';
+  liquidVariant: 'regular' | 'clear';
+  liquidLensing: boolean;
   liquidBlur: number;
   liquidHighlight: number;
   liquidTint: string;

@@ -258,6 +258,15 @@ export function useGameActions() {
           </p>
           <p>
             <a
+              href="https://github.com/shayann07/liquidglass"
+              target="_blank"
+              rel="noreferrer"
+            >
+              LiquidGlass (shayann07/liquidglass · Apache-2.0)
+            </a>
+          </p>
+          <p>
+            <a
               href="https://github.com/rxing365/html-liquid-glass-effect-webgl"
               target="_blank"
               rel="noreferrer"

@@ -10,6 +10,7 @@ import { Menu } from './icons/menu';
 import { LayoutTemplate } from './icons/layout-template';
 import { Settings } from './icons/settings';
 import { useTranslation } from '../i18n';
+import { LiquidGlass } from './liquid-glass-surface';
 
 export function Icon({ name, className = '' }: { name: string; className?: string }) {
   if (name === 'home') return <Menu aria-hidden="true" focusable="false" className={className} />;
@@ -163,33 +164,39 @@ export function WorkspaceTabs<T extends string>({
   }, [value, slot, inline]);
   const tabHeader = (
     <>
-      <TabsPrimitive.List
-        ref={list}
-        className={`tabbar ${className}`}
-        aria-label={label}
-        transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
-        onKeyDown={(event) => {
-          if (event.key !== 'Home' && event.key !== 'End') return;
-          event.preventDefault();
-          const index = event.key === 'Home' ? 0 : items.length - 1;
-          onChange(items[index].value);
-          event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[index]?.focus();
-        }}
-      >
-        {items.map((item) => (
-          <TabsPrimitive.Trigger
-            key={item.value}
-            value={item.value}
-            id={item.id}
-            className={`tab ${value === item.value ? 'active' : ''}`}
-            {...item.data}
-          >
-            {item.label}
-            {item.count !== undefined && <span className="tab-count">{item.count}</span>}
-          </TabsPrimitive.Trigger>
-        ))}
-      </TabsPrimitive.List>
-      {action && <button type="button" className="tab home-news-action" aria-haspopup="dialog" onClick={action.run}>{action.label}</button>}
+      <LiquidGlass shape="capsule" className="segmented-glass-shell" data-glass-role="segmented">
+        <TabsPrimitive.List
+          ref={list}
+          className={`tabbar ${className}`}
+          aria-label={label}
+          transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Home' && event.key !== 'End') return;
+            event.preventDefault();
+            const index = event.key === 'Home' ? 0 : items.length - 1;
+            onChange(items[index].value);
+            event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[index]?.focus();
+          }}
+        >
+          {items.map((item) => (
+            <TabsPrimitive.Trigger
+              key={item.value}
+              value={item.value}
+              id={item.id}
+              className={`tab ${value === item.value ? 'active' : ''}`}
+              {...item.data}
+            >
+              {item.label}
+              {item.count !== undefined && <span className="tab-count">{item.count}</span>}
+            </TabsPrimitive.Trigger>
+          ))}
+        </TabsPrimitive.List>
+      </LiquidGlass>
+      {action && (
+        <LiquidGlass shape="capsule" interactive className="topbar-action-pill">
+          <button type="button" className="tab home-news-action" aria-haspopup="dialog" onClick={action.run}>{action.label}</button>
+        </LiquidGlass>
+      )}
     </>
   );
   return (

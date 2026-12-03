@@ -28,35 +28,49 @@ abstract class MobileControlAssets : Sync() {
     abstract val assetsDirectory: DirectoryProperty
 }
 
+val isWindowsHost = System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
+
 val verifyExternalSources by tasks.registering(Exec::class) {
     workingDir(rootDir)
-    commandLine(
-        "powershell",
-        "-NoProfile",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        "../scripts/checks/check-native-sources.ps1"
-    )
+    if (isWindowsHost) {
+        commandLine(
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "../scripts/checks/check-native-sources.ps1"
+        )
+    } else {
+        commandLine("python3", "../scripts/build/prepare-launcher-linux.py", "verify-sources")
+    }
 }
 
 val prepareLauncherAssets by tasks.registering(Exec::class) {
     dependsOn(verifyExternalSources)
     workingDir(rootDir)
-    commandLine(
-        "powershell",
-        "-NoProfile",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        "../scripts/build/prepare-launcher.ps1"
-    )
-    if (arm32) args("-Arm32")
+    if (isWindowsHost) {
+        commandLine(
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "../scripts/build/prepare-launcher.ps1"
+        )
+        if (arm32) args("-Arm32")
+    } else {
+        commandLine("python3", "../scripts/build/prepare-launcher-linux.py", "prepare-launcher")
+    }
 }
 
 val prepareLauncherUi by tasks.registering(Exec::class) {
     workingDir(rootDir)
-    commandLine("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "../scripts/build/prepare-launcher-ui.ps1")
+    if (isWindowsHost) {
+        commandLine("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "../scripts/build/prepare-launcher-ui.ps1")
+    } else {
+        commandLine("python3", "../scripts/build/prepare-launcher-linux.py", "prepare-ui")
+    }
     inputs.dir("../../ui/launcher/src")
     inputs.dir("../../ui/launcher/public")
     inputs.files("../../ui/launcher/package.json", "../../ui/launcher/package-lock.json", "../../ui/launcher/vite.config.ts", "../../ui/launcher/index.html", "../../ui/launcher/game.html")
@@ -153,7 +167,13 @@ android {
     externalNativeBuild {
         cmake {
             path = file("../native/CMakeLists.txt")
-            version = "3.28.3"
+            val sdkDirFromProps = rootDir.resolve("local.properties").takeIf { it.isFile }?.let { propsFile ->
+                Properties().apply { propsFile.inputStream().use { load(it) } }.getProperty("sdk.dir")
+            } ?: System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
+            val preferredCmake = listOf("3.28.3", "3.31.6", "3.22.1").firstOrNull { candidate ->
+                sdkDirFromProps != null && File(sdkDirFromProps, "cmake/$candidate").isDirectory
+            } ?: "3.28.3"
+            version = preferredCmake
         }
     }
 

@@ -374,9 +374,9 @@ function Appearance() {
                 label={t('主题样式')}
                 action="frontend-style"
                 options={[
+                  ['liquid', t('液态玻璃')],
                   ['tml', t('泰拉风')],
                   ['default', t('玻璃风')],
-                  ['liquid', t('液态玻璃')],
                 ]}
                 value={prefs.themeStyle}
                 onChange={(themeStyle) => {

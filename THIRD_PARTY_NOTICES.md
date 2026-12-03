@@ -26,7 +26,8 @@ Preserve upstream copyright, license and notice files when distributing this pro
 | Motion | `ui/launcher/package-lock.json` | Web interaction and animation; MIT |
 | Radix UI | `ui/launcher/package-lock.json` | Accessible Web controls; MIT |
 | Animate UI 2.4.5 | [Animate UI](https://animate-ui.com/docs), `ui/launcher/public/animate-ui-license.txt` | Animated Web primitives; MIT + Commons Clause |
-| Inspira UI LiquidGlass | [Upstream source](https://github.com/unovue/inspira-ui/blob/main/app/components/inspira/ui/liquid-glass/LiquidGlass.vue), `ui/launcher/public/inspira-ui-license.txt` | Legacy SVG backdrop-refraction notice retained with the Web assets; the current control lens is a WebGL reimplementation; MIT |
+| LiquidGlass (`@shayxo.dev/liquidglass`) | [shayann07/liquidglass](https://github.com/shayann07/liquidglass), `ui/launcher/src/vendor/liquidglass/LICENSE` & `NOTICE` | `<liquid-glass>` web component, measured iOS 26/27 refraction optics, and Calm press physics; Apache-2.0 |
+| Inspira UI LiquidGlass | [Upstream source](https://github.com/unovue/inspira-ui/blob/main/app/components/inspira/ui/liquid-glass/LiquidGlass.vue), `ui/launcher/public/inspira-ui-license.txt` | Legacy SVG backdrop-refraction notice retained with the Web assets; MIT |
 | RAL control layouts | [RAL-ControlPacks](https://github.com/RotatingArtDev/RAL-ControlPacks/tree/6d3979f1bb426867c7d669c73bb307625426b5ee), Calamity layout by 阳光下 | Starter control preset. MIT license included in `assets/licenses/ral-control-packs.txt`. |
 | Lucide icons | [Lucide](https://lucide.dev), `ui/launcher/public/lucide-license.txt` | Menu, LayoutTemplate, Cog and Settings from Animate UI's official icon registry, Wallpaper from Lucide; ISC/MIT |
 | Terraria icon | Windows Steam release, `Terraria.exe` icon resource; `ui/launcher/public/terraria.png` | Terraria identification in the launcher UI; artwork by Re-Logic |
