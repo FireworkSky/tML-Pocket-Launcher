@@ -46,7 +46,8 @@ internal static class WorkshopService
 
         var request = new CPublishedFile_QueryFiles_Request
         {
-            query_type = queryType,
+            // Steam RankedByTextSearch surfaces relevant titles before pagination.
+            query_type = string.IsNullOrWhiteSpace(query.Search) ? queryType : 11u,
             days = query.Days,
             page = query.Page,
             numperpage = query.PageSize,
@@ -58,7 +59,19 @@ internal static class WorkshopService
             return_short_description = true,
             search_text = query.Search?.Trim() ?? ""
         };
-        if (!string.IsNullOrWhiteSpace(query.Category)) request.requiredtags.Add(query.Category.Trim());
+        // Terraria publishes per-category tags. Match the union to keep paging and totals on Steam.
+        string[]? categoryGroup = (query.AppId, query.Category) switch
+        {
+            (105600, "@terraria-packs") => ["From Terraria Mods", "Popular Culture", "Fun/Silly", "Music", "Language/Translations", "High Resolution", "Overhaul", "Tweaks", "Other Packs"],
+            (105600, "@terraria-worlds") => ["Adventure Worlds", "Golf Worlds", "All Items Worlds", "Starter Worlds", "Journey Worlds", "Classic Worlds", "Expert Worlds", "Master Worlds", "Challenge Worlds", "Corruption Worlds", "Crimson Worlds", "Small Worlds", "Medium Worlds", "Large Worlds", "Other Worlds"],
+            _ => null,
+        };
+        if (categoryGroup is not null)
+        {
+            request.match_all_tags = false;
+            request.requiredtags.AddRange(categoryGroup);
+        }
+        else if (!string.IsNullOrWhiteSpace(query.Category)) request.requiredtags.Add(query.Category.Trim());
         if (query.Version is not null) request.requiredtags.Add(query.Version);
         if (query.Language is not null) request.requiredtags.Add(query.Language);
         return request;
@@ -183,25 +196,28 @@ internal static class WorkshopService
         {
             progress("正在读取工坊项目详情…", -1);
             var detail = await GetDetailsAsync(client, appId, publishedFileId, ct);
+            long transferred;
             if (!string.IsNullOrWhiteSpace(detail.file_url))
             {
                 progress("正在下载工坊文件…", -1);
                 if (detail.file_size > (ulong)MaximumFileSize)
                     throw new InvalidDataException("工坊文件超过 1 GB");
-                await DownloadFileAsync(detail.file_url, file, (long)detail.file_size, progress, ct);
+                transferred = await DownloadFileAsync(detail.file_url, file, (long)detail.file_size, progress, ct);
             }
             else if (detail.hcontent_file != 0)
             {
                 progress("正在获取 Steam 工坊下载清单…", -1);
-                await DownloadManifestContentAsync(client, appId, detail.hcontent_file, file, progress, ct);
+                transferred = await DownloadManifestContentAsync(client, appId, detail.hcontent_file, file, progress, ct);
             }
             else
                 throw new IOException("Steam 工坊项目没有可下载的内容文件");
+            ReportDownload(progress, transferred, transferred);
             progress("下载完成，正在交给安装器校验…", 95);
             return new JsonObject
             {
                 ["appId"] = appId,
                 ["id"] = publishedFileId.ToString(),
+                ["downloadedBytes"] = transferred,
                 ["directory"] = directory,
                 ["file"] = file,
                 ["fileName"] = detail.filename ?? ""
@@ -220,7 +236,7 @@ internal static class WorkshopService
         }
     }
 
-    private static async Task DownloadManifestContentAsync(
+    private static async Task<long> DownloadManifestContentAsync(
         SteamClient client, uint appId, ulong manifestId, string destination,
         Action<string, int> progress, CancellationToken ct)
     {
@@ -280,11 +296,12 @@ internal static class WorkshopService
                 hash.AppendData(bytes);
                 offset += (uint)count;
                 downloaded += (uint)count;
-                progress($"正在下载工坊内容 · {downloaded / 1048576}/{total / 1048576} MB", (int)(downloaded * 90 / total));
+                ReportDownload(progress, (long)downloaded, (long)total);
             }
             if (offset != file.TotalSize || !CryptographicOperations.FixedTimeEquals(hash.GetHashAndReset(), file.FileHash))
                 throw new InvalidDataException("工坊文件 SHA-1 校验失败");
         }
+        return (long)downloaded;
     }
 
     internal static string WorkshopArchivePath(string path)
@@ -295,7 +312,14 @@ internal static class WorkshopService
         return relative;
     }
 
-    private static async Task DownloadFileAsync(
+    private static void ReportDownload(Action<string, int> progress, long received, long? total)
+    {
+        static string Megabytes(long bytes) => (bytes / 1_000_000m).ToString(bytes is > 0 and < 10000 ? "0.00####" : "0.00", System.Globalization.CultureInfo.InvariantCulture);
+        string size = total is > 0 ? $"{Megabytes(received)}/{Megabytes(total.Value)} MB" : $"{Megabytes(received)} MB";
+        progress($"正在下载工坊内容 · {size}", total is > 0 ? (int)(received * 90 / total.Value) : -1);
+    }
+
+    private static async Task<long> DownloadFileAsync(
         string address,
         string destination,
         long expectedSize,
@@ -337,14 +361,13 @@ internal static class WorkshopService
                     if (received > MaximumFileSize || received > declaredSize)
                         throw new InvalidDataException("工坊文件超过允许的长度");
                     await output.WriteAsync(buffer.AsMemory(0, count), ct);
-                    progress($"正在下载工坊内容 · {received / 1048576} MB",
-                        declaredSize > 0 ? (int)(received * 90 / declaredSize.Value) : -1);
+                    ReportDownload(progress, received, declaredSize);
                 }
                 await output.FlushAsync(ct);
                 if (received == 0 || (declaredSize.HasValue && received != declaredSize))
                     throw new InvalidDataException("工坊文件下载不完整");
+                return received;
             }
-            return;
         }
         throw new IOException("Steam 文件重定向次数过多");
     }

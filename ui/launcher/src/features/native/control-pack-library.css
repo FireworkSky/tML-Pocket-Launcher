@@ -495,3 +495,41 @@
   .pack-detail-controls { overflow: visible; }
   .pack-detail-preview .pack-art { aspect-ratio: 16 / 9; }
 }
+
+@media (orientation: portrait) and (max-width: 650px) {
+  .app-shell[data-view='control-packs'] .page-frame { height: auto; flex: 0 0 auto; }
+  .control-pack-library { width: 100%; box-sizing: border-box; }
+  .control-pack-library .pack-detail .pack-summary,
+  .control-pack-library .pack-detail-controls,
+  .control-pack-library .pack-detail-preview {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    gap: 10px;
+    overflow: visible;
+  }
+  .control-pack-library .pack-summary > *,
+  .control-pack-library .pack-detail-controls > *,
+  .control-pack-library .pack-detail-preview > * { flex: 0 0 auto; }
+  .control-pack-library .pack-detail-preview .pack-art {
+    display: block;
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    container-type: normal;
+    overflow: hidden;
+    isolation: isolate;
+    pointer-events: none;
+  }
+  .control-pack-library .pack-detail-preview .layout-thumbnail {
+    position: absolute;
+    inset: 0;
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+  }
+  .control-pack-library :is(.pack-file-actions, .pack-commandbar) { display: flex; flex-wrap: wrap; max-width: 100%; gap: 4px; }
+  .control-pack-library .pack-detail-preview .pack-file-actions { justify-self: stretch; }
+}

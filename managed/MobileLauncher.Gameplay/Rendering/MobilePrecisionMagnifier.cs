@@ -130,17 +130,22 @@ internal sealed class MobilePrecisionMagnifier : MobileSystem
 			Stroke(new Rectangle(grid.X, grid.Y + grid.Height * i / 5, grid.Width, 1), AimColor * .55f);
 		}
 		// The precision grid is geometry; its center uses the same world cross artwork.
-		float crosshairSize = (MobileJoystickConfig.Instance?.AimCrosshairSize ?? 36f) * scale;
-		if (!DefaultControlTextures.TryDraw(batch, "WorldAimCross", marker, crosshairSize, AimColor)) {
-			Texture2D cross = TextureAssets.Cursors[16].Value;
-			batch.Draw(cross, marker, null, AimColor, 0, cross.Size() * .5f,
-				(MobileJoystickConfig.Instance?.AimCrosshairSize ?? 36f) * scale / Math.Max(cross.Width, cross.Height), SpriteEffects.None, 0);
-		}
+		DrawWorldCross(batch, marker, scale);
 
 		void Stroke(Rectangle bounds, Color color)
 		{
 			if (lens.HasValue) bounds = Rectangle.Intersect(bounds, lens.Value);
 			if (bounds.Width > 0 && bounds.Height > 0) batch.Draw(TextureAssets.MagicPixel.Value, bounds, color);
+		}
+	}
+
+	internal static void DrawWorldCross(SpriteBatch batch, Vector2 marker, float scale)
+	{
+		float crosshairSize = (MobileJoystickConfig.Instance?.AimCrosshairSize ?? 36f) * scale;
+		if (!DefaultControlTextures.TryDraw(batch, "WorldAimCross", marker, crosshairSize, AimColor)) {
+			Texture2D cross = TextureAssets.Cursors[16].Value;
+			batch.Draw(cross, marker, null, AimColor, 0, cross.Size() * .5f,
+				crosshairSize / Math.Max(cross.Width, cross.Height), SpriteEffects.None, 0);
 		}
 	}
 

@@ -164,6 +164,9 @@ internal static partial class MobileJoystickInput
 {
 	private enum AimStickMode { LeftClick, RightClick }
 	private static AimStickMode aimStickMode;
+	private const int AimDoubleTapMilliseconds = 280;
+	private static long? pendingAimTap;
+	public static bool AimOnlyMode { get; private set; }
 	private const int MouseContactId = -1000;
 	private const int StatusTextFrames = 150;
 
@@ -203,11 +206,11 @@ internal static partial class MobileJoystickInput
 	internal static bool SmartCursorToolUseHeld => AttackHeld && AimAndUseMode && SmartCursorEnabled && !MobileWorldInteraction.UsesRightTrigger
 		&& Main.LocalPlayer.HeldItem is { IsAir: false } item && (item.pick > 0 || item.axe > 0 || item.hammer > 0);
 
-	public static Vector2 TouchAimPosition => interactHasAim ? InteractAimPosition : BaseTouchAimPosition;
+	public static Vector2 TouchAimPosition => AimOnlyWorld ? AimOnlyCursor : interactHasAim ? InteractAimPosition : BaseTouchAimPosition;
 	private static Vector2 BaseTouchAimPosition => touchAimPosition
 		+ (previousAimOrigin.HasValue ? MobileWorldInteraction.ToScreen(Main.LocalPlayer.MountedCenter) - previousAimOrigin.Value : Vector2.Zero);
 
-	public static bool HasTouchAimPosition => interactHasAim || hasTouchAimPosition;
+	public static bool HasTouchAimPosition => AimOnlyWorld || interactHasAim || hasTouchAimPosition;
 	internal static bool HasExplicitTouchAim => interactHasAim || launcherCursorActive;
 
 	internal static Vector2 TouchCrosshairPosition => MobileWorldInteraction.DirectUseHeld
@@ -223,10 +226,10 @@ internal static partial class MobileJoystickInput
 
 	public static bool EnabledThisFrame { get; private set; }
 
-	public static bool AimAndUseMode => aimStickMode == AimStickMode.LeftClick;
-	internal static bool AimRightClickMode => aimStickMode == AimStickMode.RightClick;
+	public static bool AimAndUseMode => !AimOnlyMode && aimStickMode == AimStickMode.LeftClick;
+	internal static bool AimRightClickMode => !AimOnlyMode && aimStickMode == AimStickMode.RightClick;
 	internal static bool AimRightClickHeld => AttackHeld && AimRightClickMode;
-	internal static string AimModeLabel => MobileSettingsCatalog.Text(AimRightClickMode ? "MouseRightClick" : "MouseLeftClick");
+	internal static string AimModeLabel => MobileSettingsCatalog.Text(AimOnlyMode ? "MouseAimOnly" : AimRightClickMode ? "MouseRightClick" : "MouseLeftClick");
 
 	public static bool TargetLockEnabled { get; private set; }
 
@@ -258,6 +261,7 @@ internal static partial class MobileJoystickInput
 	public static void Reset()
 	{
 		ResetLauncherControls();
+		parkedCursor = null;
 		gameplayUseWasDown = false;
 		MobileWorldInteraction.Reset();
 		ResetInteractAim();
@@ -285,6 +289,8 @@ internal static partial class MobileJoystickInput
 		TargetLockEnabled = false;
 		SmartCursorEnabled = true;
 		aimStickMode = AimStickMode.LeftClick;
+		AimOnlyMode = false;
+		pendingAimTap = null;
 		MobileCalamityMechInput.Reset();
 		StatusText = string.Empty;
 		statusTextTime = 0;
@@ -377,6 +383,7 @@ internal static partial class MobileJoystickInput
 		radialContactThisFrame = int.MinValue;
 
 		if (!EnabledThisFrame) {
+			pendingAimTap = null;
 			MobileCalamityMechInput.Reset();
 			ResetLauncherControls();
 			MobileCalamityUiSystem.ReadInput(Array.Empty<MobileTouchContact>());
@@ -718,6 +725,12 @@ internal static partial class MobileJoystickInput
 				}
 				AttackKnobOffset = knobDelta;
 				Vector2 dragDelta = contact.Position - previousAttackTouchPosition;
+				if (AimOnlyWorld) {
+					ParkAimOnlyCursor(AimOnlyCursor + dragDelta * config.CursorSensitivity);
+					previousAttackTouchPosition = contact.Position;
+					HasAnyControlTouch = true;
+					continue;
+				}
 				touchAimPosition += dragDelta * config.CursorSensitivity;
 				touchAimPosition.X = MathHelper.Clamp(touchAimPosition.X, 0f, PlayerInput.RealScreenWidth - 1f);
 				touchAimPosition.Y = MathHelper.Clamp(touchAimPosition.Y, 0f, PlayerInput.RealScreenHeight - 1f);
@@ -733,6 +746,11 @@ internal static partial class MobileJoystickInput
 
 	private static void InitializeTouchAim(Vector2 contactPosition)
 	{
+		if (AimOnlyWorld) {
+			previousAttackTouchPosition = contactPosition;
+			hasTouchAimPosition = true;
+			return;
+		}
 		Player player = Main.LocalPlayer;
 		Vector2 origin = MobileWorldInteraction.ToScreen(player.MountedCenter);
 		Vector2 pressOffset = contactPosition - AimStick.Center;
@@ -973,10 +991,7 @@ internal static partial class MobileJoystickInput
 			SoundEngine.PlaySound(SoundID.MenuTick);
 		}
 
-		if (WasActionPressed(MobileControlAction.AimModeToggle)) {
-			CycleAimStickMode();
-			SoundEngine.PlaySound(SoundID.MenuTick);
-		}
+		UpdateAimModeToggle(WasActionPressed(MobileControlAction.AimModeToggle));
 
 		if (WasActionPressed(MobileControlAction.TargetLockToggle)) {
 			TargetLockEnabled = !TargetLockEnabled;
@@ -1034,10 +1049,26 @@ internal static partial class MobileJoystickInput
 		SoundEngine.PlaySound(SoundID.MenuTick);
 	}
 
-	private static void CycleAimStickMode()
+	private static void UpdateAimModeToggle(bool pressed)
 	{
-		aimStickMode = AimRightClickMode ? AimStickMode.LeftClick : AimStickMode.RightClick;
+		long now = Environment.TickCount64;
+		if (pendingAimTap is long first && now - first > AimDoubleTapMilliseconds) {
+			pendingAimTap = null;
+			aimStickMode = AimRightClickMode ? AimStickMode.LeftClick : AimStickMode.RightClick;
+			ShowStatusText(AimModeLabel);
+			SoundEngine.PlaySound(SoundID.MenuTick);
+		}
+		if (!pressed) return;
+		if (!AimOnlyMode && pendingAimTap == null) {
+			// Wait for a second press before committing a normal left/right switch.
+			pendingAimTap = now;
+			return;
+		}
+		pendingAimTap = null;
+		// aimStickMode remembers the left/right selection while only aiming.
+		AimOnlyMode = !AimOnlyMode;
 		ShowStatusText(AimModeLabel);
+		SoundEngine.PlaySound(SoundID.MenuTick);
 	}
 
 	public static Item GetPriorityRightClickOrHeldItem()

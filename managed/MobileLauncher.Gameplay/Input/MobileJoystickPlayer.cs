@@ -158,6 +158,7 @@ public class MobileJoystickPlayer
 
 	internal static Vector2 GetTouchAimPointer()
 	{
+		if (MobileJoystickInput.AimOnlyWorld) return MobileJoystickInput.AimOnlyCursor;
 		Player player = Main.LocalPlayer;
 		MobileJoystickConfig config = MobileJoystickConfig.Instance;
 		float aimDistance = config?.AimDistance ?? 440f;

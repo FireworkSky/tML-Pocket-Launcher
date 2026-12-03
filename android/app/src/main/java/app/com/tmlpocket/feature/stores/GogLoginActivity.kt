@@ -68,9 +68,33 @@ class GogLoginActivity : Activity() {
                         }
                     }
             }
-        setContentView(web)
+        title = "GOG · auth.gog.com"
+        val content = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            addView(web, android.widget.LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(android.widget.Button(context).apply {
+                setText(android.R.string.cancel)
+                setOnClickListener { finish() }
+            })
+        }
+        setContentView(content)
+        resizeCard()
         if (savedInstanceState == null) web.loadUrl(address)
         else web.restoreState(savedInstanceState)
+    }
+
+    private fun resizeCard() {
+        val metrics = resources.displayMetrics
+        val width = (intent.getIntExtra("viewportWidth", metrics.widthPixels) * intent.getDoubleExtra("widthFraction", 0.78)).toInt().coerceIn(1, metrics.widthPixels)
+        val height = (intent.getIntExtra("viewportHeight", metrics.heightPixels) * intent.getDoubleExtra("heightFraction", 0.88)).toInt().coerceIn(1, metrics.heightPixels)
+        window.setGravity(android.view.Gravity.CENTER)
+        window.setLayout(width, height)
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+    }
+
+    override fun onConfigurationChanged(config: android.content.res.Configuration) {
+        super.onConfigurationChanged(config)
+        resizeCard()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

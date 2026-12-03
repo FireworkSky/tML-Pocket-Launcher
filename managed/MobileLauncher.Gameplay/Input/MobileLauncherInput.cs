@@ -84,9 +84,15 @@ internal static partial class MobileJoystickInput
 				case "joystick":
 					if (!down) break;
 					if (data.String("mode", "KEYBOARD") == "MOUSE") {
+						Vector2 step = offset * 10f * MobileJoystickConfig.Instance.CursorSensitivity;
+						if (AimOnlyWorld) {
+							ParkAimOnlyCursor(AimOnlyCursor + step);
+							launcherCursorActive = true;
+							break;
+						}
 						if (!hasTouchAimPosition) InitializeTouchAim(contact.Position);
 						// A virtual mouse stick controls cursor velocity, independent of attack.
-						MoveLauncherCursor(offset * 10f * MobileJoystickConfig.Instance.CursorSensitivity);
+						MoveLauncherCursor(step);
 						if (Enum.TryParse(data.String("holdAction"), out MobileControlAction holdAction) && holdAction != MobileControlAction.Unbound) CurrentActions.Add(holdAction);
 					}
 					else HoldLauncherDirections(offset, ((JArray)data.Data["joystickKeys"]).Values<string>().ToArray(), MobileJoystickConfig.Instance.JoystickDeadzone);

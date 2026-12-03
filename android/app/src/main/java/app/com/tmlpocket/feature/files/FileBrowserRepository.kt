@@ -164,6 +164,7 @@ internal class FileBrowserRepository(private val roots: List<BrowserRoot>) {
             when (kind) {
                 "terraria",
                 "terraria-steam",
+                "texture",
                 "backup-import",
                 "backup-export",
                 "tml" -> setOf("zip")

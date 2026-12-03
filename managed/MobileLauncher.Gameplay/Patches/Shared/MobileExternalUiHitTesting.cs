@@ -44,6 +44,7 @@ public sealed partial class MobileExternalUiSystem
 			On_GameInterfaceLayer.Draw -= DrawInterfaceLayer;
 			On_UIElement.Draw -= RecordDrawnElement;
 		}
+		UnbindHeroSearch();
 		UnloadImproveGamePanels();
 		UnloadSilkyPanels();
 		legacyViews.Clear();

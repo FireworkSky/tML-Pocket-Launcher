@@ -89,6 +89,9 @@ function DownloadCard({ task, compact }: { task: DownloadTask; compact: boolean 
         </details>
       )}
       <div className="download-card-actions">
+        {task.status !== 'queued' && !running && (
+          <Button onClick={() => downloads.removeRecord(task.id)}>{t('删除记录')}</Button>
+        )}
         {(task.status === 'queued' ||
           (running && (!resumable || nativeState?.downloadCanPause !== false))) && (
           <Button disabled={task.cancelling} onClick={() => downloads.cancel(task.id)}>
@@ -113,10 +116,7 @@ function DownloadCard({ task, compact }: { task: DownloadTask; compact: boolean 
           <Button
             variant="primary"
             disabled={
-              (!resumable &&
-                (downloads.tasks.some((entry) => entry.status === 'running') ||
-                  nativeState?.busy)) ||
-              (steam && (account?.phase !== 'ready' || !account.owned))
+              steam && (account?.phase !== 'ready' || !account.owned)
             }
             onClick={() => downloads.retry(task.id)}
           >
@@ -140,7 +140,11 @@ export function NativeDownloadsPage({ compact = false }: { compact?: boolean }) 
   const { t } = useTranslation();
   const { openWorkspace } = useLauncher();
   const { tasks, focusedTask } = useDownloads();
-  const visibleTasks = compact ? (focusedTask ? [focusedTask] : []) : tasks;
+  const visibleTasks = compact ? (focusedTask ? [focusedTask] : []) : [
+    ...tasks.filter(task => task.status === 'running'),
+    ...tasks.filter(task => task.status === 'queued').reverse(),
+    ...tasks.filter(task => task.status !== 'running' && task.status !== 'queued'),
+  ];
   const titleId = compact ? 'download-window-title' : 'download-title';
 
   return (

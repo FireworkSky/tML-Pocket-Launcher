@@ -1,3 +1,4 @@
+import { Button } from '../../components/ui';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from '../../i18n';
 import { nativeMode, nativeRequest } from '../../native/bridge';
@@ -22,7 +23,7 @@ export function translateDownloadProgress(
   const manifest = /^Steam：读取资源清单 (?<id>\d+)$/.exec(message);
   if (manifest?.groups) return t('Steam：读取资源清单 {id}', manifest.groups);
 
-  const workshop = /^正在下载工坊内容 · (?<size>\d+(?:\/\d+)? MB)$/.exec(message);
+  const workshop = /^正在下载工坊内容 · (?<size>\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?)? MB)$/.exec(message);
   if (workshop?.groups) return t('正在下载工坊内容 · {size}', workshop.groups);
 
   const release = /^正在下载 (?<version>.+) · (?<size>\d+ MB)$/.exec(message);
@@ -48,6 +49,8 @@ export interface DownloadTask extends DownloadRequest {
   error?: string;
   cancelling: boolean;
   installedModId?: string;
+  downloadedBytes?: number;
+  instance?: string;
 }
 interface DownloadsContextValue {
   tasks: DownloadTask[];
@@ -58,12 +61,26 @@ interface DownloadsContextValue {
   retry: (id: number) => void;
   show: (id: number) => void;
   minimize: () => void;
+  removeRecord: (id: number) => void;
+  clearRecords: () => void;
 }
 const DownloadsContext = createContext<DownloadsContextValue | null>(null);
 const STORAGE_KEY = 'tml-pocket-downloads-v1';
 const TASK_LIMIT = 50;
 const statuses = ['queued', 'running', 'paused', 'completed', 'failed', 'cancelled'];
 const methods = ['download', 'store.steam.download', 'store.gog.download', 'workshop.download'];
+
+function sameDownload(a: DownloadRequest, b: DownloadRequest) {
+  if (a.method !== b.method) return false;
+  const left = (a.params ?? {}) as Record<string, unknown>;
+  const right = (b.params ?? {}) as Record<string, unknown>;
+  if (a.method === 'store.steam.download') return true;
+  if (a.method !== 'workshop.download') return left.id === right.id;
+  if (left.appId !== right.appId) return false;
+  if (left.id && right.id) return String(left.id) === String(right.id);
+  return Boolean(left.expectedMod) && left.expectedMod === right.expectedMod &&
+    left.minimumVersion === right.minimumVersion && left.expectedVersion === right.expectedVersion;
+}
 
 function loadTasks(): DownloadTask[] {
   try {
@@ -92,7 +109,7 @@ function loadTasks(): DownloadTask[] {
         return [];
       ids.add(entry.id);
       // A new WebView cannot receive the previous operation's reply.
-      if (entry.status === 'running' || entry.status === 'queued')
+      if (entry.status === 'running')
         return [
           {
             ...entry,
@@ -111,6 +128,10 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const { nativeState, dialog, openDialog, closeDialog, notify } = useLauncher();
   const [tasks, setTasks] = useState<DownloadTask[]>(loadTasks);
+  const taskList = useRef(tasks);
+  const [inspectAfterInstall, setInspectAfterInstall] = useState<{ modId: string; instance?: string }[]>([]);
+  const latestSnapshot = useRef(nativeState);
+  latestSnapshot.current = nativeState;
   const [focusedId, setFocusedId] = useState<number>();
   const activeId = useRef<number | undefined>(undefined);
   const cancelRequested = useRef(false);
@@ -123,45 +144,31 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       surface: 'download',
     });
   };
-  const saveTask = (task: DownloadTask) =>
-    setTasks((current) => {
-      const index = current.findIndex((entry) => entry.id === task.id);
-      if (index >= 0) return current.map((entry) => (entry.id === task.id ? task : entry));
-      const next = [task, ...current];
-      if (next.length > TASK_LIMIT) {
-        const oldestFinished = next.findLastIndex((entry) =>
-          ['completed', 'failed', 'cancelled'].includes(entry.status),
-        );
-        if (oldestFinished >= 0) next.splice(oldestFinished, 1);
-      }
-      return next;
-    });
-  const start = (request: DownloadRequest) => {
-    const existing =
-      request.method === 'download' &&
-      tasks.find(
-        (task) =>
-          task.method === 'download' &&
-          (task.params as { id?: string })?.id === (request.params as { id?: string })?.id &&
-          task.status !== 'completed' &&
-          task.status !== 'cancelled',
-      );
+  // Keep dispatch and user commands on one synchronous snapshot, even for two taps before React renders.
+  const saveTask = (task: DownloadTask, enqueue = false) => {
+    const current = taskList.current;
+    const next = enqueue ? [task, ...current.filter((entry) => entry.id !== task.id)]
+      : current.map((entry) => entry.id === task.id ? task : entry);
+    if (next.length > TASK_LIMIT) {
+      const oldestFinished = next.findLastIndex((entry) => ['completed', 'failed', 'cancelled'].includes(entry.status));
+      if (oldestFinished >= 0) next.splice(oldestFinished, 1);
+    }
+    taskList.current = next;
+    setTasks(next);
+  };
+  const start = (request: DownloadRequest, quiet = false) => {
+    const current = taskList.current;
+    const existing = current.find((task) =>
+      sameDownload(task, request) && (!task.instance || task.instance === nativeState?.activeInstance) &&
+      (task.status === 'queued' || task.status === 'running' || request.method === 'download' && task.status === 'paused'),
+    );
     if (existing) {
-      show(existing.id);
+      if (!quiet) show(existing.id);
       return;
     }
     if (
-      request.method !== 'download' &&
-      (activeId.current !== undefined ||
-        nativeState?.busy ||
-        tasks.some((entry) => entry.status === 'queued'))
-    ) {
-      notify(t('已有任务正在进行，请先完成或取消。'));
-      return;
-    }
-    if (
-      tasks.length >= TASK_LIMIT &&
-      !tasks.some((entry) => ['completed', 'failed', 'cancelled'].includes(entry.status))
+      current.length >= TASK_LIMIT &&
+      !current.some((entry) => ['completed', 'failed', 'cancelled'].includes(entry.status))
     ) {
       notify(t('下载任务列表已满，请先完成或取消任务。'));
       return;
@@ -169,14 +176,50 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
     const id = ++sequence.current;
     saveTask({
       ...request,
+      instance: nativeState?.activeInstance,
       id,
       status: 'queued',
       cancelling: false,
       progress: -1,
-      message: '正在准备下载…',
-    });
+      message: '等待下载',
+    }, true);
     if (request.method !== 'workshop.download' || (request.params as { appId?: number })?.appId !== 1281930) show(id);
   };
+  useEffect(() => {
+    const entry = inspectAfterInstall[0];
+    if (!entry || !nativeState || (dialog?.open && dialog.surface !== 'download')) return;
+    if (entry.instance && entry.instance !== nativeState.activeInstance) {
+      setInspectAfterInstall(entries => entries.slice(1));
+      return;
+    }
+    const mod = nativeState.mods?.find(item => item.id === entry.modId);
+    if (!mod) return; // Wait for the updated Android installation snapshot.
+    setInspectAfterInstall(entries => entries.slice(1));
+    const required = (mod.dependencies ?? []).filter(dep => !dep.optional && (dep.status === 'missing' || dep.status === 'outdated'));
+    if (!required.length) return;
+    openDialog({
+      title: t('下载必需前置模组'),
+      description: t('{name} 需要以下前置模组。是否加入下载队列？', { name: mod.title || mod.id }),
+      body: <ul className="mod-dependency-list">{required.map(dep => <li key={dep.name}>
+        <strong>{dep.title || dep.name}</strong>
+        <small>{[t(dep.status === 'missing' ? '缺失' : '版本不足'),
+          dep.requiredVersion && t('至少 {version}', { version: dep.requiredVersion }),
+          dep.installedVersion && t('已安装 {version}', { version: dep.installedVersion })].filter(Boolean).join(' · ')}</small>
+      </li>)}</ul>,
+      actions: <><Button onClick={() => closeDialog()}>{t('暂不下载')}</Button>
+        <Button variant="primary" onClick={() => {
+          closeDialog(false);
+          const snapshot = latestSnapshot.current;
+          if (!snapshot || snapshot.activeInstance !== nativeState.activeInstance) return;
+          const current = snapshot.mods?.find(item => item.id === entry.modId)?.dependencies ?? [];
+          for (const dep of current) {
+            if (dep.optional || !required.some(shown => shown.name === dep.name) || (dep.status !== 'missing' && dep.status !== 'outdated')) continue;
+            start({ method: 'workshop.download', params: { appId: 1281930, expectedMod: dep.name, minimumVersion: dep.requiredVersion || undefined },
+              name: dep.title || dep.name, source: t('tModLoader 创意工坊') }, true);
+          }
+        }}>{t('一键下载')}</Button></>,
+    });
+  }, [inspectAfterInstall, nativeState, dialog]);
   useEffect(() => {
     if (!nativeMode) return;
     try {
@@ -187,17 +230,23 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
   }, [tasks]);
   useEffect(() => {
     if (!nativeState || nativeState.busy || activeId.current !== undefined) return;
-    const request = tasks.findLast((task) => task.status === 'queued');
+    const request = taskList.current.findLast((task) => task.status === 'queued');
     if (!request) return;
+    if (request.instance && nativeState.activeInstance !== request.instance) {
+      const message = '请切回原游戏实例后重试。';
+      saveTask({ ...request, status: 'failed', error: message, message });
+      return;
+    }
     const { id } = request;
     activeId.current = id;
     cancelRequested.current = false;
     saveTask({ ...request, status: 'running', cancelling: false, message: '正在准备下载…' });
-    void nativeRequest<{ modId?: string | null } | boolean>(request.method, {
+    void nativeRequest<{ modId?: string | null; downloadedBytes?: number } | boolean>(request.method, {
       ...request.params,
       taskId: id,
     })
       .then((result) => {
+        activeId.current = undefined;
         saveTask({
           ...request,
           id,
@@ -205,8 +254,13 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
           cancelling: false,
           progress: 100,
           message: '下载、校验与安装已完成。',
+          downloadedBytes: typeof result === 'object' && (result?.downloadedBytes ?? -1) > 0 ? result?.downloadedBytes : undefined,
           installedModId: typeof result === 'object' ? (result?.modId ?? undefined) : undefined,
         });
+        if (request.method === 'workshop.download' && typeof result === 'object' && result?.modId) {
+          const modId = result.modId;
+          setInspectAfterInstall(entries => [...entries, { modId, instance: request.instance }]);
+        }
         notify(t('{name} 已下载、校验并安装。', { name: request.name }), '任务');
       })
       .catch((failure: unknown) => {
@@ -214,7 +268,8 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
           failure instanceof Error && failure.message.trim()
             ? failure.message
             : '下载未完成，请重试。';
-        const cancelled = cancelRequested.current;
+        const cancelled = cancelRequested.current && /取消|cancel/i.test(error);
+        activeId.current = undefined;
         saveTask({
           ...request,
           id,
@@ -226,25 +281,20 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
         });
         if (!cancelled)
           notify(t('{name} 下载未完成，可在下载任务中查看原因。', { name: request.name }), '任务');
-      })
-      .finally(() => {
-        activeId.current = undefined;
       });
   }, [nativeState, tasks]);
   const cancel = (id: number) => {
-    const task = tasks.find((entry) => entry.id === id);
+    const task = taskList.current.find((entry) => entry.id === id);
     if (!task) return;
     if (task.status === 'queued') {
       saveTask({ ...task, status: task.method === 'download' ? 'paused' : 'cancelled' });
       return;
     }
     if (task.status !== 'running' || id !== activeId.current || cancelRequested.current) return;
-    const setCancelling = (cancelling: boolean) =>
-      setTasks((current) =>
-        current.map((task) =>
-          task.id === id && task.status === 'running' ? { ...task, cancelling } : task,
-        ),
-      );
+    const setCancelling = (cancelling: boolean) => {
+      const current = taskList.current.find(entry => entry.id === id);
+      if (current?.status === 'running') saveTask({ ...current, cancelling });
+    };
     cancelRequested.current = true;
     setCancelling(true);
     void nativeRequest('cancel', { operation: task.method, taskId: id }).catch((failure: Error) => {
@@ -254,6 +304,17 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       notify(t(failure.message));
     });
   };
+  const removeHistory = (id?: number) => {
+    const next = taskList.current.filter(task =>
+      task.status === 'running' || task.status === 'queued' || (id !== undefined && task.id !== id),
+    );
+    taskList.current = next;
+    setTasks(next);
+    if (focusedId !== undefined && !next.some(task => task.id === focusedId)) {
+      setFocusedId(undefined);
+      if (dialog?.surface === 'download') closeDialog();
+    }
+  };
   const currentTasks = tasks.map((task) =>
     task.status === 'running' && nativeState?.busy && nativeState.operation === task.method
       ? {
@@ -261,7 +322,13 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
           message: translateDownloadProgress(nativeState.message, t),
           progress: nativeState.progress,
         }
-      : { ...task, message: t(task.message), error: task.error && t(task.error) },
+      : {
+          ...task,
+          message: task.status === 'completed' && task.downloadedBytes
+            ? `${t(task.message)} · ${(task.downloadedBytes / 1_000_000).toLocaleString('en-US', { useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: task.downloadedBytes < 10000 ? 6 : 2 })} MB`
+            : t(task.message),
+          error: task.error && t(task.error),
+        },
   );
   return (
     <DownloadsContext.Provider
@@ -273,16 +340,21 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
         start,
         cancel,
         retry: (id) => {
-          const task = tasks.find((entry) => entry.id === id);
+          const task = taskList.current.find((entry) => entry.id === id);
           if (
             task &&
             (task.status === 'failed' || task.status === 'cancelled' || task.status === 'paused')
           ) {
-            saveTask({ ...task, status: 'queued', cancelling: false, error: undefined });
+            const duplicate = taskList.current.find(other => other.id !== id &&
+              (other.status === 'running' || other.status === 'queued') && other.instance === task.instance && sameDownload(task, other));
+            if (duplicate) { show(duplicate.id); return; }
+            saveTask({ ...task, status: 'queued', progress: -1, message: '等待下载', cancelling: false, error: undefined }, true);
             show(id);
           }
         },
         show,
+        removeRecord: id => removeHistory(id),
+        clearRecords: () => removeHistory(),
         minimize: () => {
           if (dialog?.surface === 'download') closeDialog();
         },

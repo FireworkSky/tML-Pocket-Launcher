@@ -1,3 +1,4 @@
+import { releaseChannel } from '../../domain/tml-release';
 import { ItemGrid } from '../../components/item-grid';
 import { useState } from 'react';
 import { LabeledSelect } from '../../components/form-controls';
@@ -6,7 +7,7 @@ import { useTranslation } from '../../i18n';
 import { nativeRequest } from '../../native/bridge';
 import { useLauncher } from '../../state/launcher';
 
-export function NativeVersionManager({ compact = false }: { compact?: boolean }) {
+export function NativeVersionManager({ compact = false, onImport }: { compact?: boolean; onImport?: () => void }) {
   const { t, locale } = useTranslation();
   const { nativeState, notify } = useLauncher();
   const [pending, setPending] = useState<string | null>(null);
@@ -58,7 +59,7 @@ export function NativeVersionManager({ compact = false }: { compact?: boolean })
               value={selected?.id ?? ''}
               options={[
                 ...(!selected ? ([['', t('选择版本'), true]] as const) : []),
-                ...available.map((version) => [version.id, version.version] as const),
+                ...available.map((version) => [version.id, `${version.version} · ${t(releaseChannel(version.version))}`] as const),
               ]}
               disabled={busy || (!!selected && available.length === 1)}
               onChange={(id) => void run('versions.select', id)}
@@ -78,7 +79,7 @@ export function NativeVersionManager({ compact = false }: { compact?: boolean })
                       <img src="/tmodloader.png" alt="" width={40} height={40} />
                     </span>
                     <div className="resource-copy">
-                      <h3>{version.version}</h3>
+                      <h3>{version.version} <Badge>{t(releaseChannel(version.version))}</Badge></h3>
                       <p>
                         {t(version.available ? '发行文件已校验' : '文件缺失或校验失败，请重新安装')}
                       </p>
@@ -155,7 +156,9 @@ export function NativeVersionManager({ compact = false }: { compact?: boolean })
           symbol="game"
           title={t('尚未安装 tModLoader')}
           description={t('下载官方版本或导入本地发行 ZIP。安装后可在此选择启动版本。')}
-        />
+        >
+          {onImport && <Button disabled={busy} onClick={onImport}>{t('导入 ZIP')}</Button>}
+        </EmptyState>
       )}
       {failureMessage && (
         <pre className="native-log version-error" role="alert" tabIndex={0}>

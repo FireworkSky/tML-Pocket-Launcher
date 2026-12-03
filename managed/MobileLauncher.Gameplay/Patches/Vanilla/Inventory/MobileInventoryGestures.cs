@@ -29,6 +29,9 @@ public partial class MobileInventorySystem
 	private Item touchCursorItem;
 	private Vector2 touchCursorPosition;
 	private ulong dragStartedAt;
+	private InventoryGestureSlot? lastTappedSlot;
+	private Item lastTappedItem;
+	private long lastItemTapMs;
 	private const ulong InspectHoldTicks = 24;
 	private bool dragging, splitSliding;
 	private bool pendingSelectedUse;
@@ -192,6 +195,8 @@ public partial class MobileInventorySystem
 
 	private void CancelInventoryGesture()
 	{
+		lastTappedSlot = null;
+		lastTappedItem = null;
 		selectedShopSlot = selectedShopNpc = -1;
 		selectedShopStock = null;
 		heldShopItem = null;
@@ -213,7 +218,7 @@ public partial class MobileInventorySystem
 
 	private void BeginInventoryDrag(InventoryGestureSlot source, int amount = 0)
 	{
-		if (source.Item.IsAir) return;
+		if (source.Item.IsAir) { lastTappedSlot = null; return; }
 		dragSource = source;
 		dragItem = source.Item;
 		dragStack = source.Item.stack;
@@ -254,6 +259,7 @@ public partial class MobileInventorySystem
 	{
 		if (dragging || !dragSource.HasValue || Vector2.DistanceSquared(position, dragStart) < 64 * layout.Scale * layout.Scale) return;
 		dragging = true;
+		lastTappedSlot = null;
 		CloseRecipeDetails();
 	}
 
@@ -329,6 +335,7 @@ public partial class MobileInventorySystem
 		UpdateDragDistance(dropPosition);
 		Point dropPoint = dropPosition.ToPoint();
 		if (TryTransferToFisher(dropPosition)) return;
+		var held = dragSource.Value;
 		if (splitSource.HasValue && !dragging && SplitOutput.Contains(dropPoint) && Main.mouseItem.IsAir) {
 			InventoryGestureSlot source = splitSource.Value;
 			Main.mouseItem = ItemLoader.TransferWithLimit(source.Item, splitAmount);
@@ -336,20 +343,33 @@ public partial class MobileInventorySystem
 			CloseRecipeDetails();
 			Recipe.FindRecipes();
 		}
-		// Holding a bag slot leaves it selected for inspect, split and favourite.
-		// A short tap picks up the real item so mod interfaces see the same cursor stack.
-		if (!dragging && dragAmount == 0 && !splitSource.HasValue
-			&& (InventoryUiTick - dragStartedAt < InspectHoldTicks || dragSource.Value.Context is
-				ItemSlot.Context.ModdedAccessorySlot or ItemSlot.Context.ModdedVanityAccessorySlot or ItemSlot.Context.ModdedDyeSlot)) {
-			var source = dragSource.Value;
-			foreach (var slot in gestureSlots) {
-				if (!slot.Locked && source.SameSlot(slot) && slot.Bounds.Contains(dropPoint)
-					&& !MobileExternalUiSystem.BlocksInventory(dropPosition) && Main.mouseItem.IsAir) {
-					ClickCursorSlot(slot, dropPosition);
-					break;
-				}
-			}
-		}
+        // A tap inspects immediately. Only a second short tap on the same item picks it up.
+        if (!dragging && dragAmount == 0 && !splitSource.HasValue && Main.mouseItem.IsAir) {
+            bool shortTap = InventoryUiTick - dragStartedAt < InspectHoldTicks;
+            long now = Environment.TickCount64;
+            bool sameItem = lastTappedSlot is { } previous && held.SameSlot(previous)
+                && previous.Context == held.Context && ReferenceEquals(lastTappedItem, held.Item);
+            bool doubleTap = shortTap && sameItem && now - lastItemTapMs <= 300;
+            lastTappedSlot = null;
+            lastTappedItem = null;
+            foreach (var slot in gestureSlots) {
+                if (slot.Locked || !held.SameSlot(slot) || !slot.Bounds.Contains(dropPoint)
+                    || MobileExternalUiSystem.BlocksInventory(dropPosition)) continue;
+                if (doubleTap) {
+                    CloseRecipeDetails();
+                    ClickCursorSlot(slot, dropPosition);
+                } else {
+                    OpenItemDetails(slot);
+                    if (shortTap) {
+                        lastTappedSlot = slot;
+                        lastTappedItem = slot.Item;
+                        lastItemTapMs = now;
+                    }
+                }
+                break;
+            }
+        }
+
 		if (dragging && !(splitSource.HasValue && SplitPanel.Contains(dropPoint))) {
 			var source = dragSource.Value;
 			if (MobileCalamityUiSystem.TryUseMachineSlot(dropPosition, source.Item, dragAmount,

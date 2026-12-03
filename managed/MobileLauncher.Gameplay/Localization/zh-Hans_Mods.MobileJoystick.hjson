@@ -375,7 +375,7 @@ Configs: {
 
 		AimModeToggle: {
 			Label: 切换瞄准模式
-			// Tooltip: ""
+			Tooltip: 单击切换左右键，双击进入仅瞄准。再次单击恢复之前的左右键模式。
 		}
 
 		TargetLockToggle: {
@@ -639,6 +639,7 @@ UI: {
 	AimAndUse: 瞄准并使用
 	MouseLeftClick: 左键
 	MouseRightClick: 右键
+	MouseAimOnly: 仅瞄准
 	AimDistance: 瞄准距离
 	AimMode: 瞄准模式
 	AimOnly: 仅瞄准

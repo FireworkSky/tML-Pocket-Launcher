@@ -33,7 +33,7 @@ export interface DialogSpec {
   onDismiss?: () => void;
   drawer?: boolean;
   prototype?: boolean;
-  surface?: 'files' | 'download';
+  surface?: 'files' | 'download' | 'gog';
 }
 export interface DialogState extends DialogSpec {
   id: number;

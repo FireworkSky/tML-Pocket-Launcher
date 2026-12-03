@@ -973,3 +973,21 @@
 :root[data-motion='reduced'] .steam-spinner {
   animation: none;
 }
+
+:root { --store-card-width: min(55vw, 620px); --store-card-height: min(80dvh, 620px); }
+@media (orientation: portrait) { :root { --store-card-width: min(92vw, 520px); --store-card-height: min(78dvh, 680px); } }
+.steam-login-page { grid-template-columns: minmax(0, 1fr) var(--store-card-width); align-items: center; }
+.steam-login-page .steam-auth-card, .store-login-size-probe { box-sizing: border-box; width: var(--store-card-width); height: var(--store-card-height); flex: none; overflow: auto; }
+.steam-login-page .steam-auth-card { align-self: center; max-width: 100%; justify-content: safe center; }
+.store-login-size-probe { position: fixed; visibility: hidden; pointer-events: none; }
+
+.dialog.animate-modal.gog-dialog {
+  box-sizing: border-box;
+  width: var(--store-card-width);
+  height: var(--store-card-height);
+  max-width: none;
+  max-height: none;
+}
+.dialog.animate-modal.gog-dialog { display: flex; flex-direction: column; overflow: hidden; }
+.gog-dialog .dialog-header { flex: none; }
+.gog-dialog .modal-body { min-height: 0; flex: 1; overflow-y: auto; }

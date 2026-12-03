@@ -200,6 +200,13 @@
   border-radius: 5px;
   background: var(--surface);
 }
+/* Match the two-column management cards in the landscape reference recording. */
+.app-shell .native-mod-list > .item-grid > .native-mod-row {
+  box-sizing: border-box;
+  aspect-ratio: 3.8 / 1;
+  width: 100%;
+  min-height: min-content;
+}
 .app-shell .panel:has(> .item-grid) {
   border: 0;
   box-shadow: none;
@@ -494,4 +501,115 @@
   .resource-workspace .resource-browser-results {
     gap: 6px;
   }
+}
+
+/* Center the tab group inside the space between the title and header actions. */
+.app-shell .topbar .page-tabs:has(.reference-mod-tabs) {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+.app-shell .topbar .page-tabs .reference-mod-tabs { width: max-content; margin: 0; }
+/* Match the local list switch to the navigation pills. */
+.app-shell .management-search > .filter-group {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 0;
+  padding: 1px;
+  border: 1px solid #c0d0e1;
+  border-radius: 999px;
+  background: #dee8f4;
+  box-shadow: none;
+}
+.app-shell .management-tools .management-search .filter {
+  border: 0;
+  border-radius: 999px;
+  color: #304c67;
+  background: transparent;
+  box-shadow: none;
+}
+.app-shell .management-tools .management-search .filter[aria-pressed='true'] {
+  color: #fff;
+  background: #265a96;
+}
+/* Colors sampled from the reference recording's light-blue toolbar. */
+.app-shell .topbar .page-tabs .reference-mod-tabs {
+  --tab-gap: 0px;
+  display: inline-flex;
+  align-items: stretch;
+  gap: 0;
+  padding: 1px;
+  border: 1px solid #c0d0e1;
+  border-radius: 999px;
+  background: #dee8f4;
+  box-shadow: none;
+  max-width: 100%;
+}
+.app-shell .topbar .reference-mod-tabs .tab {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+  min-height: 36px;
+  margin: 0;
+  padding: 0 clamp(8px, 1.7vw, 20px);
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  color: #304c67;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.app-shell .topbar .reference-mod-tabs .tab[aria-selected='true'] {
+  background: #265a96;
+  color: #fff;
+}
+.app-shell .topbar .reference-mod-tabs .tab::after,
+.app-shell .topbar .reference-mod-tabs [data-slot='tabs-indicator'],
+.app-shell .topbar .reference-mod-tabs .tab-count { display: none; }
+.app-shell .topbar:has(.reference-mod-tabs) #screen-action .screen-primary {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #b3c6de;
+  border-radius: 999px;
+  padding: 0 16px;
+  height: 38px;
+  min-height: 38px;
+  color: #274c71;
+  background: #d2e2f5;
+  box-shadow: none;
+}
+.app-shell .topbar:has(.reference-mod-tabs) #screen-action .screen-primary span { display: inline; }
+.app-shell .topbar:has(.reference-mod-tabs) #screen-action .screen-primary svg { width: 16px; height: 16px; }
+
+/* Portrait phones: keep controls readable at the width of one content column. */
+@media (orientation: portrait) and (max-width: 650px) {
+  .app-shell .release-catalog-heading[data-expanded='true'] {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 4px 6px;
+  }
+  .release-catalog-heading[data-expanded='true'] > div:first-child { grid-column: 1 / -1; }
+  .app-shell .release-filter-line { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+  .app-shell .release-filter-line > .resource-channel { grid-column: span 2; }
+  .app-shell .release-filter-line > .release-filter-label { grid-column: span 3; grid-template-columns: minmax(0, 1fr); gap: 1px; }
+  .app-shell .release-filter-line .release-filter-label > span { grid-row: 1; grid-column: 1; }
+  .app-shell .release-filter-line .release-filter-label > .select-trigger { grid-row: 2; grid-column: 1; }
+  .current-tml-version { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 10px; }
+  .current-tml-version .current-tml-switch { grid-column: 1 / -1; margin: 0; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .app-shell .management-tools.native-mod-tools { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.3fr) auto auto; gap: 4px; }
+  .app-shell .management-tools .management-search { grid-column: 1 / -1; width: 100%; min-width: 0; }
+  .app-shell .management-tools .management-search > .filter-group { flex: none; order: 0; }
+  .app-shell .management-tools .management-search > .search-field { max-width: none; min-width: 0; flex: 1; }
+  .app-shell .management-tools > * { order: 0; }
+  .app-shell .management-tools [data-action='mod-sort'], .app-shell .management-tools [data-action='manage-mod-status'] { width: 100%; min-width: 0; order: 0; }
+  .app-shell .management-tools > .icon-button { order: 0; }
+  .app-shell .native-mod-list > .item-grid, .workshop-results-grid > .item-grid { grid-template-columns: minmax(0, 1fr) !important; }
+  .app-shell .native-mod-list > .item-grid > .native-mod-row { aspect-ratio: auto; min-height: 72px; }
+  .workshop-pinned-top { grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
+  .workshop-pinned-top .workshop-search-actions { grid-column: 1 / -1; width: 100%; }
+  .workshop-five-filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 92px), 1fr)) !important; }
+  .workshop-pinned-header .workshop-five-filters .select-trigger { font-size: 12px; }
 }

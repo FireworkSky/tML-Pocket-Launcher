@@ -43,8 +43,8 @@ async Task HandleAsync(Socket socket)
             var method = request["method"]!.GetValue<string>();
             var data = request["params"]?.AsObject() ?? [];
             if (method == "cancel") { download?.Cancel(); await ReplyAsync(true); return; }
-            // Ownership and mod update checks can share the generation-checked Steam session.
-            if (method is not ("steam.verify" or "workshop.checkMods"))
+            // Per-request sockets and Steam job IDs let these read-only calls run during a transfer.
+            if (method is not ("steam.verify" or "workshop.query" or "workshop.details" or "workshop.checkMods" or "gog.installers"))
             {
                 await gate.WaitAsync();
                 entered = true;
@@ -104,7 +104,8 @@ async Task HandleAsync(Socket socket)
                         var last = Environment.TickCount64;
                         void Progress(string text, int percent)
                         {
-                            if (Environment.TickCount64 - last < 150 && percent != 100) return;
+                            bool finalWorkshopBytes = method == "workshop.download" && percent == 90;
+                            if (Environment.TickCount64 - last < 150 && percent != 100 && !finalWorkshopBytes) return;
                             last = Environment.TickCount64;
                             writer.WriteLine(new JsonObject { ["event"] = "progress", ["message"] = text, ["progress"] = percent }.ToJsonString());
                         }

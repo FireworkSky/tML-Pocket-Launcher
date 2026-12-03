@@ -63,7 +63,14 @@ execute_process(
     COMMAND_ERROR_IS_FATAL ANY
 )
 
-set(SDL_JNI_CHECK "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/checks/check-sdl-jni.ps1")
+if(CMAKE_HOST_WIN32)
+    set(SDL_JNI_CHECK "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/checks/check-sdl-jni.ps1")
+    set(SDL_JNI_COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File "${SDL_JNI_CHECK}" -SdlSourcePath)
+else()
+    find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
+    set(SDL_JNI_CHECK "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/checks/check-sdl-jni.py")
+    set(SDL_JNI_COMMAND "${Python3_EXECUTABLE}" "${SDL_JNI_CHECK}")
+endif()
 file(GLOB SDL_JAVA_BINDINGS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../app/src/main/java/org/libsdl/app/*.java")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${SDL_JNI_CHECK}"
@@ -73,7 +80,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     ${SDL_JAVA_BINDINGS}
 )
 execute_process(
-    COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File "${SDL_JNI_CHECK}" -SdlSourcePath "${SDL3_SOURCE_DIR}"
+    COMMAND ${SDL_JNI_COMMAND} "${SDL3_SOURCE_DIR}"
     RESULT_VARIABLE SDL_JNI_CHECK_RESULT
     OUTPUT_VARIABLE SDL_JNI_CHECK_OUTPUT
     ERROR_VARIABLE SDL_JNI_CHECK_ERROR

@@ -26,7 +26,7 @@ import app.com.tmlpocket.feature.mods.ModRepository.Companion.strings
 import app.com.tmlpocket.feature.mods.WorkshopContentInstaller
 import app.com.tmlpocket.feature.patches.PatchRepository
 import app.com.tmlpocket.feature.releases.TmlRelease
-import app.com.tmlpocket.feature.releases.TmlReleasePage
+import app.com.tmlpocket.feature.releases.readReleaseCatalog
 import app.com.tmlpocket.feature.releases.TmlReleaseSource
 import app.com.tmlpocket.feature.releases.TmlReleaseClient
 import app.com.tmlpocket.feature.renderers.AndroidRendererPluginPackageSource
@@ -63,14 +63,15 @@ internal class LauncherController(private val context: Context) {
     private fun currentInstallation() = installer.installation(instances.versionId())
     private var migratedTouchMod: File? = null
     private val patches = PatchRepository(File(context.filesDir, "patches"))
-    private val client = TmlReleaseClient(TmlReleaseSource.forCountry(
+    private val client get() = TmlReleaseClient(TmlReleaseSource.forCountry(
         runCatching { context.getSystemService(TelephonyManager::class.java)?.networkCountryIso }.getOrNull(),
         Resources.getSystem().configuration.locales[0].country,
     ))
-    private val releases = linkedMapOf<String, TmlRelease>()
+    private val releases = java.util.concurrent.ConcurrentHashMap<String, TmlRelease>()
     private val stores = StoreRepository(context)
     private val steamDetails = SteamGameDetailsClient(File(context.cacheDir, "steam-details"))
     private val detailsWorker = Executors.newSingleThreadExecutor()
+    private val workshopReadWorker = Executors.newFixedThreadPool(2)
     private val modUpdateWorker = Executors.newSingleThreadExecutor()
     private val filesWorker = Executors.newSingleThreadExecutor()
     private val fileBrowser = FileBrowserAccess(context)
@@ -166,7 +167,17 @@ internal class LauncherController(private val context: Context) {
     }
 
     fun request(name: String, params: JSONObject, reply: (Result<Any>) -> Unit) {
-        if (name in setOf("files.roots", "files.list", "files.image", "files.export", "mods.icons", "import", "controls.read", "controls.packs.read", "controls.packs.list", "controls.packs.preview")) {
+        if (name in setOf("releases", "workshop.query", "workshop.details", "store.gog.installers")) {
+            if (!closed) workshopReadWorker.execute {
+                val result = runCatching {
+                    if (name == "releases") readReleaseCatalog(params, client, releases) { closed }
+                    else stores.request(name.removePrefix("store."), params, { closed })
+                }
+                main.post { if (!closed) reply(result) }
+            }
+            return
+        }
+        if (name in setOf("files.roots", "files.list", "files.image", "files.export", "mods.icons", "textures.list", "import", "controls.read", "controls.packs.read", "controls.packs.list", "controls.packs.preview")) {
             if (!closed)
                 filesWorker.execute {
                     if (name == "import") {
@@ -195,6 +206,10 @@ internal class LauncherController(private val context: Context) {
                                     "files.roots" -> fileBrowser.status()
                                     "files.list" -> fileBrowser.repository().list(params)
                                     "files.image" -> fileBrowser.image(params)
+                                    "textures.list" -> {
+                                        check(params.getString("instance") == instances.activeId()) { "实例已切换，请刷新列表" }
+                                        app.com.tmlpocket.feature.mods.DownloadedTextures(gameStorage.userData()).list()
+                                    }
                                     "mods.icons" -> mods.icons(params.getJSONArray("ids").strings())
                                     "controls.read" -> mobileControls.read()
                                     "controls.packs.read" -> controlPacks.readForEdit(params.getString("id"), mobileControls)
@@ -343,7 +358,7 @@ internal class LauncherController(private val context: Context) {
             }
         }
         if (busy) {
-            if (name == "state") reply(Result.success(snapshot()))
+            if (name == "state" || name == "refresh") reply(Result.success(snapshot()))
             else reply(Result.failure(IllegalStateException("已有任务正在执行，请等待或取消")))
             return
         }
@@ -366,11 +381,10 @@ internal class LauncherController(private val context: Context) {
                     "backups.delete",
                     "mods.enable",
                     "mods.delete",
+                    "textures.manage",
                     "packs.apply",
                     "patches.toggle",
                     "patches.delete",
-                    "workshop.query",
-                    "workshop.details",
                     "workshop.download",
                     "controls.save",
                     "controls.packs.edit",
@@ -474,8 +488,7 @@ internal class LauncherController(private val context: Context) {
                 "store.steam.logout",
                 "store.gog.auth",
                 "store.gog.login",
-                "store.gog.logout",
-                "store.gog.installers" ->
+                "store.gog.logout" ->
                     stores.request(name.removePrefix("store."), params, cancelled, ::progress)
                 "store.steam.download",
                 "store.gog.download" -> {
@@ -524,47 +537,6 @@ internal class LauncherController(private val context: Context) {
                             ?: installer.installedVersions().firstOrNull { it.available }?.id)
                     }
                     true
-                }
-                "releases" -> {
-                    var catalogClient = when (params.optString("source", "auto")) {
-                        "auto" -> client
-                        "gitee" -> TmlReleaseClient(TmlReleaseSource.GITEE)
-                        "github" -> TmlReleaseClient(TmlReleaseSource.GITHUB)
-                        else -> error("无效的 tModLoader 下载源")
-                    }
-                    val number = params.optInt("page", 1)
-                    var pinnedOnly = false
-                    val page = try {
-                        catalogClient.releases(number, cancelled)
-                    } catch (first: java.io.IOException) {
-                        if (number != 1 || cancelled() || Thread.currentThread().isInterrupted) throw first
-                        val alternate = TmlReleaseClient(TmlReleaseSource.entries.first { it != catalogClient.source })
-                        try {
-                            alternate.releases(1, cancelled).also { catalogClient = alternate }
-                        } catch (second: java.io.IOException) {
-                            if (cancelled() || Thread.currentThread().isInterrupted) throw second
-                            pinnedOnly = true
-                            TmlReleasePage(listOf(catalogClient.source.defaultRelease()), false)
-                        }
-                    }
-                    page.releases.forEach { releases[catalogClient.source.key(it.id)] = it }
-                    JSONObject()
-                        .put("source", catalogClient.source.name.lowercase())
-                        .put("pinnedOnly", pinnedOnly)
-                        .put("hasMore", page.hasMore)
-                        .put(
-                            "releases",
-                            JSONArray(
-                                page.releases.map {
-                                    JSONObject()
-                                        .put("id", catalogClient.source.key(it.id))
-                                        .put("tag", it.tag)
-                                        .put("name", it.name)
-                                        .put("preview", it.preview)
-                                        .put("size", it.size)
-                                }
-                            ),
-                        )
                 }
                 "download" -> {
                     val key = params.getString("id")
@@ -615,6 +587,12 @@ internal class LauncherController(private val context: Context) {
                         JSONObject().put("missingDependencies", JSONObject(missing.versions))
                     }
                 }
+                "textures.manage" -> {
+                    check(params.getString("instance") == instances.activeId()) { "实例已切换，请刷新列表" }
+                    app.com.tmlpocket.feature.mods.DownloadedTextures(gameStorage.userData()).manage(
+                        params.getString("file"), params.getBoolean("archived"), params.getString("action"),
+                    )
+                }
                 "mods.delete" -> {
                     mods.delete(params.getString("id"))
                     true
@@ -641,8 +619,6 @@ internal class LauncherController(private val context: Context) {
                     patches.delete(params.getString("id"))
                     true
                 }
-                "workshop.query",
-                "workshop.details" -> stores.request(name, params, cancelled, ::progress)
                 "workshop.download" -> {
                     val result = stores.request(name, params, cancelled, ::progress) as JSONObject
                     val root = File(context.cacheDir, "store-downloads").canonicalFile
@@ -673,6 +649,7 @@ internal class LauncherController(private val context: Context) {
                                 params.optString("minimumVersion").ifEmpty { null },
                             )
                         JSONObject().put("modId", modId ?: JSONObject.NULL)
+                            .put("downloadedBytes", result.optLong("downloadedBytes", -1))
                     } finally {
                         directory.deleteRecursively()
                     }
@@ -811,6 +788,7 @@ internal class LauncherController(private val context: Context) {
                             "terraria-gog",
                             "tml",
                             "mod",
+                            "texture",
                             "patch",
                             "pack",
                         )
@@ -824,7 +802,7 @@ internal class LauncherController(private val context: Context) {
                 try {
                     val limit =
                         when (kind) {
-                            "mod" -> 1024L * 1024 * 1024
+                            "mod", "texture" -> 1024L * 1024 * 1024
                             "patch",
                             "pack" -> 1024L * 1024
                             else -> 8L * 1024 * 1024 * 1024
@@ -893,6 +871,7 @@ internal class LauncherController(private val context: Context) {
                                 archive.delete()
                             }
                         }
+                        "texture" -> app.com.tmlpocket.feature.mods.DownloadedTextures(gameStorage.userData()).importZip(file)
                         "mod" -> mods.importFile(file)
                         "patch" -> patches.importFile(file)
                         "pack" -> {
@@ -932,6 +911,7 @@ internal class LauncherController(private val context: Context) {
         cancellation.set(true)
         launchWorker.shutdownNow()
         worker.shutdownNow()
+        workshopReadWorker.shutdownNow()
         detailsWorker.shutdownNow()
         modUpdateWorker.shutdownNow()
         filesWorker.shutdownNow()
@@ -958,17 +938,16 @@ internal class LauncherController(private val context: Context) {
         val token = AtomicBoolean(false)
         cancellation = token
         emit()
-        val browsingWorkshop = name in setOf("workshop.query", "workshop.details")
         var refreshModsOnly = name == "mods.enable" && data.has("activeInstance")
         worker.execute {
             var result = runCatching {
                 val cancelled = { token.get() || Thread.currentThread().isInterrupted }
-                if (!browsingWorkshop && !gameRunning() && !gameStorage.sharedEnabled && gameStorage.granted && name != "storage.enable") {
+                if (!gameRunning() && !gameStorage.sharedEnabled && gameStorage.granted && name != "storage.enable") {
                     progress("正在准备共享游戏目录…", -1)
                     refreshModsOnly = false
                     gameStorage.enableShared(cancelled)
                 }
-                if (!refreshModsOnly && !browsingWorkshop && !gameRunning() && name != "storage.enable") gameStorage.preparePackages(cancelled, ::progress)
+                if (!refreshModsOnly && !gameRunning() && name != "storage.enable") gameStorage.preparePackages(cancelled, ::progress)
                 action(cancelled)
             }
             // A failed transfer touched only staging files. Avoid recovery writes
@@ -978,7 +957,7 @@ internal class LauncherController(private val context: Context) {
             }
             val refreshed = runCatching {
                 when {
-                    browsingWorkshop || failedDuringTransfer || concurrentLaunch != null || handedOff -> null
+                    failedDuringTransfer || concurrentLaunch != null || handedOff -> null
                     refreshModsOnly -> JSONObject().put("mods", mods.list())
                     else -> readState()
                 }
@@ -1047,14 +1026,11 @@ internal class LauncherController(private val context: Context) {
                     if (total > 0) (done * 100 / total).toInt() else -1)
             }
         }
-        try {
-            return fetch(client, release)
-        } catch (e: TmlReleaseClient.DownloadException) {
-            if (release.tag != TmlReleaseSource.DEFAULT_TAG || cancelled() ||
-                e.reason !in setOf(TmlReleaseClient.DownloadError.NETWORK, TmlReleaseClient.DownloadError.HTTP)) throw e
-            val other = TmlReleaseClient(TmlReleaseSource.entries.first { it != client.source })
-            return fetch(other, other.source.defaultRelease())
+        val asset = java.net.URI(release.downloadUrl)
+        require(asset.scheme == "https" && asset.host.equals(java.net.URI(client.source.defaultRelease().downloadUrl).host, ignoreCase = true)) {
+            "发行包地址与所选下载源不一致，请刷新版本列表"
         }
+        return fetch(client, release)
     }
 
     private fun readState(): JSONObject {
@@ -1167,7 +1143,8 @@ internal class LauncherController(private val context: Context) {
 
     private fun progress(text: String, value: Int) {
         val now = System.nanoTime()
-        if (value != 100 && now - lastProgressNanos < 100_000_000) return
+        val finalWorkshopBytes = value == 90 && text.startsWith("正在下载工坊内容 · ")
+        if (value != 100 && !finalWorkshopBytes && now - lastProgressNanos < 100_000_000) return
         lastProgressNanos = now
         val translated =
             when {

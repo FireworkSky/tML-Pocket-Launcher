@@ -56,6 +56,7 @@ export function Announcements() {
 
 function NewsPanel({ locale }: { locale: LauncherLocale }) {
   const { t } = useTranslation();
+  const english = locale === 'en';
   const cacheKey = 'launcher.news.v1.' + locale;
   const [items, setItems] = useState(() => readCache(cacheKey));
   const [failed, setFailed] = useState(false);

@@ -670,6 +670,10 @@ class MainActivity : Activity() {
                                     gogRequestId = id
                                     startActivityForResult(
                                         Intent(this, GogLoginActivity::class.java)
+                                             .putExtra("viewportWidth", web.width)
+                                             .putExtra("viewportHeight", web.height)
+                                             .putExtra("widthFraction", params.optDouble("widthFraction", 0.78).coerceIn(0.2, 0.96))
+                                             .putExtra("heightFraction", params.optDouble("heightFraction", 0.88).coerceIn(0.25, 0.94))
                                             .putExtra(
                                                 "url",
                                                 (value as JSONObject).getString("url"),

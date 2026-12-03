@@ -11,6 +11,7 @@ internal sealed class GogSession
 {
     private static readonly JsonObject Client = JsonNode.Parse(typeof(GogSession).Assembly.GetManifestResourceStream("MobileLauncher.Stores.GogClient.json")!)!.AsObject();
     private readonly HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(60) };
+    private readonly SemaphoreSlim sessionGate = new(1, 1);
     private string accessToken = "", refreshToken = "", account = "", product = "";
     private DateTimeOffset expires;
     private string Text(string key) => Client[key]!.GetValue<string>();
@@ -18,6 +19,13 @@ internal sealed class GogSession
         "&redirect_uri=" + Uri.EscapeDataString(Text("redirectUri")) + "&response_type=code&layout=default&brand=gog&state=" + Uri.EscapeDataString(state);
 
     public JsonObject Snapshot(bool credentials = false)
+    {
+        sessionGate.Wait();
+        try { return SnapshotLocked(credentials); }
+        finally { sessionGate.Release(); }
+    }
+
+    private JsonObject SnapshotLocked(bool credentials)
     {
         var result = new JsonObject
         {
@@ -31,6 +39,13 @@ internal sealed class GogSession
     }
 
     public async Task LoginAsync(string value, bool refresh, CancellationToken ct)
+    {
+        await sessionGate.WaitAsync(ct);
+        try { await LoginLockedAsync(value, refresh, ct); }
+        finally { sessionGate.Release(); }
+    }
+
+    private async Task LoginLockedAsync(string value, bool refresh, CancellationToken ct)
     {
         var query = new Dictionary<string, string>
         {
@@ -49,13 +64,13 @@ internal sealed class GogSession
         var user = await JsonAsync("https://embed.gog.com/userData.json", true, ct);
         account = user["username"]?.GetValue<string>() ?? "GOG";
         try { await CheckOwnedAsync(ct); }
-        catch { Logout(); throw; }
+        catch { ClearSessionLocked(); throw; }
     }
 
     private async Task EnsureTokenAsync(CancellationToken ct)
     {
         if (accessToken.Length == 0) throw new InvalidOperationException("请先登录 GOG");
-        if (expires < DateTimeOffset.UtcNow.AddMinutes(1)) await LoginAsync(refreshToken, true, ct);
+        if (expires < DateTimeOffset.UtcNow.AddMinutes(1)) await LoginLockedAsync(refreshToken, true, ct);
     }
 
     private async Task CheckOwnedAsync(CancellationToken ct)
@@ -72,6 +87,13 @@ internal sealed class GogSession
     }
 
     public async Task<JsonArray> InstallersAsync(CancellationToken ct)
+    {
+        await sessionGate.WaitAsync(ct);
+        try { return await InstallersLockedAsync(ct); }
+        finally { sessionGate.Release(); }
+    }
+
+    private async Task<JsonArray> InstallersLockedAsync(CancellationToken ct)
     {
         await EnsureTokenAsync(ct);
         await CheckOwnedAsync(ct);
@@ -100,11 +122,18 @@ internal sealed class GogSession
 
     public async Task<string> DownloadAsync(string id, string root, Action<string, int> progress, CancellationToken ct)
     {
-        var installers = await InstallersAsync(ct);
-        var installer = installers.FirstOrDefault(n => n?["id"]?.ToString() == id) ?? throw new ArgumentException("所选 GOG 版本已失效，请刷新列表");
-        var downlinkUrl = installer["downlink"]?.GetValue<string>() ?? throw new IOException("GOG 未返回下载链接");
-        var link = await JsonAsync(downlinkUrl, true, ct);
-        var url = link["downlink"]?.GetValue<string>() ?? throw new IOException("GOG 下载授权失败");
+        JsonNode installer;
+        string url;
+        await sessionGate.WaitAsync(ct);
+        try
+        {
+            var installers = await InstallersLockedAsync(ct);
+            installer = installers.FirstOrDefault(n => n?["id"]?.ToString() == id) ?? throw new ArgumentException("所选 GOG 版本已失效，请刷新列表");
+            var downlinkUrl = installer["downlink"]?.GetValue<string>() ?? throw new IOException("GOG 未返回下载链接");
+            var link = await JsonAsync(downlinkUrl, true, ct);
+            url = link["downlink"]?.GetValue<string>() ?? throw new IOException("GOG 下载授权失败");
+        }
+        finally { sessionGate.Release(); }
         var directory = Path.Combine(root, "gog-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         var downloaded = directory + ".sh";
@@ -261,5 +290,12 @@ internal sealed class GogSession
         throw new IOException("GOG 重定向次数过多");
     }
     private static bool Allowed(string host, string domain) => host == domain || host.EndsWith("." + domain, StringComparison.Ordinal);
-    public void Logout() { accessToken = ""; refreshToken = ""; account = ""; product = ""; }
+    public void Logout()
+    {
+        sessionGate.Wait();
+        try { ClearSessionLocked(); }
+        finally { sessionGate.Release(); }
+    }
+
+    private void ClearSessionLocked() { accessToken = ""; refreshToken = ""; account = ""; product = ""; }
 }

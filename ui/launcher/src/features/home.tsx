@@ -38,9 +38,9 @@ export function useWorkspaceActions() {
       drawer: true,
     });
   const openTool = (id: Tool) => {
-    if (id === 'mods' || id === 'patches') navigate(id);
-    else if (id === 'browse' || id === 'packs') {
-      update((current) => ({ ...current, modTab: id }));
+    if (id === 'patches') navigate(id);
+    else if (id === 'mods' || id === 'browse' || id === 'packs') {
+      update((current) => ({ ...current, modTab: id === 'mods' ? 'installed' : id }));
       navigate('mods');
     } else if (id === 'controls' && nativeMode) {
       actions.openWorkspace('control-packs');

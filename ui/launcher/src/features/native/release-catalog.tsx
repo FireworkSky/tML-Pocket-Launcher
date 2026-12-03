@@ -1,3 +1,4 @@
+import { LabeledSelect } from '../../components/form-controls';
 import { ItemGrid } from '../../components/item-grid';
 import { useEffect, useRef, useState } from 'react';
 import { Badge, Button, EmptyState, Icon, IconButton } from '../../components/ui';
@@ -8,9 +9,7 @@ import { useLauncher } from '../../state/launcher';
 import { useNativeActions } from './actions';
 import { useDownloads } from './download-state';
 import {
-  ResourceBrowserLayout,
   ResourceSearch,
-  ResourceSelect,
   ResourceReset,
 } from './resource-layout';
 
@@ -27,14 +26,14 @@ function savedReleaseSource(): SourceChoice {
   return 'auto';
 }
 
-export function NativeReleaseCatalog() {
+export function NativeReleaseCatalog({ embedded = false }: { embedded?: boolean }) {
   const { t, locale } = useTranslation();
   const launcher = useLauncher();
   const { nativeState, closeDialog, openDialog } = launcher;
   const { installedVersions, importInfo } = useNativeActions(launcher);
   const downloads = useDownloads();
   const [sourceChoice, setSourceChoice] = useState(savedReleaseSource);
-  const regionalSource = nativeState?.releaseSource;
+  const [resolvedSource, setResolvedSource] = useState<string>();
   const [items, setItems] = useState<NativeRelease[]>([]);
   const [page, setPage] = useState(1);
   const pageSource = useRef<SourceChoice>(sourceChoice);
@@ -44,6 +43,9 @@ export function NativeReleaseCatalog() {
   const [failure, setFailure] = useState<Error | string>();
   const failureMessage = failure instanceof Error ? t(failure.message) : failure && t(failure);
   const [channel, setChannel] = useState('all');
+  const [expanded, setExpanded] = useState(false);
+  const requested = useRef(false);
+  const bodyId = embedded ? 'game-release-downloads' : 'catalog-release-downloads';
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('latest');
   const pending = useRef(false);
@@ -63,6 +65,7 @@ export function NativeReleaseCatalog() {
       });
       if (token !== generation.current) return;
       pageSource.current = result.source;
+      setResolvedSource(result.source === 'gitee' ? 'Gitee' : 'GitHub');
       setPinnedOnly(result.pinnedOnly);
       setItems((old) => {
         const previous = replace ? [] : old;
@@ -84,16 +87,23 @@ export function NativeReleaseCatalog() {
     }
   };
   useEffect(() => {
-    void load(1);
     return () => {
       generation.current++;
       pending.current = false;
     };
   }, []);
+  const toggleDownloads = () => {
+    setExpanded(!expanded);
+    if (!expanded && !requested.current) {
+      requested.current = true;
+      void load(1);
+    }
+  };
   const changeSource = (value: string) => {
     if (value !== 'auto' && value !== 'gitee' && value !== 'github') return;
-    if (sourceChoice === value || pending.current || nativeState?.busy) return;
+    if (sourceChoice === value || pending.current) return;
     setSourceChoice(value);
+    setResolvedSource(undefined);
     setItems([]);
     setMore(false);
     setPage(1);
@@ -149,9 +159,10 @@ export function NativeReleaseCatalog() {
       ),
     });
   return (
-    <ResourceBrowserLayout
-      title={t('tModLoader 发行版本')}
-      summary={t(
+    <section className="release-catalog-inline" aria-label={t('tModLoader 发行版本')}>
+      <div className="release-sticky-tools">
+      <header className="release-catalog-heading" data-expanded={expanded}>
+        <div><h2>{t('tModLoader 发行版本')}</h2><p role="status">{requested.current && t(
         more
           ? '{matches} 个匹配 · 已加载 {loaded} 个版本，可继续加载'
           : '{matches} 个匹配 · 已加载 {loaded} 个版本',
@@ -159,10 +170,23 @@ export function NativeReleaseCatalog() {
           matches: visible.length.toLocaleString(locale),
           loaded: items.length.toLocaleString(locale),
         },
-      )}
-      toolbar={
-        <>
-          <div className="resource-channels" role="group" aria-label={t('发行通道')}>
+      )}</p></div>
+        {expanded && <ResourceSearch
+          label={t('搜索游戏版本')}
+          value={query}
+          onChange={setQuery}
+          placeholder={t('版本号或发行名称')}
+        />}
+                  {expanded && <IconButton
+            symbol="refresh"
+            label={t('刷新版本列表')}
+            disabled={loading}
+            onClick={() => void load(1, true)}
+          />}
+        <Button className="release-disclosure" aria-expanded={expanded} aria-controls={bodyId}
+          onClick={toggleDownloads}>{t(expanded ? '收起下载' : '展开下载')}</Button>
+      </header>
+      {expanded && <div className="release-filter-line" role="group" aria-label={t('搜索与筛选')}>
             {[
               ['all', '全部'],
               ['stable', '稳定版'],
@@ -178,24 +202,7 @@ export function NativeReleaseCatalog() {
                 {t(label)}
               </Button>
             ))}
-          </div>
-          <IconButton
-            symbol="refresh"
-            label={t('刷新版本列表')}
-            disabled={loading || nativeState?.busy}
-            onClick={() => void load(1, true)}
-          />
-        </>
-      }
-      filters={
-        <>
-          <ResourceSearch
-            label={t('搜索游戏版本')}
-            value={query}
-            onChange={setQuery}
-            placeholder={t('版本号或发行名称')}
-          />
-          <ResourceSelect
+          <LabeledSelect className="release-filter-label"
             label={t('排序方式')}
             value={sort}
             onChange={setSort}
@@ -205,28 +212,30 @@ export function NativeReleaseCatalog() {
               ['name', t('版本号')],
             ]}
           />
-          <ResourceSelect
+          <LabeledSelect className="release-filter-label"
             label={t('版本来源')}
             value={sourceChoice}
             onChange={changeSource}
-            disabled={loading || nativeState?.busy}
+            disabled={loading}
             options={[
               [
                 'auto',
-                regionalSource
-                  ? t('按地区自动（{source}）', { source: regionalSource })
+                sourceChoice === 'auto' && resolvedSource
+                  ? t('按地区自动（{source}）', { source: resolvedSource })
                   : t('按地区自动'),
               ],
               ['gitee', 'Gitee'],
               ['github', 'GitHub'],
             ]}
           />
-          <Button onClick={() => importInfo('tml')}>{t('导入 ZIP')}</Button>
-          <Button onClick={installedVersions}>{t('管理已安装版本')}</Button>
-          <ResourceReset onClick={reset} />
-        </>
-      }
-    >
+      </div>}
+      </div>
+      <div className="catalog-fold" id={bodyId} data-open={expanded} inert={!expanded} aria-hidden={!expanded}>
+        <div className="catalog-fold-clip"><div className="release-download-body">
+      {!embedded && <div className="resource-pack-actions">
+        <Button onClick={installedVersions}>{t('版本管理')}</Button>
+        <Button onClick={() => importInfo('tml')}>{t('导入 ZIP')}</Button>
+      </div>}
       {pinnedOnly && (
         <p role="status">{t('在线版本目录暂不可用，可下载以下兼容版本或导入 ZIP。')}</p>
       )}
@@ -234,7 +243,7 @@ export function NativeReleaseCatalog() {
         <div className="resource-catalog-error" role="alert">
           <p>{failureMessage}</p>
           <Button
-            disabled={loading || nativeState?.busy}
+            disabled={loading}
             onClick={() => void load(retryRequest.current.page, retryRequest.current.replace)}
           >
             {t('重试')}
@@ -269,7 +278,7 @@ export function NativeReleaseCatalog() {
               <span className="resource-provider">
                 {release.id.startsWith('gitee-') ? 'Gitee' : 'GitHub'}
               </span>
-              <Button disabled={nativeState?.busy} onClick={() => install(release)}>
+              <Button onClick={() => install(release)}>
                 <Icon name="download" />
                 {t(locale !== 'zh-CN' ? '下载此版本' : '下载')}
               </Button>
@@ -297,12 +306,14 @@ export function NativeReleaseCatalog() {
       {more && !failureMessage && (
         <Button
           className="resource-load-more"
-          disabled={loading || nativeState?.busy}
+          disabled={loading}
           onClick={() => void load(page)}
         >
           {t('加载更多')}
         </Button>
       )}
-    </ResourceBrowserLayout>
+        </div></div>
+      </div>
+    </section>
   );
 }
