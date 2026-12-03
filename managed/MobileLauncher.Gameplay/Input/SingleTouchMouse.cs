@@ -38,17 +38,21 @@ internal sealed class SingleTouchMouse
         }
     }
 
-    internal (Vector2 Position, bool Pressed) Sample()
+    internal (Vector2 Position, bool Pressed)? Sample()
     {
         // Terraria compares consecutive mouse states. Keep both edges even for a
-        // tap that starts and finishes between two PlayerInput updates.
+        // tap that starts and finishes between two PlayerInput updates, then yield
+        // once idle so external gamepad navigation is not overwritten.
         if (edges.First is { } edge) {
             (pointer, pressed) = edge.Value;
             edges.RemoveFirst();
+            return (pointer, pressed);
         }
-        else if (finger.HasValue)
+        if (finger.HasValue) {
             pointer = latestPosition;
-        return (pointer, pressed);
+            return (pointer, pressed);
+        }
+        return pressed ? (pointer, pressed) : null;
     }
 
     internal void Reset(Vector2 position = default)

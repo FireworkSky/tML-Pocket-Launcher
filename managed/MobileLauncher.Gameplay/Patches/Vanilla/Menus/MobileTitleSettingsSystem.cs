@@ -33,7 +33,7 @@ internal sealed class MobileTitleSettingsSystem : MobileSystem
 	private static readonly RasterizerState rowsClip = new() { ScissorTestEnable = true, CullMode = CullMode.None };
 	private static string T(string key) => MobileSettingsCatalog.Text(key);
 
-	internal static bool Active => active && !Main.dedServ && Main.gameMenu && Main.menuMode == 0;
+	internal static bool Active => active && !Main.dedServ && Main.gameMenu && Main.menuMode == 0 && !Terraria.GameInput.PlayerInput.UsingGamepad;
 
 	public override void OnWorldUnload() => Close();
 

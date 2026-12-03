@@ -258,7 +258,7 @@ internal static class MobileTouchInput
             || mouse.MiddleButton == ButtonState.Pressed
             || mouse.ScrollWheelValue != lastScrollWheel;
         if (scratchResult.Count > 0) UsingTouch = true;
-        else if (hardwareMouseEvent) UsingTouch = false;
+        else if (hardwareMouseEvent || PlayerInput.UsingGamepad) UsingTouch = false;
         lastMousePosition = mousePosition;
         lastScrollWheel = mouse.ScrollWheelValue;
         return scratchResult.Count == 0 ? emptyTouches : new TouchCollection(scratchResult.ToArray());

@@ -519,13 +519,13 @@ internal static partial class MobileJoystickInput
 		&& !Main.mapFullscreen && !Main.ingameOptionsWindow && !Main.inFancyUI && !Main.editChest && !Main.editSign
 		&& !Main.hairWindow && !Main.CreativeMenu.Enabled && !Main.LocalPlayer.creativeInterface
 		&& !Main.LocalPlayer.tileEntityAnchor.InUse && Main.LocalPlayer.talkNPC < 0
-		&& !Main.LocalPlayer.dead && !Main.LocalPlayer.ghost && !PlayerInput.UsingGamepadUI
+		&& !Main.LocalPlayer.dead && !Main.LocalPlayer.ghost && !PlayerInput.UsingGamepad
 		&& !MobileMenuSystem.EditingInterfaceLayout && !MobileMenuSystem.EditingCustomControls
 		&& MobileJoystickConfig.Instance?.EnableMobileControls == true;
 
 	internal static bool ShouldUseControls(MobileJoystickConfig config)
 	{
-		if (config == null || !config.EnableMobileControls || StargazingTouch.Active) {
+		if (config == null || !config.EnableMobileControls || PlayerInput.UsingGamepad || StargazingTouch.Active) {
 			return false;
 		}
 

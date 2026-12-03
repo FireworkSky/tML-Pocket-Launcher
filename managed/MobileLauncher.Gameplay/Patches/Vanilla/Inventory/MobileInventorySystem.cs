@@ -35,7 +35,7 @@ public partial class MobileInventorySystem : MobileSystem
 	private static bool SpecialEditor => Main.CreativeMenu.Enabled || Main.LocalPlayer.creativeInterface
 		|| RequiresNativeTileInventory() || Main.hairWindow || Main.editChest || Main.editSign;
 	private static bool MobileShop => Main.npcShop > 0 && Main.LocalPlayer.talkNPC >= 0;
-	internal static bool CanEditMobileInventory => Enabled && !PlayerInput.UsingGamepadUI && !Instance.nativeView && !SpecialEditor;
+	internal static bool CanEditMobileInventory => Enabled && !PlayerInput.UsingGamepad && !Instance.nativeView && !SpecialEditor;
 	internal static bool Active => Main.playerInventory && !Main.gameMenu && !Main.ingameOptionsWindow && !Main.inFancyUI
 		&& CanEditMobileInventory && !MobileMenuSystem.EditingInterfaceLayout;
 	internal static bool BlocksControl(Vector2 point) => Active && Instance.HitArea(point);

@@ -98,7 +98,7 @@ class GameActivity : SDLActivity() {
                 ::handleGameBack,
             )
         }
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         enterImmersiveMode()
         if (mBrokenLibraries) return
         // Present a focusable window before Android waits for the first SDL buffer.
@@ -166,9 +166,9 @@ class GameActivity : SDLActivity() {
         }
     }
 
-    // SDL's resizable desktop window and managed bridge must not re-enable sensor rotation.
+    // Keep the game locked to landscape while allowing 180-degree landscape sensor flips.
     override fun setRequestedOrientation(requestedOrientation: Int) {
-        super.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)
+        super.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
     }
 
     override fun sendCommand(command: Int, data: Any?): Boolean =

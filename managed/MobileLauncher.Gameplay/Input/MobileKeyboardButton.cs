@@ -31,7 +31,7 @@ internal static class MobileKeyboardButton
         var config = MobileJoystickConfig.Instance;
         if (HiddenInInventory) return;
         if (config?.EnableMobileControls != true || !config.EnableTouchInput || config.HideGameControls ||
-            !Main.hasFocus || MobileMenuSystem.UsesDirectEditorTouch) return;
+            PlayerInput.UsingGamepad || !Main.hasFocus || MobileMenuSystem.UsesDirectEditorTouch) return;
         var preset = MobileJoystickLayout.GetCustomPreset(config);
         if (preset?.Controls == null) return;
         int width = PlayerInput.RealScreenWidth, height = PlayerInput.RealScreenHeight;

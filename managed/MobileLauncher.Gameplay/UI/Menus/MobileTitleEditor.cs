@@ -53,7 +53,7 @@ internal static class MobileTitleEditor
 	internal static void Update()
 	{
 		bool available = Main.gameMenu && Main.hasFocus && visible.HasValue && Main.menuMode == menuMode &&
-			!PlayerInput.WritingText && !PlayerInput.UsingGamepadUI;
+			!PlayerInput.WritingText && !PlayerInput.UsingGamepad;
 		if (TakeRequest(available && !Active ? 1 : 0) != 0) Open();
 		if (!Active) return;
 		if (!Main.gameMenu || Main.menuMode != menuMode) { Close(); return; }
