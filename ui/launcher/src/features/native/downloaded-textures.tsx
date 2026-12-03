@@ -1,3 +1,4 @@
+import { rankTitles } from '../../domain/title-search';
 import { useEffect, useState } from 'react';
 import { ItemGrid } from '../../components/item-grid';
 import { Badge, Button, EmptyState, Icon, Switch } from '../../components/ui';
@@ -85,8 +86,7 @@ function TextureList({ instance, query, clearSearch }: SearchProps & { instance:
         <Button variant="primary" onClick={() => { closeDialog(); void manage(item, 'delete'); }}>{t('删除')}</Button></>,
     });
   }
-  const needle = query.trim().toLocaleLowerCase();
-  const visible = items.filter(item => `${item.title} ${item.author} ${item.file}`.toLocaleLowerCase().includes(needle));
+  const visible = rankTitles(items, query, item => item.title, item => `${item.author} ${item.file}`);
   const locked = working || loading || nativeState?.busy;
   if (error) return <div role="alert">{t(error)} <Button onClick={refresh}>{t('重试')}</Button></div>;
   if (loading) return <p role="status">{t('正在读取…')}</p>;

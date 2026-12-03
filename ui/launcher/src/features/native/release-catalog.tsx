@@ -101,7 +101,7 @@ export function NativeReleaseCatalog({ embedded = false }: { embedded?: boolean 
   };
   const changeSource = (value: string) => {
     if (value !== 'auto' && value !== 'gitee' && value !== 'github') return;
-    if (sourceChoice === value || pending.current || nativeState?.busy) return;
+    if (sourceChoice === value || pending.current) return;
     setSourceChoice(value);
     setResolvedSource(undefined);
     setItems([]);
@@ -180,7 +180,7 @@ export function NativeReleaseCatalog({ embedded = false }: { embedded?: boolean 
                   {expanded && <IconButton
             symbol="refresh"
             label={t('刷新版本列表')}
-            disabled={loading || nativeState?.busy}
+            disabled={loading}
             onClick={() => void load(1, true)}
           />}
         <Button className="release-disclosure" aria-expanded={expanded} aria-controls={bodyId}
@@ -216,7 +216,7 @@ export function NativeReleaseCatalog({ embedded = false }: { embedded?: boolean 
             label={t('版本来源')}
             value={sourceChoice}
             onChange={changeSource}
-            disabled={loading || nativeState?.busy}
+            disabled={loading}
             options={[
               [
                 'auto',
@@ -243,7 +243,7 @@ export function NativeReleaseCatalog({ embedded = false }: { embedded?: boolean 
         <div className="resource-catalog-error" role="alert">
           <p>{failureMessage}</p>
           <Button
-            disabled={loading || nativeState?.busy}
+            disabled={loading}
             onClick={() => void load(retryRequest.current.page, retryRequest.current.replace)}
           >
             {t('重试')}
@@ -278,7 +278,7 @@ export function NativeReleaseCatalog({ embedded = false }: { embedded?: boolean 
               <span className="resource-provider">
                 {release.id.startsWith('gitee-') ? 'Gitee' : 'GitHub'}
               </span>
-              <Button disabled={nativeState?.busy} onClick={() => install(release)}>
+              <Button onClick={() => install(release)}>
                 <Icon name="download" />
                 {t(locale === 'en' ? '下载此版本' : '下载')}
               </Button>
@@ -306,7 +306,7 @@ export function NativeReleaseCatalog({ embedded = false }: { embedded?: boolean 
       {more && !failureMessage && (
         <Button
           className="resource-load-more"
-          disabled={loading || nativeState?.busy}
+          disabled={loading}
           onClick={() => void load(page)}
         >
           {t('加载更多')}

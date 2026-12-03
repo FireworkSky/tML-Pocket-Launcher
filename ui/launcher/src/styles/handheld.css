@@ -580,3 +580,32 @@
 }
 .app-shell .topbar:has(.reference-mod-tabs) #screen-action .screen-primary span { display: inline; }
 .app-shell .topbar:has(.reference-mod-tabs) #screen-action .screen-primary svg { width: 16px; height: 16px; }
+
+/* Portrait phones: keep controls readable at the width of one content column. */
+@media (orientation: portrait) and (max-width: 650px) {
+  .app-shell .release-catalog-heading[data-expanded='true'] {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 4px 6px;
+  }
+  .release-catalog-heading[data-expanded='true'] > div:first-child { grid-column: 1 / -1; }
+  .app-shell .release-filter-line { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+  .app-shell .release-filter-line > .resource-channel { grid-column: span 2; }
+  .app-shell .release-filter-line > .release-filter-label { grid-column: span 3; grid-template-columns: minmax(0, 1fr); gap: 1px; }
+  .app-shell .release-filter-line .release-filter-label > span { grid-row: 1; grid-column: 1; }
+  .app-shell .release-filter-line .release-filter-label > .select-trigger { grid-row: 2; grid-column: 1; }
+  .current-tml-version { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 10px; }
+  .current-tml-version .current-tml-switch { grid-column: 1 / -1; margin: 0; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .app-shell .management-tools.native-mod-tools { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.3fr) auto auto; gap: 4px; }
+  .app-shell .management-tools .management-search { grid-column: 1 / -1; width: 100%; min-width: 0; }
+  .app-shell .management-tools .management-search > .filter-group { flex: none; order: 0; }
+  .app-shell .management-tools .management-search > .search-field { max-width: none; min-width: 0; flex: 1; }
+  .app-shell .management-tools > * { order: 0; }
+  .app-shell .management-tools [data-action='mod-sort'], .app-shell .management-tools [data-action='manage-mod-status'] { width: 100%; min-width: 0; order: 0; }
+  .app-shell .management-tools > .icon-button { order: 0; }
+  .app-shell .native-mod-list > .item-grid, .workshop-results-grid > .item-grid { grid-template-columns: minmax(0, 1fr) !important; }
+  .app-shell .native-mod-list > .item-grid > .native-mod-row { aspect-ratio: auto; min-height: 72px; }
+  .workshop-pinned-top { grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
+  .workshop-pinned-top .workshop-search-actions { grid-column: 1 / -1; width: 100%; }
+  .workshop-five-filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 92px), 1fr)) !important; }
+  .workshop-pinned-header .workshop-five-filters .select-trigger { font-size: 12px; }
+}

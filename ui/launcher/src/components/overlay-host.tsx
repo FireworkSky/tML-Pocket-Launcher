@@ -60,7 +60,7 @@ export function OverlayHost() {
           })}
         />
         <Dialog.Content
-          className={`dialog animate-dialog ${dialog.drawer ? 'drawer animate-sheet' : 'animate-modal'} ${dialog.surface === 'files' ? 'file-dialog' : dialog.surface === 'download' ? 'download-dialog' : ''}`}
+          className={`dialog animate-dialog ${dialog.drawer ? 'drawer animate-sheet' : 'animate-modal'} ${dialog.surface === 'files' ? 'file-dialog' : dialog.surface === 'download' ? 'download-dialog' : dialog.surface === 'gog' ? 'gog-dialog' : ''}`}
           data-slot="dialog-content"
           aria-labelledby="dialog-title"
           data-side={dialog.drawer ? (portrait ? 'bottom' : 'right') : undefined}

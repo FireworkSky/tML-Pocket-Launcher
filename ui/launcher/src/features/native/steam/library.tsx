@@ -149,7 +149,7 @@ export function SteamLibraryPage() {
               <dd>{t('下载后自动校验')}</dd>
             </div>
           </dl>
-          {download?.status === 'running' ? (
+          {download && (download.status === 'running' || download.status === 'queued') ? (
             <Button className="steam-primary" onClick={() => downloads.show(download.id)}>
               <Icon name="download" />
               {t('查看下载进度')}
@@ -157,7 +157,7 @@ export function SteamLibraryPage() {
           ) : (
             <Button
               className="steam-primary"
-              disabled={!ready || !account?.owned || nativeState?.busy}
+              disabled={!ready || !account?.owned}
               onClick={startDownload}
             >
               <Icon name="download" />

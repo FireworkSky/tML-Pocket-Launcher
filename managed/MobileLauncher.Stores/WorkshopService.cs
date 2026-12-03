@@ -46,7 +46,8 @@ internal static class WorkshopService
 
         var request = new CPublishedFile_QueryFiles_Request
         {
-            query_type = queryType,
+            // Steam RankedByTextSearch surfaces relevant titles before pagination.
+            query_type = string.IsNullOrWhiteSpace(query.Search) ? queryType : 11u,
             days = query.Days,
             page = query.Page,
             numperpage = query.PageSize,

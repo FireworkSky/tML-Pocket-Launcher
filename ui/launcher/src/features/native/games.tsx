@@ -1,3 +1,4 @@
+import { gogCardDimensions } from './gog';
 import { releaseInfo, releaseChannel } from '../../domain/tml-release';
 import './terraria-library.css';
 import { LabeledSelect, Select } from '../../components/form-controls';
@@ -28,6 +29,37 @@ export function NativeGamesPage() {
   const { openDialog, closeDialog, notify } = launcher;
   const { importFile, installedVersions } = useNativeActions(launcher);
   const [library, setLibrary] = useState<'terraria' | 'tml'>('terraria');
+  const [gogAccount, setGogAccount] = useState<{ phase: string; owned: boolean } | null>(null);
+  const gogOwned = gogAccount?.phase === 'ready' && gogAccount.owned;
+  const openingGog = useRef(false);
+  const [gogPending, setGogPending] = useState(false);
+  const openStoreAccount = async (source: 'steam' | 'gog') => {
+    if (source === 'steam' || gogAccount?.phase === 'ready') {
+      accounts(source);
+      return;
+    }
+    if (openingGog.current) return;
+    openingGog.current = true;
+    setGogPending(true);
+    try {
+      const authorized = await nativeRequest('store.gog.authorize', gogCardDimensions());
+      if (authorized !== false) accounts('gog');
+    } catch (failure) {
+      notify(t(failure instanceof Error ? failure.message : 'GOG 登录失败'));
+    } finally {
+      openingGog.current = false;
+      setGogPending(false);
+    }
+  };
+  useEffect(() => {
+    type Status = { phase: string; owned: boolean };
+    let initial = true;
+    const update = (account: Status) => setGogAccount(account);
+    const changed = (event: Event) => { initial = false; update((event as CustomEvent<Status>).detail); };
+    window.addEventListener('launcher:gog-account', changed);
+    void nativeRequest<{ gog: Status }>('store.status').then(({ gog }) => { if (initial) update(gog); }).catch(() => {});
+    return () => { initial = false; window.removeEventListener('launcher:gog-account', changed); };
+  }, []);
   const detectedPackage = useRef<string | undefined>(undefined);
   const convertInFlight = useRef(false);
   const [startingConversion, setStartingConversion] = useState(false);
@@ -92,7 +124,7 @@ export function NativeGamesPage() {
             variant="primary"
             onClick={() => {
               closeDialog(false);
-              accounts(source);
+              void openStoreAccount(source);
             }}
           >
             {t('登录并下载')}
@@ -177,8 +209,8 @@ export function NativeGamesPage() {
                       </>
                     ) : (
                       <>
-                        <Button className="edition-action" disabled={disabled} onClick={() => accounts(source)}>
-                          <EditionIcon name="login" />{t('登录')} {label}
+                        <Button className="edition-action" disabled={disabled || (source === 'gog' && gogPending)} onClick={() => void openStoreAccount(source)}>
+                          <EditionIcon name="login" />{source === 'gog' && gogOwned ? t('下载游戏资源') : `${t('登录')} ${label}`}
                         </Button>
                         <Button className="edition-action" disabled={disabled} onClick={() => importFile(source === 'steam' ? 'terraria-steam' : 'terraria-gog')}>
                           <EditionIcon name="folder" />{t('本地导入')}

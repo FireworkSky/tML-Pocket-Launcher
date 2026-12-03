@@ -1,3 +1,4 @@
+import { rankTitles } from '../../domain/title-search';
 import { ItemGrid } from '../../components/item-grid';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Badge, Button, EmptyState, Icon } from '../../components/ui';
@@ -253,7 +254,7 @@ function WorkshopCatalog({ appId, scope }: { appId: WorkshopApp; scope?: string 
               seen.add(item.id);
               items.push(item);
             }
-            return { items, total: value.total };
+            return { items: rankTitles(items, filters.search, item => item.title || ''), total: value.total };
           });
           setHasMore(value.items.length > 0 && nextPage * pageSize < value.total);
           setPage(nextPage);

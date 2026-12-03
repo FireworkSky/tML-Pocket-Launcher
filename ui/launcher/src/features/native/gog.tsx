@@ -20,6 +20,18 @@ interface GogInstaller {
   size: number;
 }
 
+export function gogCardDimensions() {
+  const probe = document.createElement('span');
+  probe.className = 'store-login-size-probe';
+  document.body.appendChild(probe);
+  try {
+    const rect = probe.getBoundingClientRect();
+    return { widthFraction: rect.width / window.innerWidth, heightFraction: rect.height / window.innerHeight };
+  } finally {
+    probe.remove();
+  }
+}
+
 export function NativeGogPanel() {
   const { t } = useTranslation();
   const { nativeState } = useLauncher();
@@ -31,6 +43,17 @@ export function NativeGogPanel() {
   const [installers, setInstallers] = useState<GogInstaller[]>([]);
   const [selection, setSelection] = useState('');
   const ready = account?.phase === 'ready';
+  useEffect(() => {
+    if (account) window.dispatchEvent(new CustomEvent('launcher:gog-account', { detail: account }));
+  }, [account]);
+  useEffect(() => {
+    if (!ready || !account?.owned) return;
+    let active = true;
+    nativeRequest<GogInstaller[]>('store.gog.installers').then(items => {
+      if (active) { setInstallers(items); setSelection(items[0]?.id || ''); }
+    }).catch((failure: Error) => { if (active) setError(failure.message); });
+    return () => { active = false; };
+  }, [ready, account?.owned, account?.account]);
   const refresh = async () =>
     setAccount((await nativeRequest<{ gog: GogAccount }>('store.status')).gog);
   useEffect(() => {
@@ -93,7 +116,7 @@ export function NativeGogPanel() {
         <Button
           variant="primary"
           disabled={pending}
-          onClick={() => void run('store.gog.authorize')}
+          onClick={() => void run('store.gog.authorize', gogCardDimensions())}
         >
           {t('打开 GOG 官方登录')}
         </Button>
@@ -102,7 +125,7 @@ export function NativeGogPanel() {
         <>
           <div className="native-store-form">
             <Button
-              disabled={pending || nativeState?.busy}
+              disabled={pending}
               onClick={() => {
                 setPending(true);
                 setError('');
@@ -132,7 +155,7 @@ export function NativeGogPanel() {
           </div>
           <Button
             variant="primary"
-            disabled={pending || nativeState?.busy || !selection}
+            disabled={pending || !selection}
             onClick={() =>
               downloads.start({
                 method: 'store.gog.download',

@@ -1,3 +1,4 @@
+import { rankTitles } from '../../domain/title-search';
 import { Select } from '../../components/form-controls';
 import { ItemGrid } from '../../components/item-grid';
 import { useEffect, useRef, useState } from 'react';
@@ -72,16 +73,11 @@ function InstalledMods() {
       if (mounted.current) setChecking(false);
     }
   }
-  const normalizedQuery = query.trim().toLocaleLowerCase(locale);
-  const filteredMods = mods
-    .filter(
-      (mod) =>
-        `${mod.title} ${mod.author || ''} ${mod.id}`
-          .toLocaleLowerCase(locale)
-          .includes(normalizedQuery) &&
-        (filter === 'all' || (filter === 'enabled' ? mod.enabled : !mod.enabled)),
-    )
-    .sort(compareInstalledMods(state.localSort, locale));
+  const filteredMods = rankTitles(
+    mods.filter(mod => filter === 'all' || mod.enabled === (filter === 'enabled'))
+      .sort(compareInstalledMods(state.localSort, locale)),
+    query, mod => mod.title, mod => `${mod.author || ''} ${mod.id}`,
+  );
   useEffect(() => {
     const pending = filteredMods
       .filter((mod) => !mod.error && !requestedIcons.current.has(iconKey(mod)))
@@ -183,7 +179,7 @@ function InstalledMods() {
           ]}
         />
         <ModSortSelect />
-        <Button disabled={checking || nativeState?.busy || !mods.some((mod) => !mod.error && !mod.builtin)}
+        <Button disabled={checking || !mods.some((mod) => !mod.error && !mod.builtin)}
           onClick={() => void checkUpdates()}>
           {checking && <span className="steam-spinner workshop-progress" />}
           {t(checking ? '正在检查' : '检查更新')}

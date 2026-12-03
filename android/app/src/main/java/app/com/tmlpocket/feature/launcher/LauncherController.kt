@@ -26,7 +26,7 @@ import app.com.tmlpocket.feature.mods.ModRepository.Companion.strings
 import app.com.tmlpocket.feature.mods.WorkshopContentInstaller
 import app.com.tmlpocket.feature.patches.PatchRepository
 import app.com.tmlpocket.feature.releases.TmlRelease
-import app.com.tmlpocket.feature.releases.TmlReleasePage
+import app.com.tmlpocket.feature.releases.readReleaseCatalog
 import app.com.tmlpocket.feature.releases.TmlReleaseSource
 import app.com.tmlpocket.feature.releases.TmlReleaseClient
 import app.com.tmlpocket.feature.renderers.AndroidRendererPluginPackageSource
@@ -67,7 +67,7 @@ internal class LauncherController(private val context: Context) {
         runCatching { context.getSystemService(TelephonyManager::class.java)?.networkCountryIso }.getOrNull(),
         Resources.getSystem().configuration.locales[0].country,
     ))
-    private val releases = linkedMapOf<String, TmlRelease>()
+    private val releases = java.util.concurrent.ConcurrentHashMap<String, TmlRelease>()
     private val stores = StoreRepository(context)
     private val steamDetails = SteamGameDetailsClient(File(context.cacheDir, "steam-details"))
     private val detailsWorker = Executors.newSingleThreadExecutor()
@@ -153,9 +153,12 @@ internal class LauncherController(private val context: Context) {
     }
 
     fun request(name: String, params: JSONObject, reply: (Result<Any>) -> Unit) {
-        if (name == "workshop.query" || name == "workshop.details") {
+        if (name in setOf("releases", "workshop.query", "workshop.details", "workshop.checkMods", "store.gog.installers")) {
             if (!closed) workshopReadWorker.execute {
-                val result = runCatching { stores.request(name, params) }
+                val result = runCatching {
+                    if (name == "releases") readReleaseCatalog(params, client, releases) { closed }
+                    else stores.request(name.removePrefix("store."), params, { closed })
+                }
                 main.post { if (!closed) reply(result) }
             }
             return
@@ -332,7 +335,7 @@ internal class LauncherController(private val context: Context) {
             }
         }
         if (busy) {
-            if (name == "state") reply(Result.success(snapshot()))
+            if (name == "state" || name == "refresh") reply(Result.success(snapshot()))
             else reply(Result.failure(IllegalStateException("已有任务正在执行，请等待或取消")))
             return
         }
@@ -359,7 +362,6 @@ internal class LauncherController(private val context: Context) {
                     "packs.apply",
                     "patches.toggle",
                     "patches.delete",
-                    "workshop.checkMods",
                     "workshop.download",
                     "controls.save",
                     "controls.packs.edit",
@@ -463,8 +465,7 @@ internal class LauncherController(private val context: Context) {
                 "store.steam.logout",
                 "store.gog.auth",
                 "store.gog.login",
-                "store.gog.logout",
-                "store.gog.installers" ->
+                "store.gog.logout" ->
                     stores.request(name.removePrefix("store."), params, cancelled, ::progress)
                 "store.steam.download",
                 "store.gog.download" -> {
@@ -513,61 +514,6 @@ internal class LauncherController(private val context: Context) {
                             ?: installer.installedVersions().firstOrNull { it.available }?.id)
                     }
                     true
-                }
-                "releases" -> {
-                    var catalogClient = when (params.optString("source", "auto")) {
-                        "auto" -> client
-                        "gitee" -> TmlReleaseClient(TmlReleaseSource.GITEE)
-                        "github" -> TmlReleaseClient(TmlReleaseSource.GITHUB)
-                        else -> error("无效的 tModLoader 下载源")
-                    }
-                    val number = params.optInt("page", 1)
-                    var pinnedOnly = false
-                    fun readPage(provider: TmlReleaseClient): TmlReleasePage {
-                        try {
-                            val page = provider.releases(number, cancelled)
-                            if (number != 1 || page.releases.isNotEmpty() || provider.source != TmlReleaseSource.GITEE) return page
-                        } catch (error: java.io.IOException) {
-                            if (provider.source != TmlReleaseSource.GITEE || number != 1 || cancelled() || Thread.currentThread().isInterrupted) throw error
-                        }
-                        return provider.giteeWebCatalog(cancelled)
-                    }
-                    val page = try {
-                        readPage(catalogClient)
-                    } catch (first: java.io.IOException) {
-                        if (number != 1 || cancelled() || Thread.currentThread().isInterrupted) throw first
-                        if (params.optString("source", "auto") == "auto") {
-                            val alternate = TmlReleaseClient(TmlReleaseSource.entries.first { it != catalogClient.source })
-                            try {
-                                readPage(alternate).also { catalogClient = alternate }
-                            } catch (second: java.io.IOException) {
-                                if (cancelled() || Thread.currentThread().isInterrupted) throw second
-                                pinnedOnly = true
-                                TmlReleasePage(if (catalogClient.source == TmlReleaseSource.GITEE) TmlReleaseClient.verifiedGiteeReleases() else listOf(catalogClient.source.defaultRelease()), false)
-                            }
-                        } else if (catalogClient.source == TmlReleaseSource.GITEE) {
-                            pinnedOnly = true
-                            TmlReleasePage(TmlReleaseClient.verifiedGiteeReleases(), false)
-                        } else throw first
-                    }
-                    page.releases.forEach { releases[catalogClient.source.key(it.id)] = it }
-                    JSONObject()
-                        .put("source", catalogClient.source.name.lowercase())
-                        .put("pinnedOnly", pinnedOnly)
-                        .put("hasMore", page.hasMore)
-                        .put(
-                            "releases",
-                            JSONArray(
-                                page.releases.map {
-                                    JSONObject()
-                                        .put("id", catalogClient.source.key(it.id))
-                                        .put("tag", it.tag)
-                                        .put("name", it.name)
-                                        .put("preview", it.preview)
-                                        .put("size", it.size)
-                                }
-                            ),
-                        )
                 }
                 "download" -> {
                     val key = params.getString("id")
@@ -650,7 +596,6 @@ internal class LauncherController(private val context: Context) {
                     patches.delete(params.getString("id"))
                     true
                 }
-                "workshop.checkMods" -> stores.request(name, params, cancelled, ::progress)
                 "workshop.download" -> {
                     val result = stores.request(name, params, cancelled, ::progress) as JSONObject
                     val root = File(context.cacheDir, "store-downloads").canonicalFile

@@ -43,7 +43,7 @@ async Task HandleAsync(TcpClient socket)
             var data = request["params"]?.AsObject() ?? [];
             if (method == "cancel") { download?.Cancel(); await ReplyAsync(true); return; }
             // Per-request sockets and Steam job IDs let these read-only calls run during a transfer.
-            if (method is not ("steam.verify" or "workshop.query" or "workshop.details"))
+            if (method is not ("steam.verify" or "workshop.query" or "workshop.details" or "workshop.checkMods" or "gog.installers"))
             {
                 await gate.WaitAsync();
                 entered = true;

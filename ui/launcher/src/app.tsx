@@ -185,6 +185,8 @@ function Header() {
   const {
     state,
     notice,
+    openDialog,
+    closeDialog,
     tasks,
     importInfo,
     addMods,
@@ -196,7 +198,7 @@ function Header() {
     nativeWorkspace,
     closeWorkspace,
   } = useGameActions();
-  const { activeCount } = useDownloads();
+  const { activeCount, tasks: downloadTasks, clearRecords } = useDownloads();
   const downloadCount = nativeMode ? activeCount : Number(Boolean(state.task));
   const resource = isResourceWorkspace(nativeWorkspace);
   const pageTitle = t(nativeWorkspace ? workspaceNames[nativeWorkspace] : pageNames[state.page]);
@@ -299,6 +301,15 @@ function Header() {
           >
             <Icon name={nativeMode && !resource ? 'game' : 'user'} />
           </Button>
+        )}
+        {nativeWorkspace === 'downloads' && (
+          <Button disabled={!downloadTasks.some(task => task.status !== 'queued' && task.status !== 'running')}
+            onClick={() => openDialog({
+              title: t('删除所有记录'),
+              description: t('清除已完成、失败、已取消和已暂停的记录？已安装文件会保留，正在下载和排队的任务会继续。'),
+              actions: <><Button onClick={() => closeDialog()}>{t('取消')}</Button>
+                <Button onClick={() => { clearRecords(); closeDialog(); }}>{t('删除所有记录')}</Button></>,
+            })}>{t('删除所有记录')}</Button>
         )}
         <Button
           className={resource ? 'resource-download-action' : 'icon-button'}

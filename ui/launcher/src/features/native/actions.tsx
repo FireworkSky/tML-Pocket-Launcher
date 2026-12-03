@@ -117,7 +117,7 @@ export function useNativeActions(launcher: LauncherContextValue) {
             '登录拥有 Terraria 的账户，下载并校验游戏资源。安装时保留现有模组与存档。',
           ),
           body: <NativeGogPanel />,
-          drawer: true,
+          surface: 'gog',
         });
   const addMods = () => openDialog({
     title: t('导入'),
