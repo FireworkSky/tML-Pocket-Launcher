@@ -24,12 +24,12 @@ public sealed class MobileTextInputSystem : MobileSystem
     private static extern int TakeKeyboardRequest();
     private static bool readByField;
     private static ulong inputFrame, lastReadFrame;
-    internal static bool AutoImeEnabled {
-        get {
-            string value = System.Environment.GetEnvironmentVariable("MOBILEJOYSTICK_AUTO_IME")?.Trim();
-            return value != "0" && !string.Equals(value, "false", System.StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(value, "off", System.StringComparison.OrdinalIgnoreCase);
-        }
+    internal static readonly bool AutoImeEnabled = ReadAutoImeEnabled();
+    private static bool ReadAutoImeEnabled()
+    {
+        string value = System.Environment.GetEnvironmentVariable("MOBILEJOYSTICK_AUTO_IME")?.Trim();
+        return value != "0" && !string.Equals(value, "false", System.StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(value, "off", System.StringComparison.OrdinalIgnoreCase);
     }
 
     public override void Load()

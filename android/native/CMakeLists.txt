@@ -56,6 +56,15 @@ set(SDL_VIDEO_OPENGL ON CACHE BOOL "" FORCE)
 set(SDL_VIDEO_OPENGL_ES ON CACHE BOOL "" FORCE)
 set(SDL_VIDEO_OPENGL_EGL ON CACHE BOOL "" FORCE)
 set(SDL_OPENGLES ON CACHE BOOL "" FORCE)
+set(SDL_CAMERA OFF CACHE BOOL "" FORCE)
+set(SDL_DIALOG OFF CACHE BOOL "" FORCE)
+set(SDL_DISKAUDIO OFF CACHE BOOL "" FORCE)
+set(SDL_DUMMYAUDIO OFF CACHE BOOL "" FORCE)
+set(SDL_DUMMYVIDEO OFF CACHE BOOL "" FORCE)
+set(SDL_DUMMYCAMERA OFF CACHE BOOL "" FORCE)
+set(SDL_OFFSCREEN OFF CACHE BOOL "" FORCE)
+set(SDL_RENDER_VULKAN OFF CACHE BOOL "" FORCE)
+set(SDL_RENDER_GPU OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(SDL3)
 execute_process(
     COMMAND "${CMAKE_COMMAND}" "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}" "-DPATCH_FILE=${SDL_SURFACE_LIFETIME_PATCH}" -P "${SDL_PATCH_SCRIPT}"
@@ -98,9 +107,20 @@ include(cmake/Sdl2CompatOptions.cmake)
 include(cmake/FaudioOptions.cmake)
 include(cmake/Fna3dOptions.cmake)
 
-# Keep debug symbols while benchmarking the graphics stack at release optimization.
-foreach(graphics_target SDL3-shared SDL2 FNA3D mojoshader)
-    target_compile_options(${graphics_target} PRIVATE "$<$<CONFIG:Debug>:-O2>")
+# Keep debug symbols while benchmarking the graphics stack at release optimization,
+# and use -O3 + ThinLTO for non-Debug release/RelWithDebInfo builds.
+foreach(graphics_target SDL3-shared SDL2 FNA3D mojoshader FAudio-shared astcenc-neon-static tml_astc_texture)
+    if(TARGET ${graphics_target})
+        target_compile_options(${graphics_target} PRIVATE
+            "$<$<CONFIG:Debug>:-O2>"
+            "$<$<NOT:$<CONFIG:Debug>>:-O3;-flto=thin>"
+        )
+    endif()
+endforeach()
+foreach(shared_perf_target SDL3-shared SDL2 FNA3D FAudio-shared)
+    if(TARGET ${shared_perf_target})
+        target_link_options(${shared_perf_target} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:-flto=thin>")
+    endif()
 endforeach()
 
 add_subdirectory("${DOTNETHOST_DIR}" "${CMAKE_BINARY_DIR}/dotnethost")

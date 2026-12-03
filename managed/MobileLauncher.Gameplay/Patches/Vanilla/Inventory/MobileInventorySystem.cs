@@ -462,7 +462,7 @@ public partial class MobileInventorySystem : MobileSystem
 	{
 		RecordHitArea(r);
 		return !editorRendering && !suppressOpeningPointer && (touchInput || !pointerNeedsRelease) && !toolsBlockFrame && !PlayerInput.IgnoreMouseInterface
-			&& !MobileExternalUiSystem.BlocksInventory(pointer) && r.Contains(pointer.ToPoint());
+			&& r.Contains(pointer.ToPoint()) && !MobileExternalUiSystem.BlocksInventory(pointer);
 	}
 	private bool Click(Rectangle r)
 	{

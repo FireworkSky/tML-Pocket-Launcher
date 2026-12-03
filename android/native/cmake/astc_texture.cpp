@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <memory>
 #include <new>
+#include <string>
 #include <unistd.h>
 
 struct TmlAstcSpool
@@ -36,6 +37,7 @@ struct TmlAstcOriginal
     uLong compressedSize;
     uint8_t *zipped;
     std::shared_ptr<TmlAstcSpool> spool;
+    std::string cachePath;
     long offset = 0;
 };
 
@@ -44,66 +46,116 @@ namespace
 constexpr int kBlock = 6;
 constexpr size_t kCacheBudget = 384 * 1024 * 1024;
 constexpr long kSpoolBudget = 384 * 1024 * 1024;
-constexpr std::array<char, 4> kMagic = { 'T', 'A', '6', '1' };
+constexpr std::array<char, 4> kMagic = { 'T', 'A', '6', '2' };
+constexpr size_t kHeaderSize = kMagic.size() + sizeof(uint64_t) * 2 + sizeof(uint32_t) * 2;
 
-bool matchesOriginal(FILE *file, const TmlAstcOriginal &original)
+inline uint64_t mix64(uint64_t x)
 {
-    // CRC32 is a filename lookup only. Exact comparison prevents collisions
-    // from selecting another texture's ASTC blocks.
-    std::array<uint8_t, 8192> chunk;
-    for (size_t offset = 0; offset < original.compressedSize;)
-    {
-        size_t count = original.compressedSize - offset;
-        if (count > chunk.size()) count = chunk.size();
-        if (std::fread(chunk.data(), 1, count, file) != count ||
-            std::memcmp(chunk.data(), original.zipped + offset, count) != 0) return false;
-        offset += count;
-    }
-    return true;
+    x ^= x >> 30;
+    x *= 0xbf58476d1ce4e5b9ULL;
+    x ^= x >> 27;
+    x *= 0x94d049bb133111ebULL;
+    return x ^ (x >> 31);
 }
 
-bool loadBlocks(const char *path, const TmlAstcOriginal &original, uint8_t *blocks, size_t size)
+void computeContentHash(const uint8_t *data, size_t size, int width, int height, uint64_t out[2])
+{
+    uint64_t h1 = 0x9e3779b97f4a7c15ULL ^ (static_cast<uint64_t>(width) << 32) ^ static_cast<uint64_t>(height);
+    uint64_t h2 = 0xc2b2ae3d27d4eb4fULL ^ static_cast<uint64_t>(size);
+    size_t i = 0;
+    for (; i + 16 <= size; i += 16)
+    {
+        uint64_t a, b;
+        std::memcpy(&a, data + i, 8);
+        std::memcpy(&b, data + i + 8, 8);
+        h1 = mix64(h1 ^ a) + (b * 0x9e3779b185ebca87ULL);
+        h2 = mix64(h2 ^ b) + (a * 0xc2b2ae3d27d4eb4fULL);
+    }
+    for (; i + 8 <= size; i += 8)
+    {
+        uint64_t a;
+        std::memcpy(&a, data + i, 8);
+        h1 = mix64(h1 ^ a);
+        h2 = mix64(h2 + a);
+    }
+    if (i < size)
+    {
+        uint64_t tail = 0;
+        std::memcpy(&tail, data + i, size - i);
+        h1 = mix64(h1 ^ tail);
+        h2 = mix64(h2 ^ (tail * 0x94d049bb133111ebULL));
+    }
+    out[0] = mix64(h1 ^ static_cast<uint64_t>(size));
+    out[1] = mix64(h2 ^ (h1 >> 17));
+}
+
+bool loadBlocks(const char *path, const uint64_t expectedHash[2], uint8_t *blocks, size_t blockSize, uLong *compressedSizeOut)
 {
     FILE *file = std::fopen(path, "rb");
     if (!file) return false;
 
     std::array<char, 4> magic;
-    uint32_t checksum;
+    uint64_t storedHash[2];
+    uint32_t checksum = 0;
+    uint32_t storedCompressedSize = 0;
     bool valid = std::fread(magic.data(), 1, magic.size(), file) == magic.size() && magic == kMagic &&
+        std::fread(storedHash, sizeof(uint64_t), 2, file) == 2 &&
+        storedHash[0] == expectedHash[0] && storedHash[1] == expectedHash[1] &&
         std::fread(&checksum, sizeof(checksum), 1, file) == 1 &&
-        matchesOriginal(file, original) &&
-        std::fread(blocks, 1, size, file) == size && std::fgetc(file) == EOF && !std::ferror(file) &&
-        checksum == crc32_z(0, blocks, size);
+        std::fread(&storedCompressedSize, sizeof(storedCompressedSize), 1, file) == 1 &&
+        storedCompressedSize > 0 &&
+        std::fread(blocks, 1, blockSize, file) == blockSize && !std::ferror(file) &&
+        checksum == crc32_z(0, blocks, blockSize);
+    if (valid)
+    {
+        if (std::fseek(file, 0, SEEK_END) != 0)
+        {
+            valid = false;
+        }
+        else
+        {
+            long totalLen = std::ftell(file);
+            long expectedLen = static_cast<long>(kHeaderSize + blockSize + storedCompressedSize);
+            valid = totalLen == expectedLen;
+        }
+    }
     std::fclose(file);
+    if (valid) *compressedSizeOut = static_cast<uLong>(storedCompressedSize);
     return valid;
 }
 
-void saveBlocks(TmlAstcEncoder &encoder, const char *path, const TmlAstcOriginal &original,
-    const uint8_t *blocks, size_t size)
+bool saveBlocks(TmlAstcEncoder &encoder, const char *path, const uint64_t contentHash[2],
+    const TmlAstcOriginal &original, const uint8_t *blocks, size_t blockSize)
 {
-    size_t total = kMagic.size() + sizeof(uint32_t) + original.compressedSize + size;
+    size_t total = kHeaderSize + blockSize + original.compressedSize;
     std::error_code error;
     auto previous = std::filesystem::file_size(path, error);
     size_t existing = error ? 0 : static_cast<size_t>(previous);
     const size_t otherFiles = encoder.cacheBytes - (existing < encoder.cacheBytes ? existing : encoder.cacheBytes);
-    if (otherFiles >= kCacheBudget || total > kCacheBudget - otherFiles) return;
+    if (otherFiles >= kCacheBudget || total > kCacheBudget - otherFiles) return false;
 
     // The game owns one device on one render thread. Publish complete files
     // atomically so a killed process leaves a usable cache on the next launch.
     char temporary[1152];
     int len = std::snprintf(temporary, sizeof(temporary), "%s.tmp", path);
-    if (len < 0 || static_cast<size_t>(len) >= sizeof(temporary)) return;
+    if (len < 0 || static_cast<size_t>(len) >= sizeof(temporary)) return false;
     FILE *file = std::fopen(temporary, "wb");
-    if (!file) return;
-    uint32_t checksum = crc32_z(0, blocks, size);
+    if (!file) return false;
+    uint32_t checksum = crc32_z(0, blocks, blockSize);
+    uint32_t compressedSize32 = static_cast<uint32_t>(original.compressedSize);
     bool ok = std::fwrite(kMagic.data(), 1, kMagic.size(), file) == kMagic.size() &&
+        std::fwrite(contentHash, sizeof(uint64_t), 2, file) == 2 &&
         std::fwrite(&checksum, sizeof(checksum), 1, file) == 1 &&
-        std::fwrite(original.zipped, 1, original.compressedSize, file) == original.compressedSize &&
-        std::fwrite(blocks, 1, size, file) == size;
+        std::fwrite(&compressedSize32, sizeof(compressedSize32), 1, file) == 1 &&
+        std::fwrite(blocks, 1, blockSize, file) == blockSize &&
+        std::fwrite(original.zipped, 1, original.compressedSize, file) == original.compressedSize;
     if (std::fclose(file) == 0 && ok && std::rename(temporary, path) == 0)
+    {
         encoder.cacheBytes = otherFiles + total;
-    else
-        std::remove(temporary);
+        return true;
+    }
+    std::remove(temporary);
+    return false;
 }
 }
 
@@ -174,8 +226,37 @@ TmlAstcOriginal *TmlAstc_Encode(TmlAstcEncoder *encoder, int width, int height,
     *blockSize = tileCount * 16;
     if (*blockSize + sizeof(TmlAstcOriginal) >= rgbaSize) return nullptr;
 
-    auto *original = new (std::nothrow) TmlAstcOriginal{width, height, 0, nullptr, {}};
+    auto *original = new (std::nothrow) TmlAstcOriginal{width, height, 0, nullptr, {}, {}, 0};
     if (!original) return nullptr;
+
+    *blocks = static_cast<uint8_t *>(std::malloc(*blockSize));
+    if (!*blocks)
+    {
+        TmlAstc_FreeOriginal(original);
+        return nullptr;
+    }
+
+    uint64_t contentHash[2] = { 0, 0 };
+    char path[1100];
+    bool cache = encoder->directory[0] != '\0';
+    if (cache)
+    {
+        computeContentHash(static_cast<const uint8_t *>(rgba), rgbaSize, width, height, contentHash);
+        auto crc = static_cast<unsigned long>(contentHash[0] & 0xffffffffULL);
+        int len = std::snprintf(path, sizeof(path), "%s/%dx%d-%08lx.ta6", encoder->directory, width, height, crc);
+        cache = len > 0 && static_cast<size_t>(len) < sizeof(path);
+    }
+
+    uLong cachedCompressedSize = 0;
+    if (cache && loadBlocks(path, contentHash, *blocks, *blockSize, &cachedCompressedSize))
+    {
+        // Fast warm-cache hit: skip zlib compress2, spool write, and fflush;
+        // read lossless pixels on demand from the .ta6 file if GetData() is ever called.
+        original->compressedSize = cachedCompressedSize;
+        original->cachePath = path;
+        original->offset = static_cast<long>(kHeaderSize + *blockSize);
+        return original;
+    }
 
     // Limit the lossless backup to bytes that can actually save RAM alongside
     // the GPU copy. This rule applies equally to small and large textures.
@@ -185,6 +266,8 @@ TmlAstcOriginal *TmlAstc_Encode(TmlAstcEncoder *encoder, int width, int height,
         compress2(original->zipped, &original->compressedSize, static_cast<const uint8_t *>(rgba), rgbaSize,
             Z_BEST_SPEED) != Z_OK)
     {
+        TmlAstc_FreeBlocks(*blocks);
+        *blocks = nullptr;
         TmlAstc_FreeOriginal(original);
         return nullptr;
     }
@@ -193,47 +276,40 @@ TmlAstcOriginal *TmlAstc_Encode(TmlAstcEncoder *encoder, int width, int height,
     if (shrunk) original->zipped = shrunk;
     else
     {
-        TmlAstc_FreeOriginal(original);
-        return nullptr;
-    }
-    *blocks = static_cast<uint8_t *>(std::malloc(*blockSize));
-    if (!*blocks)
-    {
+        TmlAstc_FreeBlocks(*blocks);
+        *blocks = nullptr;
         TmlAstc_FreeOriginal(original);
         return nullptr;
     }
 
-    char path[1100];
-    bool cache = encoder->directory[0] != '\0';
-    if (cache)
+    void *planes[] = { const_cast<void *>(rgba) };
+    astcenc_image image = { static_cast<unsigned>(width), static_cast<unsigned>(height), 1, ASTCENC_TYPE_U8, planes };
+    const astcenc_swizzle swizzle = { ASTCENC_SWZ_R, ASTCENC_SWZ_G, ASTCENC_SWZ_B, ASTCENC_SWZ_A };
+    astcenc_error result = astcenc_compress_image(encoder->context, &image, &swizzle, *blocks, *blockSize, 0);
+    astcenc_compress_reset(encoder->context);
+    if (result != ASTCENC_SUCCESS)
     {
-        auto crc = static_cast<unsigned long>(crc32_z(0, static_cast<const uint8_t *>(rgba), rgbaSize));
-        int len = std::snprintf(path, sizeof(path), "%s/%dx%d-%08lx.ta6", encoder->directory, width, height, crc);
-        cache = len > 0 && static_cast<size_t>(len) < sizeof(path);
+        TmlAstc_FreeBlocks(*blocks);
+        *blocks = nullptr;
+        TmlAstc_FreeOriginal(original);
+        return nullptr;
     }
-    if (!cache || !loadBlocks(path, *original, *blocks, *blockSize))
+
+    if (cache && saveBlocks(*encoder, path, contentHash, *original, *blocks, *blockSize))
     {
-        void *planes[] = { const_cast<void *>(rgba) };
-        astcenc_image image = { static_cast<unsigned>(width), static_cast<unsigned>(height), 1, ASTCENC_TYPE_U8, planes };
-        const astcenc_swizzle swizzle = { ASTCENC_SWZ_R, ASTCENC_SWZ_G, ASTCENC_SWZ_B, ASTCENC_SWZ_A };
-        astcenc_error result = astcenc_compress_image(encoder->context, &image, &swizzle, *blocks, *blockSize, 0);
-        astcenc_compress_reset(encoder->context);
-        if (result != ASTCENC_SUCCESS)
-        {
-            TmlAstc_FreeBlocks(*blocks);
-            *blocks = nullptr;
-            TmlAstc_FreeOriginal(original);
-            return nullptr;
-        }
-        if (cache) saveBlocks(*encoder, path, *original, *blocks, *blockSize);
+        original->cachePath = path;
+        original->offset = static_cast<long>(kHeaderSize + *blockSize);
+        std::free(original->zipped);
+        original->zipped = nullptr;
+        return original;
     }
+
     if (encoder->spool && original->compressedSize <= static_cast<uLong>(kSpoolBudget - encoder->spool->end))
     {
         auto &spool = *encoder->spool;
         std::clearerr(spool.file);
         if (std::fseek(spool.file, spool.end, SEEK_SET) == 0 &&
-            std::fwrite(original->zipped, 1, original->compressedSize, spool.file) == original->compressedSize &&
-            std::fflush(spool.file) == 0)
+            std::fwrite(original->zipped, 1, original->compressedSize, spool.file) == original->compressedSize)
         {
             original->spool = encoder->spool;
             original->offset = spool.end;
@@ -266,16 +342,32 @@ int TmlAstc_Read(const TmlAstcOriginal *original, int x, int y, int width, int h
 
     std::unique_ptr<uint8_t[]> stored;
     uint8_t *zipped = original->zipped;
-    if (original->spool)
+    if (!zipped && original->spool)
     {
         stored.reset(new (std::nothrow) uint8_t[original->compressedSize]);
         FILE *file = original->spool->file;
         std::clearerr(file);
-        if (!stored || std::fseek(file, original->offset, SEEK_SET) != 0 ||
+        if (!stored || std::fflush(file) != 0 || std::fseek(file, original->offset, SEEK_SET) != 0 ||
             std::fread(stored.get(), 1, original->compressedSize, file) != original->compressedSize)
             return 0;
         zipped = stored.get();
     }
+    else if (!zipped && !original->cachePath.empty())
+    {
+        stored.reset(new (std::nothrow) uint8_t[original->compressedSize]);
+        FILE *file = std::fopen(original->cachePath.c_str(), "rb");
+        if (!stored || !file)
+        {
+            if (file) std::fclose(file);
+            return 0;
+        }
+        bool readOk = std::fseek(file, original->offset, SEEK_SET) == 0 &&
+            std::fread(stored.get(), 1, original->compressedSize, file) == original->compressedSize;
+        std::fclose(file);
+        if (!readOk) return 0;
+        zipped = stored.get();
+    }
+    if (!zipped) return 0;
 
     uLongf count = static_cast<size_t>(original->width) * original->height * 4;
     if (width == original->width && height == original->height)
