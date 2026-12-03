@@ -409,6 +409,18 @@ extern "C" int tml_pocket_bridge_set_startup_status(
         progress_percent);
 }
 
+extern "C" int tml_pocket_bridge_set_discord_presence(
+    const char* details,
+    const char* state,
+    int reset_timestamp) {
+    return call_two_string_int(
+        "setDiscordPresence",
+        "(Ljava/lang/String;Ljava/lang/String;I)I",
+        details ? details : "",
+        state ? state : "",
+        reset_timestamp);
+}
+
 extern "C" void tml_pocket_bridge_report_frame_rate(int fps) {
     JNIEnv* env = mobile_launcher_get_env();
     if (env == nullptr) return;

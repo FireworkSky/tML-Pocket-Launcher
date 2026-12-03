@@ -45,6 +45,7 @@ int tml_pocket_bridge_set_fullscreen(int fullscreen);
 int tml_pocket_bridge_set_ime_visible(int visible);
 int tml_pocket_bridge_show_toast(const char* message, int long_duration);
 int tml_pocket_bridge_set_startup_status(const char* title, const char* detail, int progress_percent);
+int tml_pocket_bridge_set_discord_presence(const char* details, const char* state, int reset_timestamp);
 int tml_pocket_bridge_hide_startup_status();
 void tml_pocket_bridge_report_frame_rate(int fps);
 int tml_pocket_bridge_set_game_state(int is_loading, int mode);

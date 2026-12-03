@@ -18,6 +18,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
+import app.com.tmlpocket.feature.game.DiscordPresence
 import app.com.tmlpocket.feature.game.GameActivity
 import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
@@ -339,6 +340,12 @@ object AndroidBridge {
     fun showToast(message: String, longDuration: Int): Int {
         val activity = currentActivity() as? GameActivity ?: return -1
         activity.runOnUiThread { activity.showNotice(message, longDuration != 0) }
+        return 0
+    }
+
+    @JvmStatic
+    fun setDiscordPresence(details: String, state: String, resetTimestamp: Int): Int {
+        DiscordPresence.updateLive(details, state, resetTimestamp != 0)
         return 0
     }
 

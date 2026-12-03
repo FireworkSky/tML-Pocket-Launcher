@@ -23,17 +23,22 @@ object DiscordPresence {
     private const val TAG = "tMLPocketDiscord"
     private const val APP_NAME = "tML Pocket Launcher"
     private const val CALLBACK_INTERVAL_MS = 500L
+    private const val LIVE_UPDATE_MIN_INTERVAL_MS = 4000L
     private const val NAMED_MODS = 2
     private const val MAX_NAME_LENGTH = 40
+    private const val MAX_FIELD_LENGTH = 128
     private const val FLUSH_ROUNDS = 5
     private const val FLUSH_STEP_MS = 50L
     private const val FLUSH_TIMEOUT_MS = 800L
 
     private var thread: HandlerThread? = null
     private var handler: Handler? = null
+    private var defaultDetails = ""
+    private var defaultState = ""
     private var details = ""
     private var state = ""
     private var startedAt = 0L
+    private var lastLiveUpdateElapsedMs = 0L
     private var hidden = false
 
     fun start(activity: Activity, tmlVersion: String?) {
@@ -57,8 +62,10 @@ object DiscordPresence {
 
         val appContext = activity.applicationContext
         val versionLabel = tmlVersion?.trim().orEmpty()
-        details = if (versionLabel.isNotEmpty()) "tModLoader $versionLabel" else "tModLoader"
+        defaultDetails = if (versionLabel.isNotEmpty()) "tModLoader $versionLabel" else "tModLoader"
+        details = defaultDetails
         startedAt = System.currentTimeMillis()
+        lastLiveUpdateElapsedMs = 0L
         hidden = false
 
         val worker = HandlerThread("tMLPocketDiscord").also { it.start() }
@@ -71,7 +78,8 @@ object DiscordPresence {
                 stop()
                 return@post
             }
-            state = formatModsLine(readEnabledMods(appContext))
+            defaultState = formatModsLine(readEnabledMods(appContext))
+            state = defaultState
             nativeUpdate(
                 APP_NAME,
                 details,
@@ -110,6 +118,36 @@ object DiscordPresence {
         if (hidden) return
         hidden = true
         h.post { nativeClear() }
+    }
+
+    /** Updates live gameplay details/state from MobileLauncher.Gameplay (throttled on worker thread). */
+    fun updateLive(liveDetails: String, liveState: String, resetTimestamp: Boolean = false) {
+        val h = handler ?: return
+        val cleanDetails = liveDetails.trim().take(MAX_FIELD_LENGTH)
+        val cleanState = liveState.trim().take(MAX_FIELD_LENGTH)
+        h.post {
+            val nextDetails = cleanDetails.ifEmpty { defaultDetails }
+            val nextState = cleanState.ifEmpty { defaultState }
+            if (!resetTimestamp && nextDetails == details && nextState == state) return@post
+            val now = SystemClock.elapsedRealtime()
+            if (!resetTimestamp && lastLiveUpdateElapsedMs != 0L && now - lastLiveUpdateElapsedMs < LIVE_UPDATE_MIN_INTERVAL_MS) {
+                return@post
+            }
+            details = nextDetails
+            state = nextState
+            if (resetTimestamp) startedAt = System.currentTimeMillis()
+            lastLiveUpdateElapsedMs = now
+            if (!hidden) {
+                nativeUpdate(
+                    APP_NAME,
+                    details,
+                    state,
+                    BuildConfig.DISCORD_LARGE_IMAGE,
+                    APP_NAME,
+                    startedAt,
+                )
+            }
+        }
     }
 
     fun stop(then: () -> Unit = {}) {
