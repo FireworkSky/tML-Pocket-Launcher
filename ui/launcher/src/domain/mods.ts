@@ -140,13 +140,13 @@ export function enabledDependents(id: string, installed: Mod[]): string[] {
   visit(id);
   return [...found];
 }
-export function filterCatalog(filters: ModFilters, installed: Mod[], profile: Profile): Mod[] {
+export function filterCatalog(filters: ModFilters, installed: Mod[], profile: Profile, translate = (text: string) => text): Mod[] {
   const query = filters.query.trim().toLocaleLowerCase();
   return catalog
     .filter((mod) => {
       const local = installed.find((item) => item.id === mod.id);
       const haystack =
-        filters.searchBy === 'author' ? mod.author : `${mod.title} ${mod.id} ${mod.author}`;
+        filters.searchBy === 'author' ? translate(mod.author) : `${translate(mod.title)} ${mod.id} ${translate(mod.author)}`;
       return (
         haystack.toLocaleLowerCase().includes(query) &&
         (filters.tag === 'all' || mod.kind === filters.tag) &&

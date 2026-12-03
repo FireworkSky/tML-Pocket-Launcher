@@ -31,7 +31,7 @@ export function describeModResolutionError(
 export function useModActions() {
   const { t, locale } = useTranslation();
   const actions = useGameActions();
-  const joinMods = (names: string[]) => names.join(locale !== 'zh-CN' ? ', ' : '、');
+  const joinMods = (names: string[]) => names.map((name) => t(name)).join(locale !== 'zh-CN' ? ', ' : '、');
   const {
     state,
     installed,
@@ -91,7 +91,7 @@ export function useModActions() {
             {items.map((mod) => (
               <div key={mod.id}>
                 <span>
-                  <strong>{mod.title}</strong>
+                  <strong>{t(mod.title)}</strong>
                   <small>
                     {installed.some((local) => local.id === mod.id)
                       ? t('更新 → v{version}', { version: mod.version })
@@ -225,7 +225,7 @@ export function useModActions() {
     }
     openDialog({
       title: t('删除模组？'),
-      description: t('{mod} 将从示例安装列表移除，存档和配置保留。', { mod: mod.title }),
+      description: t('{mod} 将从示例安装列表移除，存档和配置保留。', { mod: t(mod.title) }),
       actions: (
         <>
           <Button onClick={() => closeDialog()}>{t('取消')}</Button>
@@ -258,7 +258,7 @@ export function useModActions() {
     });
   const details = (mod: Mod, online = false) =>
     openDialog({
-      title: mod.title,
+      title: t(mod.title),
       description: t('模组详情 · 示例元信息'),
       body: (
         <>
@@ -266,7 +266,7 @@ export function useModActions() {
             <dt>{t('版本')}</dt>
             <dd>{mod.version}</dd>
             <dt>{t('作者')}</dt>
-            <dd>{mod.author}</dd>
+            <dd>{t(mod.author)}</dd>
             <dt>{t('内部名称')}</dt>
             <dd>{mod.id}</dd>
             <dt>{t('目标 tML')}</dt>
@@ -287,7 +287,7 @@ export function useModActions() {
             <dt>{t('来源')}</dt>
             <dd>{mod.installed ? t('示例下载 · 非真实安装') : t('示例本地导入 · 非真实安装')}</dd>
           </dl>
-          <p>{mod.description}</p>
+          <p>{t(mod.description)}</p>
         </>
       ),
       actions: online ? (

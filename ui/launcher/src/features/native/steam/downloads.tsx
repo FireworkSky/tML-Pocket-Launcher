@@ -88,7 +88,7 @@ function DownloadCard({ task, compact }: { task: DownloadTask; compact: boolean 
           <ModDependencies mod={installedMod} />
         </details>
       )}
-      <div className="download-card-actions">
+      <div className="download-card-actions" data-history-actions={completed && !compact ? true : undefined}>
         {task.status !== 'queued' && !running && (
           <Button onClick={() => downloads.removeRecord(task.id)}>{t('删除记录')}</Button>
         )}

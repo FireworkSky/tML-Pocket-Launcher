@@ -1,4 +1,5 @@
 import shell from './en-shell';
+import updates from './en-updates';
 import controlPacks from './en-control-packs';
 import demo from './en-demo';
 import editors from './en-editors';
@@ -8,6 +9,7 @@ import stores from './en-stores';
 import nativeMessages from './en-native';
 
 const english: Record<string, string> = {
+  ...updates,
   ...nativeMessages,
   ...controlPacks,
   ...demo,
