@@ -23,10 +23,10 @@ export function ModUpdateProvider({ children }: { children: ReactNode }) {
     .filter((mod) => !mod.error && !mod.builtin && mod.version)
     .map(({ id, version, loaderVersion, size, changed }) => ({ id, version, loaderVersion, size, changed }))
     .sort((left, right) => left.id.localeCompare(right.id));
-  const key = nativeMode && loader && candidates.length
+  const key = nativeMode && candidates.length
     ? JSON.stringify([nativeState?.activeInstance, loader, candidates])
     : null;
-  const canCheck = key !== null && !nativeState?.busy;
+  const canCheck = key !== null;
   const currentKey = useRef(key);
   useEffect(() => { currentKey.current = key; }, [key]);
   const lastRequested = useRef<string | null>(null);
@@ -39,7 +39,7 @@ export function ModUpdateProvider({ children }: { children: ReactNode }) {
     running.current = true;
     lastRequested.current = key;
     setChecking(true);
-    const [, targetLoader, installed] = JSON.parse(key) as [string, string, typeof candidates];
+    const [, targetLoader, installed] = JSON.parse(key) as [string, string | null, typeof candidates];
     const matches: UpdateMatches = {};
     let updates = 0;
     let unknown = 0;
@@ -47,7 +47,7 @@ export function ModUpdateProvider({ children }: { children: ReactNode }) {
       for (let i = 0; i < installed.length; i += 8) {
         const batch = installed.slice(i, i + 8);
         const found = await nativeRequest<UpdateMatches>('workshop.checkMods', {
-          mods: batch.map(({ id, version }) => ({ id, version, loader: targetLoader })),
+          mods: batch.map(({ id, version, loaderVersion }) => ({ id, version, loader: targetLoader || loaderVersion })),
         });
         if (currentKey.current !== key) return;
         for (const { id } of batch) {

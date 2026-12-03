@@ -1,13 +1,22 @@
+.app-shell {
+  padding: 0;
+}
 .app-shell .screen-title {
   font-size: 18px;
   font-weight: 650;
 }
-.app-shell .topbar > .screen-title,
-.app-shell .topbar > .page-tabs:not(:empty) {
+.app-shell .topbar > .screen-title {
+  min-width: 0;
+  flex-shrink: 1;
   margin-inline-start: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .app-shell .page-content {
-  margin-inline: auto;
+  width: 100%;
+  max-width: none;
+  margin-inline: 0;
   padding-bottom: 10px;
 }
 .app-shell .page-tabs .tabbar {
@@ -49,7 +58,9 @@
   .game-dock .launch-bar {
     margin: 0 0 0 auto;
     display: grid;
-    grid-template-columns: auto minmax(100px, 180px) auto;
+    flex: 1 1 20rem;
+    justify-content: end;
+    grid-template-columns: auto minmax(0, 180px) auto;
     align-items: center;
     gap: 10px;
   }
@@ -71,8 +82,31 @@
   }
 }
 @media (max-width: 480px) {
-  .app-shell:not([data-view='home']) .main:not(:only-child) {
-    height: calc(100% - 68px - env(safe-area-inset-bottom));
+  /* Let the dock (home only) and bottom navigation reserve their actual space. */
+  .app-shell,
+  .app-shell.has-native-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto auto;
+    grid-template-areas: 'content' 'dock' 'navigation';
+  }
+  .app-shell > .main {
+    grid-area: content;
+    height: auto;
+  }
+  .app-shell > .game-dock {
+    grid-area: dock;
+    position: relative;
+    inset: auto;
+    height: auto;
+  }
+  .app-shell > .sidebar {
+    grid-area: navigation;
+    position: relative;
+    inset: auto;
+  }
+  .launcher-navigation .main-nav .nav-item {
+    min-width: 0;
   }
 }
 
@@ -286,31 +320,44 @@
     margin-top: 4px;
   }
 }
-.app-shell .main {
+.app-shell .main,
+.app-shell.has-native-workspace .main {
   grid-template-rows: auto minmax(0, 1fr);
 }
 .app-shell .topbar {
+  min-width: 0;
   min-height: 48px;
   flex-wrap: wrap;
+  row-gap: 2px;
 }
 .topbar .page-tabs {
-  order: 1;
-  flex: 1 0 100%;
+  flex: 1 1 12rem;
   min-width: 0;
 }
+.app-shell .topbar > .page-tabs:empty {
+  display: none;
+}
 .topbar .topbar-actions {
-  margin-left: auto;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-inline-start: auto;
 }
 .topbar .page-tabs .tabbar {
+  max-width: 100%;
   margin: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
 }
 .app-shell .page-content {
   padding-top: 8px;
 }
-@media (min-width: 620px) {
+/* .main is the query container, so the side rail does not count as tab space. */
+@container (max-width: 39rem) {
   .topbar .page-tabs {
-    order: 0;
-    flex: 1 1 160px;
+    order: 1;
+    flex: 1 1 100%;
   }
 }
 @media (max-height: 550px) and (min-width: 620px) {
@@ -517,21 +564,31 @@
   padding: 1px;
   border: 1px solid #c0d0e1;
   border-radius: 999px;
-  background: #dee8f4;
+  background: var(--mod-tab-paper);
   box-shadow: none;
 }
 .app-shell .management-tools .management-search .filter {
   border: 0;
   border-radius: 999px;
-  color: #304c67;
+  color: var(--mod-tab-ink);
   background: transparent;
   box-shadow: none;
 }
 .app-shell .management-tools .management-search .filter[aria-pressed='true'] {
   color: #fff;
-  background: #265a96;
+  background: var(--mod-tab-selected);
 }
-/* Colors sampled from the reference recording's light-blue toolbar. */
+/* Keep the navigation's surface and labels paired in each theme. */
+:root {
+  --mod-tab-paper: #dee8f4;
+  --mod-tab-ink: #263e54;
+  --mod-tab-selected: #265a96;
+}
+:root[data-theme='dark'] {
+  --mod-tab-paper: #263641;
+  --mod-tab-ink: #e0eaf3;
+  --mod-tab-selected: #385b81;
+}
 .app-shell .topbar .page-tabs .reference-mod-tabs {
   --tab-gap: 0px;
   display: inline-flex;
@@ -540,12 +597,13 @@
   padding: 1px;
   border: 1px solid #c0d0e1;
   border-radius: 999px;
-  background: #dee8f4;
+  background: var(--mod-tab-paper) !important;
   box-shadow: none;
   max-width: 100%;
 }
 .app-shell .topbar .reference-mod-tabs .tab {
-  flex: 1 1 auto;
+  /* Scroll the tab strip itself when translated labels exceed its width. */
+  flex: 0 0 auto;
   min-width: 0;
   height: 36px;
   min-height: 36px;
@@ -555,13 +613,13 @@
   border-radius: 999px;
   background: transparent;
   box-shadow: none;
-  color: #304c67;
+  color: var(--mod-tab-ink);
   font-size: 14px;
   font-weight: 500;
   white-space: nowrap;
 }
 .app-shell .topbar .reference-mod-tabs .tab[aria-selected='true'] {
-  background: #265a96;
+  background: var(--mod-tab-selected);
   color: #fff;
 }
 .app-shell .topbar .reference-mod-tabs .tab::after,
@@ -575,6 +633,8 @@
   border: 1px solid #b3c6de;
   border-radius: 999px;
   padding: 0 16px;
+  width: auto;
+  white-space: nowrap;
   height: 38px;
   min-height: 38px;
   color: #274c71;
@@ -598,17 +658,78 @@
   .app-shell .release-filter-line .release-filter-label > .select-trigger { grid-row: 2; grid-column: 1; }
   .current-tml-version { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 10px; }
   .current-tml-version .current-tml-switch { grid-column: 1 / -1; margin: 0; grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .app-shell .management-tools.native-mod-tools { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.3fr) auto auto; gap: 4px; }
-  .app-shell .management-tools .management-search { grid-column: 1 / -1; width: 100%; min-width: 0; }
-  .app-shell .management-tools .management-search > .filter-group { flex: none; order: 0; }
-  .app-shell .management-tools .management-search > .search-field { max-width: none; min-width: 0; flex: 1; }
-  .app-shell .management-tools > * { order: 0; }
-  .app-shell .management-tools [data-action='mod-sort'], .app-shell .management-tools [data-action='manage-mod-status'] { width: 100%; min-width: 0; order: 0; }
-  .app-shell .management-tools > .icon-button { order: 0; }
-  .app-shell .native-mod-list > .item-grid, .workshop-results-grid > .item-grid { grid-template-columns: minmax(0, 1fr) !important; }
-  .app-shell .native-mod-list > .item-grid > .native-mod-row { aspect-ratio: auto; min-height: 72px; }
-  .workshop-pinned-top { grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
-  .workshop-pinned-top .workshop-search-actions { grid-column: 1 / -1; width: 100%; }
-  .workshop-five-filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 92px), 1fr)) !important; }
-  .workshop-pinned-header .workshop-five-filters .select-trigger { font-size: 12px; }
+}
+
+/* Measure the toolbar pane after the navigation rail and page padding. */
+.native-mods-workspace,
+.workshop-pinned-catalog {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.management-tools.native-mod-tools > .select-trigger {
+  min-width: 0;
+  gap: 4px;
+  padding-inline: 8px;
+}
+
+@container (max-width: 42rem) {
+  .management-tools.native-mod-tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) auto auto;
+    gap: 4px;
+  }
+  .management-tools > .management-search {
+    grid-column: 1 / -1;
+  }
+  .management-tools .management-search > .search-field {
+    flex: 1;
+    max-width: none;
+  }
+  .management-tools.native-mod-tools > :is(.icon-button, .select-trigger) {
+    order: 0;
+  }
+  .management-tools.native-mod-tools > .select-trigger[data-action] {
+    width: 100%;
+  }
+  .workshop-pinned-top {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 8px;
+  }
+  .workshop-pinned-top h2 {
+    overflow-wrap: anywhere;
+  }
+  .workshop-pinned-top .workshop-search-actions {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  .workshop-pinned-header .workshop-five-filters {
+    /* The Terraria catalog supplies a four-column template inline. */
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)) !important;
+  }
+}
+
+@container (max-width: 23rem) {
+  .management-tools.native-mod-tools {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .management-tools > .management-search {
+    flex-wrap: wrap;
+  }
+  .management-tools .management-search > .search-field {
+    flex-basis: 8rem;
+  }
+  .management-tools > .icon-button {
+    justify-self: end;
+  }
+}
+
+/* A multi-row sticky header can fill a split window or the keyboard viewport. */
+@media (max-height: 26rem) {
+  @container (max-width: 42rem) {
+    .management-tools.native-mod-tools,
+    .workshop-pinned-header {
+      position: static;
+    }
+  }
 }

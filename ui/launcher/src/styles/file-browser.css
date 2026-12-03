@@ -288,6 +288,17 @@
   padding: 7px 12px;
   font-size: 12px;
 }
+/* Keep the confirmation label readable inside the themed file drawer. */
+:root[data-theme] .file-dialog .file-confirm > .button.primary {
+  color: #fff;
+  background: #265a89 !important;
+}
+:root[data-theme] .file-dialog .file-confirm > .button.primary:disabled {
+  color: var(--muted);
+  background: var(--surface) !important;
+  border: 1px dashed currentColor;
+  opacity: 1;
+}
 .file-summary {
   display: flex;
   align-items: center;

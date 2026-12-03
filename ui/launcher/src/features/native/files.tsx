@@ -493,6 +493,7 @@ function NativeFileBrowser({
           </Button>
           <Button
             variant="primary"
+            data-glass-opt-out=""
             disabled={
               pending ||
               loading ||

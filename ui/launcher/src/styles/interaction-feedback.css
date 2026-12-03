@@ -96,6 +96,17 @@ html.native-video-visible .app-shell.has-video-wallpaper .main { background: tra
 /* Touch focus stays quiet; keyboard navigation retains a visible focus cue. */
 :root[data-input='pointer'] .app-shell .search-field:focus-within,
 :root[data-input='pointer'] .app-shell .search-field input:focus { outline: none; }
+.app-shell .workshop-unified-search input[type='search']:focus {
+  outline: none;
+  box-shadow: none;
+}
+:root[data-input='keyboard'] .app-shell .workshop-unified-search:focus-within {
+  border-color: var(--accent);
+}
+.app-shell :is(.native-mod-tools, .workshop-unified-search) input[type='search']::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
 :root .app-shell .native-mod-tools .search-field input {
   background: transparent; box-shadow: none; border: 0; transition: none;
 }

@@ -22,12 +22,13 @@ public partial class MobileInventorySystem
 		var view = new MobileInventorySystem {
 			editorRendering = true, used = true,
 			leftPage = leftPage, rightPage = rightPage, equipmentPage = equipmentPage,
-			housingPage = housingPage, infoPage = infoPage,
+			housingPage = housingPage, infoPage = infoPage, infoPanelOpen = infoPanelOpen,
 			guideSession = guideSession, guideQuery = guideQuery,
 			inventoryToolsOpen = inventoryToolsOpen, craftingCategoryOpen = craftingCategoryOpen,
 			craftingExpanded = craftingExpanded, craftingCategory = craftingCategory, craftingSearch = craftingSearch,
 			recipeStart = recipeStart, selectedRecipe = selectedRecipe,
 			selectedSlot = wasOpen && selectedSlot >= 0 ? selectedSlot : Math.Clamp(Main.LocalPlayer.selectedItem, 0, 49),
+			selectedEquipment = selectedEquipment, selectedEquipmentItem = selectedEquipmentItem,
 			selectedShopNpc = selectedShopNpc, selectedShopStock = selectedShopStock, selectedShopSlot = selectedShopSlot,
 			splitSource = splitSource, splitItem = splitItem, splitStack = splitStack, splitAmount = splitAmount,
 			splitType = splitType, splitPrefix = splitPrefix,
@@ -112,6 +113,7 @@ public partial class MobileInventorySystem
 			if (MobileShop) return (MobileInterfaceRegion.Shop, false);
 			if (Main.InReforgeMenu) return (MobileInterfaceRegion.Reforge, false);
 			if (view.guideSession || view.rightPage == 0 && view.craftingCategoryOpen) return (MobileInterfaceRegion.Crafting, view.craftingCategoryOpen);
+			if (view.infoPanelOpen && view.rightPage == 1) return (MobileInterfaceRegion.Equipment, true);
 			if (view.leftPage == 1) return (MobileInterfaceRegion.Housing, false);
 			if (view.leftPage == 2) return (MobileInterfaceRegion.Pvp, false);
 			return (view.rightPage switch {
@@ -159,6 +161,7 @@ public partial class MobileInventorySystem
 		var view = Editor;
 		view.CloseRecipeDetails();
 		view.craftingCategoryOpen = region == MobileInterfaceRegion.Crafting && categories;
+		view.infoPanelOpen = region == MobileInterfaceRegion.Equipment && categories;
 		view.inventoryToolsOpen = region == MobileInterfaceRegion.InventoryActions;
 		if (region != MobileInterfaceRegion.StackSplit) view.splitSource = null;
 		switch (region) {

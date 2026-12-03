@@ -131,7 +131,7 @@ public partial class MobileInventorySystem
 		if (p.CanMasterModeAccessoryBeShown()) DrawArmorRow(9);
 		for (int i = 0; i < 5; i++) {
 			int context = i switch { 0 => 19, 1 => 20, 2 => 18, 3 => 17, _ => 16 }; var r = layout.MiscEquipment(i);
-			if (i < 2) Visibility(r, p.hideMisc[i], () => { if (i == 0) p.TogglePet(); else p.ToggleLight(); SyncAppearance(); });
+			if (i < 2) DrawSlotVisibility(r, context, i);
 			if (i == 2 && p.unlockedSuperCart) Visibility(r, !p.enabledSuperCart, () => { p.enabledSuperCart = !p.enabledSuperCart; SyncAppearance(); });
 			Slot(p.miscEquips, context, i, r); Slot(p.miscDyes, 33, i, layout.MiscEquipment(i, dye: true));
 		}
@@ -140,7 +140,7 @@ public partial class MobileInventorySystem
 	private void DrawArmorRow(int slot)
 	{
 		Player p = Main.LocalPlayer; bool locked = !p.IsItemSlotUnlockedAndUsable(slot); var functional = layout.Armor(slot, 0);
-		if (slot >= 3) Visibility(functional, p.hideVisibleAccessory[slot], () => { p.hideVisibleAccessory[slot] = !p.hideVisibleAccessory[slot]; SyncAppearance(); });
+		if (slot >= 3) DrawSlotVisibility(functional, ItemSlot.Context.EquipAccessory, slot);
 		Slot(p.armor, slot < 3 ? 8 : 10, slot, functional, locked);
 		Slot(p.armor, slot < 3 ? 9 : 11, slot + 10, layout.Armor(slot, 1), locked);
 		Slot(p.dye, 12, slot, layout.Armor(slot, 2), locked);
@@ -153,14 +153,13 @@ public partial class MobileInventorySystem
 			return;
 		}
 		var (accessories, dyes) = MobileInventoryNative.GetModSlotItems(player);
-		bool[] hidden = MobileInventoryNative.ModVisibility;
 		for (int cell = 0; cell < 10; cell++) {
 			int index = (equipmentPage - 1) * 10 + cell; if (index >= slots.Count) break;
 			int slot = slots[index], column = cell / 5 * 4, row = cell % 5; ModAccessorySlot definition = loader.Get(slot);
 			for (int kind = 0; kind < 3; kind++) {
 				if (kind == 0 && !definition.DrawFunctionalSlot || kind == 1 && !definition.DrawVanitySlot || kind == 2 && !definition.DrawDyeSlot) continue;
 				var element = layout.Gear(column + 2 - kind, row); Rectangle r = element; SetSlotScale(r);
-				if (kind == 0 && hidden != null) Visibility(r, hidden[slot], () => hidden[slot] = !hidden[slot]);
+				if (kind == 0) DrawSlotVisibility(r, ItemSlot.Context.ModdedAccessorySlot, slot);
 				bool enabled = kind == 2 ? definition.IsEnabled() : loader.ModdedIsSpecificItemSlotUnlockedAndUsable(slot, Main.LocalPlayer, kind == 1);
 				Color back = Main.inventoryBack; if (!enabled) Main.inventoryBack = new Color(80, 80, 80, 80);
 				Item[] items = kind == 2 ? dyes : accessories;
@@ -169,9 +168,13 @@ public partial class MobileInventorySystem
 				var gestureSlot = new InventoryGestureSlot(items, context, itemIndex, r, !enabled);
 				gestureSlots.Add(gestureSlot);
 				bool hover = Hover(r);
-				if (hover && !used && enabled && touchInput && pointerPressed && !UseNativeInventoryClick)
-					BeginInventoryDrag(gestureSlot);
-				bool tracking = touchInput && dragSource is InventoryGestureSlot source && source.SameSlot(gestureSlot);
+				bool selecting = hover && !used && pointerPressed && !splitSource.HasValue && !UseNativeInventoryClick;
+				if (selecting) {
+					SelectEquipment(gestureSlot);
+					if (enabled) BeginInventoryDrag(gestureSlot);
+					if (!gestureSlot.Item.IsAir) OpenItemDetails(gestureSlot);
+				}
+				bool tracking = selecting || dragSource is InventoryGestureSlot source && source.SameSlot(gestureSlot);
 				bool left = Main.mouseLeft;
 				if (tracking) Main.mouseLeft = false;
 				try {
@@ -250,7 +253,7 @@ public partial class MobileInventorySystem
 			Slot(items, context, i, layout.Container(i), hitBounds: layout.ContainerHit(i));
 		}
 		string name = p.chest >= 0 ? GetWorldChestName(Main.chest[p.chest]) : p.chest switch { -2 => Lang.inter[32].Value, -3 => Lang.inter[33].Value, -4 => Lang.GetItemNameValue(3813), _ => Lang.GetItemNameValue(4076) };
-		Text(string.IsNullOrWhiteSpace(name) ? T("Chest") : name, layout.WithinRight(MobileInterfaceRegion.Container, 54, 4, 498, 28), .8f);
+		Text(string.IsNullOrWhiteSpace(name) ? T("Chest") : name, layout.ContainerName, .8f);
 		string[] icons = { "Loot", "Deposit", "QuickStack", "Restock", "Sort" };
 		string[] hints = { T("LootAll"), T("DepositAll"), T("QuickStack"), T("Restock"), T("SortContainer") };
 		for (int i = 0; i < icons.Length; i++) {
@@ -260,6 +263,6 @@ public partial class MobileInventorySystem
 		}
 		if (p.chest >= 0 && TextButton(layout.ContainerOption, T("Rename"))) ChestUI.RenameChest();
 		if (p.chest == -5 && TextButton(layout.ContainerOption, T("Vacuum"), p.IsVoidVaultEnabled)) p.IsVoidVaultEnabled = !p.IsVoidVaultEnabled;
-		if (TextButton(layout.ContainerClose, "脳")) { p.chest = -1; Recipe.FindRecipes(); }
+		if (TextButton(layout.ContainerClose, "×")) { p.chest = -1; Recipe.FindRecipes(); }
 	}
 }

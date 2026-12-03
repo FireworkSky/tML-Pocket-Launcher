@@ -80,9 +80,8 @@ public partial class MobileJoystickSystem : MobileSystem
 			&& !MobileJoystickPlayer.CursorUseApplied && !Main.mapFullscreen
 			&& !Main.ingameOptionsWindow && !Main.inFancyUI && player.talkNPC < 0
 			&& (mobileBag && MobileInventorySystem.AllowsWorldItem || !Main.playerInventory && Main.mouseItem.IsAir && !MobileInventorySystem.BlocksWorldUse)) {
-			player.delayUseItem = false;
-			player.controlUseItem = true;
-			if (MobileJoystickInput.AttackJustPressed) player.releaseUseItem = true;
+			// Player.Update already enforced the UI latch. ItemCheck owns reuse while held.
+			if (!player.delayUseItem) player.controlUseItem = true;
 			player.mouseInterface = false;
 			Main.blockMouse = false;
 		}
@@ -174,7 +173,8 @@ public partial class MobileJoystickSystem : MobileSystem
 	{
 		MobileJoystickConfig config = MobileJoystickConfig.Instance;
 		bool editingHud = MobileMenuSystem.DrawingEditorHud;
-		if (config == null || !editingHud && (!config.EnableMobileControls || !MobileJoystickInput.EnabledThisFrame && !inventoryOverlay)
+		bool telescope = !editingHud && StargazingTouch.ShowMoveSticks;
+		if (config == null || !editingHud && (!config.EnableMobileControls || !MobileJoystickInput.EnabledThisFrame && !inventoryOverlay && !telescope)
 			|| MobileMenuSystem.UsesDirectEditorTouch && !MobileMenuSystem.EditingInterfaceLayout
 			|| editingHud && (Main.LocalPlayer.dead || Main.LocalPlayer.ghost || Main.LocalPlayer.talkNPC >= 0)) {
 			return;
@@ -183,16 +183,17 @@ public partial class MobileJoystickSystem : MobileSystem
 		SpriteBatch spriteBatch = Main.spriteBatch;
 		BeginSmoothControls(spriteBatch);
 		MobileControlLayout layout = editingHud ? MobileJoystickLayout.CreateControlsLayout(config, Main.screenWidth, Main.screenHeight) : MobileJoystickInput.Layout;
-		if (inventoryOverlay && (!MobileJoystickInput.EnabledThisFrame || layout.Buttons == null))
+		if (telescope) layout = MobileJoystickLayout.CreateControlsLayout(config, PlayerInput.RealScreenWidth, PlayerInput.RealScreenHeight);
+		else if (inventoryOverlay && (!MobileJoystickInput.EnabledThisFrame || layout.Buttons == null))
 			layout = MobileJoystickInput.CreateLayout(config);
 		Color color = Color.White * config.Opacity;
 
         foreach (MobileControlStick stick in layout.Sticks) {
 			if (stick.Role == MobileJoystickRole.Grapple) continue;
-			if (!MobileJoystickInput.IsStickAvailable(stick)) continue;
-            bool moving = stick.Role == MobileJoystickRole.Move;
-            bool active = moving ? MobileJoystickInput.MoveStick == stick : MobileJoystickInput.AimStick == stick;
-            Vector2 offset = !active ? Vector2.Zero : moving ? MobileJoystickInput.JoystickVector : MobileJoystickInput.AttackKnobOffset;
+			bool moving = stick.Role == MobileJoystickRole.Move;
+			if (telescope ? !moving || stick.Radius <= 0 : !MobileJoystickInput.IsStickAvailable(stick)) continue;
+			bool active = telescope ? StargazingTouch.MoveStick == stick : (moving ? MobileJoystickInput.MoveStick : MobileJoystickInput.AimStick) == stick;
+			Vector2 offset = !active ? Vector2.Zero : telescope ? StargazingTouch.Movement : moving ? MobileJoystickInput.JoystickVector : MobileJoystickInput.AttackKnobOffset;
 			if (CustomControlTextures.Draw(spriteBatch, stick.CustomTexture, stick.Center + offset * stick.Radius * .46f,
 				new Vector2(stick.Radius * 2), active ? Color.White : color)) continue;
 			if (stick.Appearance != null) {
@@ -200,10 +201,11 @@ public partial class MobileJoystickSystem : MobileSystem
 				continue;
 			}
 			NativeControlTheme.Stick(spriteBatch, stick.Role, stick.Center, stick.Radius, offset, color, active, textureName: stick.TextureName);
-            if (moving && config.JoystickUpJumps)
+            if (!telescope && moving && config.JoystickUpJumps)
                 NativeControlTheme.Legacy(spriteBatch, "MoveJumpHint", stick.Center - new Vector2(0, stick.Radius * .76f), 25f * layout.Scale, color);
         }
 
+		if (telescope) return;
 		foreach (MobileControlButton button in layout.Buttons) {
 			if (inventoryOverlay ? !MobileJoystickInput.ShowOnInventoryOverlay(button) : !MobileJoystickInput.IsButtonAvailable(button)) continue;
 			if (button.Launcher != null) { LauncherControlArtwork.Draw(spriteBatch, button, color); continue; }

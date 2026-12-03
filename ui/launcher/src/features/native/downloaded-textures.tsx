@@ -100,7 +100,7 @@ function TextureList({ instance, query, clearSearch }: SearchProps & { instance:
   );
   return (
     <section className="native-mod-list local-resource-cards" aria-label={t('本地资源')}>
-      <ItemGrid items={visible} columns={2}>
+      <ItemGrid items={visible} minWidth={360}>
         {item => {
           const id = workshopId(item.file);
           const detail = details.get(id);
@@ -109,11 +109,14 @@ function TextureList({ instance, query, clearSearch }: SearchProps & { instance:
             ? `${(item.size / 1000).toFixed(1)} KB` : `${(item.size / 1000000).toFixed(1)} MB`;
           return (
           <div className="resource-row native-mod-row" key={`${item.archived}/${item.file}`}>
-            <span className="resource-icon">{image ? <img src={image} alt="" loading="lazy" /> : <Icon name="wallpaper" />}</span>
-            <div className="resource-copy">
-              <h3>{item.title} {item.version && <Badge>{item.version}</Badge>}</h3>
-              <p>{item.author || detail?.creator || t('未知')} · {size}</p>
-              {!item.valid && <p>{t('无法读取材质包清单')}</p>}
+            <div className="native-mod-summary">
+              <span className="resource-icon">{image ? <img src={image} alt="" loading="lazy" /> : <Icon name="wallpaper" />}</span>
+              <div className="resource-copy">
+                <h3>{item.title}</h3>
+                {item.version && <div className="native-mod-badges"><Badge>{item.version}</Badge></div>}
+                <p>{item.author || detail?.creator || t('未知')} · {size}</p>
+                {!item.valid && <p>{t('无法读取材质包清单')}</p>}
+              </div>
             </div>
             <div className="native-mod-actions">
               <Button onClick={() => openDialog({

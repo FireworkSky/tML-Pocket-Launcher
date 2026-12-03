@@ -75,7 +75,8 @@ internal readonly struct MobileInventoryLayout
 	public InventoryElement Armor(int slot, int kind) => Gear((slot < 3 || slot >= 8 ? 5 : 2) + 2 - kind,
 		slot < 3 ? slot : slot >= 8 ? slot - 5 : slot - 3);
 	public InventoryElement MiscEquipment(int slot, bool dye = false) => Gear(dye ? 0 : 1, slot);
-	public InventoryElement ModEquipmentButton => Element("ModEquipment", Apply(MobileInterfaceRegion.Equipment, Right(380, 260, 44, 44)));
+	public InventoryElement ModEquipmentButton => Element("ModEquipment", WithinRight(MobileInterfaceRegion.Equipment, 230, 260, 44, 44));
+	public InventoryElement InfoPhone => Element("InfoPhone", WithinRight(MobileInterfaceRegion.Equipment, 380, 260, 44, 44));
 	public InventoryElement LoadoutButton => Element("Loadout", Apply(MobileInterfaceRegion.Equipment, Right(330, 260, 44, 44)));
 	public InventoryElement Defense => Element("Defense", Apply(MobileInterfaceRegion.Equipment, Right(280, 260, 44, 44)));
 	public InventoryElement Inventory(int slot)
@@ -90,7 +91,9 @@ internal readonly struct MobileInventoryLayout
 	public InventoryElement CoinAmmo(int slot) => Element(coinAmmoIds[slot - 50], Within(MobileInterfaceRegion.CoinAmmo, 572 + (slot >= 54 ? 50 : 0), 60 + (slot - 50) % 4 * 50, 44, 44));
 	public InventoryElement Gear(int column, int row) => Element(gearIds[column][row], WithinRight(MobileInterfaceRegion.Equipment, 54 + (7 - column) * 50, 4 + row * 50));
 	public InventoryElement Recipe(int index) => Element(recipeIds[index], CraftAt(54 + index / 5 * 50, 4 + index % 5 * 50));
+	// Both tabs use the same saved action position. The editor presents the current tab's action.
 	public InventoryElement CraftAction => Element("CraftAction", CraftAt(4, 260, 62, 62));
+	public InventoryElement EquipmentVisibility => Element("EquipmentVisibility", WithinRight(MobileInterfaceRegion.Equipment, 76, 260, 44, 44));
 	public Rectangle CraftAt(float x, float y, float w = 48, float h = 48) => WithinRight(MobileInterfaceRegion.Crafting, x, y, w, h);
 	public InventoryElement CraftFilterButton(bool expanded) => Element("CraftFilter", CraftAt(expanded ? 380 : 130, 260, 44, 44));
 	public InventoryElement CraftSearchButton(bool expanded) => Element("CraftSearch", CraftAt(expanded ? 330 : 80, 260, 44, 44));
@@ -110,10 +113,20 @@ internal readonly struct MobileInventoryLayout
 		=> Apply(region, At(x, y, w, h));
 	public Rectangle WithinRight(MobileInterfaceRegion region, float x, float y, float w = 48, float h = 48)
 		=> Apply(region, Right(x, y, w, h));
-	public InventoryElement Container(int slot) => Element(containerIds[slot], WithinRight(MobileInterfaceRegion.Container, 54 + (9 - slot % 10) * 50, 36 + slot / 10 * 50));
-	public InventoryElement ContainerAction(int index) => Element($"ContainerAction{index}", Apply(MobileInterfaceRegion.Container, RightActionDefault(index + 1)));
-	public InventoryElement ContainerOption => Element("ContainerOption", WithinRight(MobileInterfaceRegion.Container, 354, 260, 90, 44));
-	public InventoryElement ContainerClose => Element("ContainerClose", Apply(MobileInterfaceRegion.Container, RightActionDefault(0)));
+	private const int ContainerColumns = 10, ContainerRows = 4, ContainerPitch = 50;
+	private const int ContainerRight = 54, ContainerTop = 4, ContainerCellSize = 48;
+	private const int ContainerGridWidth = (ContainerColumns - 1) * ContainerPitch + ContainerCellSize;
+	private const int ContainerNameRight = ContainerRight + ContainerGridWidth + 4, ContainerNameWidth = 112;
+	private const int ContainerActionsTop = ContainerTop + ContainerRows * ContainerPitch;
+	private static int ContainerCellRight(int slot) => ContainerRight + (ContainerColumns - 1 - slot % ContainerColumns) * ContainerPitch;
+	private static int ContainerCellTop(int slot) => ContainerTop + slot / ContainerColumns * ContainerPitch;
+	public InventoryElement Container(int slot) => Element(containerIds[slot], WithinRight(MobileInterfaceRegion.Container,
+		ContainerCellRight(slot), ContainerCellTop(slot), ContainerCellSize, ContainerCellSize));
+	public Rectangle ContainerName => WithinRight(MobileInterfaceRegion.Container, ContainerNameRight, ContainerTop, ContainerNameWidth, 32);
+	public InventoryElement ContainerAction(int index) => Element($"ContainerAction{index}", WithinRight(MobileInterfaceRegion.Container,
+		ContainerRight + (index + 1) * ContainerPitch, ContainerActionsTop, 44, 44));
+	public InventoryElement ContainerOption => Element("ContainerOption", WithinRight(MobileInterfaceRegion.Container, ContainerRight + 6 * ContainerPitch, ContainerActionsTop, 90, 44));
+	public InventoryElement ContainerClose => Element("ContainerClose", WithinRight(MobileInterfaceRegion.Container, ContainerRight, ContainerActionsTop, 44, 44));
 	public InventoryElement ShopClose => Element("ShopClose", Apply(MobileInterfaceRegion.Shop, RightTabDefault(0)));
 	public Rectangle ShopArea => PlacedBounds(MobileInterfaceRegion.Shop);
 	public InventoryElement ShopSlot(int slot) => Element(shopIds[slot], WithinRight(MobileInterfaceRegion.Shop, 54 + slot % 8 * 50, 4 + slot / 8 * 50));
@@ -124,9 +137,10 @@ internal readonly struct MobileInventoryLayout
 	public Rectangle ContainerHit(int slot)
 	{
 		if (profile?.InventoryElements?.ContainsKey(containerIds[slot]) == true) return Container(slot);
-		int column = slot % 10, row = slot / 10;
-		Rectangle upperLeft = Right(54 + (9 - column) * 50, 35 + row * 50, 49, 1);
-		Rectangle lowerRight = Right(4 + (9 - column) * 50, 85 + row * 50, 49, 1);
+		int right = ContainerCellRight(slot), top = ContainerCellTop(slot);
+		int halfGap = (ContainerPitch - ContainerCellSize) / 2;
+		Rectangle upperLeft = Right(right, top - halfGap, ContainerCellSize + halfGap, 1);
+		Rectangle lowerRight = Right(right - ContainerPitch, top - halfGap + ContainerPitch, ContainerCellSize + halfGap, 1);
 		return Apply(MobileInterfaceRegion.Container, new Rectangle(upperLeft.X, upperLeft.Y,
 			lowerRight.X - upperLeft.X, lowerRight.Y - upperLeft.Y));
 	}
@@ -144,9 +158,17 @@ internal readonly struct MobileInventoryLayout
 	public InventoryElement Trash => Element("Trash", Within(MobileInterfaceRegion.InventoryActions, 512, 260, 44, 44));
 	public InventoryElement SelectedAction => Element("SelectedAction", Within(MobileInterfaceRegion.InventoryActions, 8, 260, 62, 62));
 	public Rectangle LeftActionDefault(int index) => At(26 + index * 52, 260, 44, 44);
-	public InventoryElement InfoToggle(int index, int count, bool page = false) {
-		float step = Math.Min(30f, 400f / Math.Max(1, count));
-		return Element(page ? "InfoNext" : $"InfoToggle{index}", WithinRight(MobileInterfaceRegion.InventoryActions, 54 + (count - 1 - index) * step, 314, step - 2, 28));
+	public InventoryElement InfoPanel {
+		get {
+			Rectangle phone = InfoPhone, safe = SafeViewport;
+			int width = Math.Clamp(phone.Width * 6, 1, safe.Width);
+			int height = Math.Clamp(phone.Height * 3, 1, safe.Height);
+			int gap = Math.Max(1, phone.Height / 10);
+			int x = Math.Clamp(phone.Left, safe.Left, safe.Right - width);
+			int y = phone.Top - gap - height;
+			if (y < safe.Top) y = phone.Bottom + gap;
+			return Element("InfoPanel", new Rectangle(x, Math.Clamp(y, safe.Top, safe.Bottom - height), width, height));
+		}
 	}
 	public Rectangle DifficultyButton => MobileCalamityUiSystem.DifficultyBounds;
 	public Rectangle InventoryTools => Apply(MobileInterfaceRegion.InventoryActions, At(404, 204, 156, 52));
@@ -175,7 +197,7 @@ internal readonly struct MobileInventoryLayout
 		MobileInterfaceRegion.Equipment => Right(0, 0, 460, 355),
 		MobileInterfaceRegion.Housing => At(54, 4, 498, 342),
 		MobileInterfaceRegion.Pvp => At(62, 28, 246, 104),
-		MobileInterfaceRegion.Container => Right(0, 0, 552, 304),
+		MobileInterfaceRegion.Container => Right(ContainerRight, ContainerTop, ContainerNameRight + ContainerNameWidth - ContainerRight, ContainerActionsTop + 44 - ContainerTop),
 		MobileInterfaceRegion.Shop => Right(0, 0, 452, 322),
 		MobileInterfaceRegion.Reforge => Right(0, 0, 374, 186),
 		MobileInterfaceRegion.StackSplit => At(104, 200, 258, 60),

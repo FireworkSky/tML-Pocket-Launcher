@@ -38,6 +38,7 @@ public sealed partial class MobileCalamityUiSystem : MobileSystem
 	private static MethodInfo save;
 	private static Func<Item, bool> isCalamityEnchanted;
 	private static bool drewDifficulty;
+	private static Rectangle difficultyHitPixels;
 	private static readonly HashSet<Type> drawnMeters = new();
 	private Action<SpriteBatch, Player> drawStealth;
 	private FieldInfo stealthAlpha;
@@ -56,6 +57,8 @@ public sealed partial class MobileCalamityUiSystem : MobileSystem
 	private static MobileInterfaceLayoutProfile DifficultyProfile => MobileMenuSystem.InterfaceLayoutDraft ?? MobileJoystickConfig.Instance?.InterfaceLayout;
 	internal static Rectangle DifficultyBounds => MobileCalamityLayout.DifficultyBounds(PlayerInput.RealScreenWidth,
 		PlayerInput.RealScreenHeight, Main.UIScale, DifficultyProfile?.Get(DifficultyRegion));
+	internal static bool HitsDifficulty(Vector2 point) => Main.playerInventory && UseMobileDifficulty && !Main.ingameOptionsWindow
+		&& !Main.gameMenu && !Main.mapFullscreen && !Main.hideUI && difficultyHitPixels.Contains(point.ToPoint());
 	internal static bool OwnsContact(int id) => id >= 0 && (id == finger || id == contactThisFrame);
 	internal static bool Dragging => finger >= 0;
 	internal static bool Locked {
@@ -190,20 +193,47 @@ public sealed partial class MobileCalamityUiSystem : MobileSystem
 		Type indicator = calamity.GetType("CalamityMod.UI.ModeIndicator.ModeIndicatorUI");
 		MethodInfo centerGetter = indicator?.GetProperty("DrawCenter", Flags)?.GetMethod;
 		MethodInfo scaleGetter = indicator?.GetProperty("MainIconScale", Flags)?.GetMethod;
+		MethodInfo clickGetter = indicator?.GetProperty("MainClickArea", Flags)?.GetMethod;
 		MethodInfo draw = indicator?.GetMethod("Draw", Flags, null, new[] { typeof(SpriteBatch) }, null);
 		if (centerGetter?.IsStatic != true || centerGetter.ReturnType != typeof(Vector2)
-			|| scaleGetter?.IsStatic != true || scaleGetter.ReturnType != typeof(float) || draw?.IsStatic != true || draw.ReturnType != typeof(void)) return;
+			|| scaleGetter?.IsStatic != true || scaleGetter.ReturnType != typeof(float) || draw?.IsStatic != true || draw.ReturnType != typeof(void)
+			|| clickGetter?.IsStatic != true || clickGetter.ReturnType != typeof(Rectangle)) return;
+		var mainClickArea = clickGetter.CreateDelegate<Func<Rectangle>>();
 		hooks.Add(new Hook(centerGetter, (Func<Func<Vector2>, Vector2>)(orig => {
 			Rectangle bounds = UseMobileDifficulty ? DifficultyBounds : Rectangle.Empty;
 			return bounds.IsEmpty ? orig() : bounds.Center.ToVector2() / Main.UIScale;
 		})));
 		hooks.Add(new Hook(scaleGetter, (Func<Func<float>, float>)(orig => {
 			Rectangle bounds = UseMobileDifficulty ? DifficultyBounds : Rectangle.Empty;
-			return bounds.IsEmpty ? orig() : orig() * bounds.Width / (MobileCalamityLayout.DifficultyFrameSize * Main.UIScale);
+			if (bounds.IsEmpty) return orig();
+			float hoverScale = MobileMenuSystem.DrawingModLayout ? 1f : orig();
+			return hoverScale * bounds.Width / (MobileCalamityLayout.DifficultyFrameSize * Main.UIScale);
 		})));
 		hooks.Add(new Hook(draw, (Action<Action<SpriteBatch>, SpriteBatch>)((orig, batch) => {
-			orig(batch);
-			drewDifficulty = Main.playerInventory;
+			bool inventory = Main.playerInventory;
+			int x = Main.mouseX, y = Main.mouseY;
+			bool preview = UseMobileDifficulty && MobileMenuSystem.DrawingModLayout;
+			try {
+				// The mod tab can be entered from the HUD. Preview only this inventory-only
+				// layer and keep editor gestures out of Calamity's hover/click logic.
+				if (preview) {
+					Main.playerInventory = true;
+					Main.mouseX = Main.mouseY = -10000;
+				}
+				orig(batch);
+				drewDifficulty = Main.playerInventory;
+				if (drewDifficulty && UseMobileDifficulty && !MobileMenuSystem.DrawingEditorScene) {
+					Rectangle hit = mainClickArea();
+					float scale = Main.UIScale;
+					difficultyHitPixels = new Rectangle((int)MathF.Floor(hit.Left * scale), (int)MathF.Floor(hit.Top * scale), 0, 0);
+					difficultyHitPixels.Width = (int)MathF.Ceiling(hit.Right * scale) - difficultyHitPixels.X;
+					difficultyHitPixels.Height = (int)MathF.Ceiling(hit.Bottom * scale) - difficultyHitPixels.Y;
+				}
+				else difficultyHitPixels = Rectangle.Empty;
+			}
+			finally {
+				if (preview) { Main.playerInventory = inventory; Main.mouseX = x; Main.mouseY = y; }
+			}
 		})));
 		DifficultyAvailable = true;
 		ExternalUiLayoutRegistry.Register(DifficultyAdapterId, "CalamityDifficulty",
@@ -228,6 +258,9 @@ public sealed partial class MobileCalamityUiSystem : MobileSystem
 
 	public override void ModifyInterfaceLayers(List<GameInterfaceLayer> layers)
 	{
+		// Input (and inventory drawing) may run before the indicator draws again.
+		// Retain its last completed hit area for that interval only.
+		if (!drewDifficulty) difficultyHitPixels = Rectangle.Empty;
 		drewDifficulty = false;
 		drawnMeters.Clear();
 		if (drawStealth == null || MobileJoystickConfig.Instance?.EnableMobileControls != true) return;
@@ -351,14 +384,14 @@ public sealed partial class MobileCalamityUiSystem : MobileSystem
 		captured = null; finger = -1; moved = false;
 		if (savePosition) Save();
 	}
-	public override void OnWorldUnload() { Reset(); contactThisFrame = -1; consumedComputerClick = false; }
+	public override void OnWorldUnload() { Reset(); contactThisFrame = -1; consumedComputerClick = false; machineClick = null; difficultyHitPixels = Rectangle.Empty; }
 	public override void Unload() {
 		Reset(); foreach (var hook in hooks) hook.Dispose(); hooks.Clear(); meters.Clear();
 		DifficultyAvailable = drewDifficulty = false;
 		isCalamityEnchanted = null;
 		drawStealth = null;
 		stealthAlpha = null;
-		charger = factory = null; pluggedItem = null; syncPluggedItem = null; powerCellIcon = null;
+		charger = factory = null; machineClick = null; cellTexture = weaponTexture = null;
 		computerApi = null; powerCellType = 0; consumedComputerClick = false;
 		config = null; configType = null; save = null; contactThisFrame = -1; layoutEditing = false;
 		calamityPlayerType = calamityGlobalItemType = null; calamityPlayerIndex = -1;

@@ -10,7 +10,8 @@ public sealed partial class MobileExternalUiSystem : MobileSystem
 {
 	private const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
 
-	internal static bool BlocksInventory(Vector2 point) => MobileInventorySystem.FargoNativeHit(point) || BrowserElement(point) != null || HitsForeignInterface(point);
+	internal static bool BlocksInventory(Vector2 point) => MobileCalamityUiSystem.HitsDifficulty(point)
+		|| MobileInventorySystem.FargoNativeHit(point) || BrowserElement(point) != null || HitsForeignInterface(point);
 
 	public override void Load()
 	{

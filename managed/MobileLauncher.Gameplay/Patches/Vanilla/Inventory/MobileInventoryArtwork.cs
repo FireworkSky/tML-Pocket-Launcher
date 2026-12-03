@@ -151,6 +151,10 @@ public partial class MobileInventorySystem
 		if (Click(bounds)) player.TrySwitchingLoadout((player.CurrentLoadoutIndex + 1) % player.Loadouts.Length);
 		var defense = layout.Defense;
 		if (!DrawElement(defense, Color.White, "Defense")) InventoryGlyph("Defense", defense, Color.White, 1f);
-		Text(player.statDefense.ToString(), defense, 1.05f);
+		// Keep the numeric outline inside the shield, even for three-digit modded defense.
+		Rectangle defenseLabel = defense.Bounds;
+		int inset = Math.Max(1, defenseLabel.Width / 6);
+		defenseLabel.Inflate(-inset, 0);
+		Text(player.statDefense.ToString(), defenseLabel, .9f);
 	}
 }

@@ -41,7 +41,7 @@ interface WorkshopPage {
   total: number;
 }
 
-const WORKSHOP_COLUMNS = 3;
+const WORKSHOP_PAGE_SIZE = 21;
 let modFrontPage: { scope: string; expires: number; value: WorkshopPage } | undefined;
 
 function WorkshopPreview({ item }: { item: WorkshopItem }) {
@@ -205,7 +205,6 @@ function WorkshopCatalog({ appId, scope }: { appId: WorkshopApp; scope?: string 
     async (nextPage = 1, sortOverride = sort, daysOverride = days, useCache = false,
       typeOverride = resourceType, categoryOverride = category, versionOverride = version, languageOverride = language) => {
       if (nextPage > 1 && (loading || loadingMore)) return;
-      const pageSize = WORKSHOP_COLUMNS * 7;
       const append = nextPage > 1;
       const filters = append
         ? activeQuery.current
@@ -238,7 +237,7 @@ function WorkshopCatalog({ appId, scope }: { appId: WorkshopApp; scope?: string 
         const value = cached ?? await nativeRequest<WorkshopPage>('workshop.query', {
           ...filters,
           page: nextPage,
-          pageSize: pageSize,
+          pageSize: WORKSHOP_PAGE_SIZE,
         });
         if (token !== generation.current) return;
         if (frontPage && scope && !cached) {
@@ -256,7 +255,7 @@ function WorkshopCatalog({ appId, scope }: { appId: WorkshopApp; scope?: string 
             }
             return { items: rankTitles(items, filters.search, item => item.title || ''), total: value.total };
           });
-          setHasMore(value.items.length > 0 && nextPage * pageSize < value.total);
+          setHasMore(value.items.length > 0 && nextPage * WORKSHOP_PAGE_SIZE < value.total);
           setPage(nextPage);
         }
       } catch (error) {
@@ -555,7 +554,7 @@ function WorkshopCatalog({ appId, scope }: { appId: WorkshopApp; scope?: string 
       )}
       {!detail && !loading && result && (
         <div className="workshop-results-grid">
-          <ItemGrid items={hasMore ? result.items.slice(0, result.items.length - result.items.length % WORKSHOP_COLUMNS) : result.items} minWidth={230} columns={WORKSHOP_COLUMNS}>
+          <ItemGrid items={result.items} minWidth={280}>
             {(item) => {
               const name = item.title || t('工坊项目 {id}', { id: item.id });
               return (

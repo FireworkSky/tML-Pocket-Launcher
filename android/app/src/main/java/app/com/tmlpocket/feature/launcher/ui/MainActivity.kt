@@ -23,6 +23,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.ResultReceiver
+import android.provider.MediaStore
 import android.provider.Settings
 import android.provider.DocumentsContract
 import android.text.TextUtils
@@ -486,7 +487,7 @@ class MainActivity : Activity() {
                     ): Boolean {
                         val types = params.acceptTypes.flatMap { it.split(',') }.map { it.trim() }.toSet()
                         if (params.mode != FileChooserParams.MODE_OPEN ||
-                            (types != setOf("image/png") && types != setOf("image/gif", "image/webp")) ||
+                            (types != setOf("image/*") && types != setOf("image/png") && types != setOf("image/gif", "image/webp")) ||
                             Uri.parse(view.url).let { it.scheme != "https" || it.host != HOST }
                         ) return false
                         if (imageChooserCallback != null) {
@@ -495,10 +496,14 @@ class MainActivity : Activity() {
                         }
                         imageChooserCallback = callback
                         try {
-                            val open = Intent(Intent.ACTION_OPEN_DOCUMENT)
-                                .addCategory(Intent.CATEGORY_OPENABLE).setType(types.singleOrNull() ?: "image/*")
-                            if (types.size > 1) open.putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
-                            startActivityForResult(open, IMAGE_CHOOSER)
+                            if (types == setOf("image/*")) {
+                                openBackgroundAlbum()
+                            } else {
+                                val open = Intent(Intent.ACTION_OPEN_DOCUMENT)
+                                    .addCategory(Intent.CATEGORY_OPENABLE).setType(types.singleOrNull() ?: "image/*")
+                                if (types.size > 1) open.putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
+                                startActivityForResult(open, IMAGE_CHOOSER)
+                            }
                         } catch (_: ActivityNotFoundException) {
                             imageChooserCallback = null
                             callback.onReceiveValue(null)
@@ -541,7 +546,15 @@ class MainActivity : Activity() {
                 id?.let { respond(it, Result.failure(failure)) }
             }
         }
-        setContentView(android.widget.FrameLayout(this).apply { addView(web) })
+        setContentView(android.widget.FrameLayout(this).apply {
+            // The launcher uses the whole window, including the camera cutout.
+            // Forward IME and system-bar insets so keyboard resizing still works.
+            setOnApplyWindowInsetsListener { _, insets ->
+                @Suppress("DEPRECATION")
+                insets.consumeDisplayCutout()
+            }
+            addView(web)
+        })
         val theme = if (systemDark()) "dark" else "light"
         // Measure the immersive window before Chromium chooses the initial viewport.
         web.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
@@ -943,6 +956,22 @@ class MainActivity : Activity() {
     private fun publishFileAccess() {
         if (::web.isInitialized && !updateRequired)
             web.evaluateJavascript("window.dispatchEvent(new Event('launcher:files-resume'))", null)
+    }
+
+    private fun openBackgroundAlbum() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                startActivityForResult(Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*"), IMAGE_CHOOSER)
+                return
+            } catch (_: ActivityNotFoundException) {
+                // Some vendor builds only provide a gallery activity.
+            }
+        }
+        try {
+            startActivityForResult(Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI), IMAGE_CHOOSER)
+        } catch (_: ActivityNotFoundException) {
+            startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE), IMAGE_CHOOSER)
+        }
     }
 
     @Deprecated("GOG authorization Activity callback")

@@ -22,7 +22,6 @@ import { prepareBackground } from '../native/background';
 import { nativeRequest } from '../native/bridge';
 import { isLanguagePreference, useTranslation } from '../i18n';
 import { tintGradient, tintInk } from '../domain/background-tint';
-import { useNativeFileBrowser } from './native/files';
 import { NativePatchesPage } from './native/pages';
 import { LauncherNoticeContent } from './launcher-notice';
 import { useLauncherUpdate } from './native/launcher-update';
@@ -143,7 +142,6 @@ function Appearance() {
   } = useWorkspaceActions();
   const prefs = state.preferences;
   const file = useRef<HTMLInputElement>(null);
-  const { browse } = useNativeFileBrowser();
   const [videoBusy, setVideoBusy] = useState(false);
   const changeVideo = async (remove = false) => {
     setVideoBusy(true);
@@ -159,23 +157,7 @@ function Appearance() {
       notify(error instanceof Error && error.message ? error.message : t('视频操作失败，请重新选择本地视频。'));
     } finally { setVideoBusy(false); }
   };
-  const selectImage = () => {
-    if (!nativeMode) {
-      file.current?.click();
-      return;
-    }
-    browse({
-      kind: 'image',
-      choose: async (files) => {
-        const image = await nativeRequest<{ data: string }>('files.image', files[0]);
-        return prepareBackground(image.data);
-      },
-      complete: (image) => {
-        setPreferences({ background: 'custom', customImage: image as string });
-        notify(t('背景已保存。'));
-      },
-    });
-  };
+  const selectImage = () => file.current?.click();
   const openTint = () =>
     openDialog({
       title: t('自定义色调'),
@@ -385,8 +367,7 @@ function Appearance() {
           {t('主题、屏幕方向、动效和快捷入口偏好保存在此浏览器；操作记录仅保留在本次会话。')}
         </p>
       </section>
-      {!nativeMode && (
-        <input
+      <input
           type="file"
           id="background-file"
           ref={file}
@@ -418,7 +399,6 @@ function Appearance() {
             reader.readAsDataURL(image);
           }}
         />
-      )}
     </>
   );
 }

@@ -19,7 +19,8 @@ const editions = [
 ] as const;
 
 function EditionIcon({ name }: { name: 'login' | 'folder' | 'lock' | 'unlock' }) {
-  return <img className="edition-action-icon" src={`./edition-icons/${name}.svg`} alt="" />;
+  const mask = `url('./edition-icons/${name}.svg') center / contain no-repeat`;
+  return <span aria-hidden="true" className="edition-action-icon" style={{ mask, WebkitMask: mask }} />;
 }
 
 export function NativeGamesPage() {
@@ -97,6 +98,9 @@ export function NativeGamesPage() {
   const currentTml = selectedVersion?.version
     ?? (nativeState?.installedVersions ? undefined : nativeState?.tml);
   const currentRelease = releaseInfo(currentTml);
+  const hasInstalledTml = availableVersions.length > 0 || Boolean(currentTml);
+  const versionStatus = !nativeState ? '正在读取已安装版本…'
+    : hasInstalledTml ? '尚未选择启动版本' : '尚未安装 tModLoader';
   const installedEditions = nativeState?.installedTerraria ?? [];
   const install = (source: TerrariaSource) => {
     if (source === 'android') {
@@ -182,7 +186,7 @@ export function NativeGamesPage() {
                 );
                 const disabled = !nativeState || nativeState.busy;
                 return (
-                  <article className="terraria-edition" data-edition={source} key={source}>
+                  <article className="terraria-edition" data-edition={source} data-glass-opt-out="" key={source}>
                     <header className="edition-heading">
                       <h3><img className="edition-brand" src={source === 'android' ? './edition-icons/terraria-mobile-store.jpg' : `./edition-icons/${source}-brand.svg`} alt="" />{label}</h3>
                       <div className="edition-status">
@@ -233,7 +237,7 @@ export function NativeGamesPage() {
           <div className="current-tml-version" aria-live="polite">
             <img src="./tml-official-large.png" alt="" width="72" height="72" />
             <div>
-              <strong>{currentTml ? `tModLoader ${currentTml}` : t(nativeState ? '尚未选择启动版本' : '正在读取已安装版本…')}</strong>
+              <strong>{currentTml ? `tModLoader ${currentTml}` : t(versionStatus)}</strong>
               <div className="current-tml-meta">
                 {currentTml && <><Badge tone="green">{t('当前版本')}</Badge><Badge>{t(releaseChannel(currentTml))}</Badge></>}
                 {currentRelease && <span>{t('发布日期')} <time dateTime={currentRelease.published}>{currentRelease.published}</time></span>}
@@ -261,7 +265,11 @@ export function NativeGamesPage() {
                   }
                 }}
               />}
-              <Button onClick={installedVersions}>{t('版本管理')}</Button>
+              {hasInstalledTml ? (
+                <Button onClick={installedVersions}>{t('版本管理')}</Button>
+              ) : nativeState && (
+                <Button disabled={nativeState.busy} onClick={() => importFile('tml')}>{t('导入')}</Button>
+              )}
             </div>
           </div>
         </section>
