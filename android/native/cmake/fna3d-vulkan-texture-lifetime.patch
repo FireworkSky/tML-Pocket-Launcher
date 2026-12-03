@@ -1,0 +1,133 @@
+--- a/src/FNA3D_Driver_SDL.c
++++ b/src/FNA3D_Driver_SDL.c
+@@ -323,6 +323,7 @@
+ {
+ 	SDL_GPUTexture *texture;
+ 	SDL_GPUTextureCreateInfo createInfo;
++	struct SDLGPU_TextureHandle *nextDisposal;
+ 	uint8_t boundAsRenderTarget;
+ 	uint8_t hasValidDepthContents;
+ 	uint8_t hasValidStencilContents;
+@@ -537,6 +538,7 @@
+ 
+ 	SDL_GPUCopyPass *copyPass;
+ 	SDL_Mutex *copyPassMutex;
++	SDLGPU_TextureHandle *pendingTextureDisposals;
+ 	/* Readbacks and resets may replace the render command buffer during presentation. */
+ 	SDL_Mutex *presentMutex;
+ 	bool diagnostics;
+@@ -1271,6 +1273,8 @@
+ 	}
+ }
+ 
++static void SDLGPU_INTERNAL_DrainTextureDisposals(SDLGPU_Renderer *renderer);
++
+ static void SDLGPU_SwapBuffers(
+ 	FNA3D_Renderer *driverData,
+ 	FNA3D_Rect *sourceRectangle,
+@@ -1286,6 +1290,7 @@
+ 
+ 	SDL_LockMutex(renderer->presentMutex);
+ 	SDLGPU_INTERNAL_EndRenderPass(renderer);
++	SDLGPU_INTERNAL_DrainTextureDisposals(renderer);
+ 
+ 	if (!SDLGPU_INTERNAL_ClaimWindow(
+ 		renderer,
+@@ -2960,6 +2965,7 @@
+ 		0;
+ 	if (slotCount == 0)
+ 	{
++		renderer->boundVertexSamplerSlots = 0;
+ 		return;
+ 	}
+ 
+@@ -2977,10 +2983,7 @@
+ 		slotCount
+ 	);
+ 
+-	if (slotCount > renderer->boundVertexSamplerSlots)
+-	{
+-		renderer->boundVertexSamplerSlots = slotCount;
+-	}
++	renderer->boundVertexSamplerSlots = slotCount;
+ }
+ 
+ static void SDLGPU_INTERNAL_BindFragmentSamplers(
+@@ -3000,6 +3003,7 @@
+ 		0;
+ 	if (slotCount == 0)
+ 	{
++		renderer->boundFragmentSamplerSlots = 0;
+ 		return;
+ 	}
+ 
+@@ -3017,10 +3021,7 @@
+ 		slotCount
+ 	);
+ 
+-	if (slotCount > renderer->boundFragmentSamplerSlots)
+-	{
+-		renderer->boundFragmentSamplerSlots = slotCount;
+-	}
++	renderer->boundFragmentSamplerSlots = slotCount;
+ }
+ 
+ /* Actually bind all deferred state before drawing! */
+@@ -3709,6 +3710,31 @@
+ 	return (FNA3D_Renderbuffer*) renderbuffer;
+ }
+ 
++/* Disposal can run on the managed finalizer thread. Only the render thread
++ * may invalidate cached sampler/attachment bindings and release their handles. */
++static void SDLGPU_INTERNAL_QueueTextureDisposal(SDLGPU_Renderer *renderer, SDLGPU_TextureHandle *handle)
++{
++	SDL_LockMutex(renderer->copyPassMutex);
++	handle->nextDisposal = renderer->pendingTextureDisposals;
++	renderer->pendingTextureDisposals = handle;
++	SDL_UnlockMutex(renderer->copyPassMutex);
++}
++
++static void SDLGPU_INTERNAL_DrainTextureDisposals(SDLGPU_Renderer *renderer)
++{
++	SDLGPU_TextureHandle *handle, *next;
++	SDL_LockMutex(renderer->copyPassMutex);
++	handle = renderer->pendingTextureDisposals;
++	renderer->pendingTextureDisposals = NULL;
++	SDL_UnlockMutex(renderer->copyPassMutex);
++	while (handle != NULL)
++	{
++		next = handle->nextDisposal;
++		SDLGPU_INTERNAL_FreeTextureHandle(renderer, handle);
++		handle = next;
++	}
++}
++
+ static void SDLGPU_AddDisposeTexture(
+ 	FNA3D_Renderer *driverData,
+ 	FNA3D_Texture *texture
+@@ -3716,7 +3742,7 @@
+ 	SDLGPU_Renderer *renderer = (SDLGPU_Renderer*) driverData;
+ 	SDLGPU_TextureHandle *textureHandle = (SDLGPU_TextureHandle*) texture;
+ 
+-	SDLGPU_INTERNAL_FreeTextureHandle(renderer, textureHandle);
++	SDLGPU_INTERNAL_QueueTextureDisposal(renderer, textureHandle);
+ }
+ 
+ static void SDLGPU_AddDisposeRenderbuffer(
+@@ -3726,7 +3752,7 @@
+ 	SDLGPU_Renderer *renderer = (SDLGPU_Renderer*) driverData;
+ 	SDLGPU_Renderbuffer *renderbufferHandle = (SDLGPU_Renderbuffer*) renderbuffer;
+ 
+-	SDLGPU_INTERNAL_FreeTextureHandle(renderer, renderbufferHandle->textureHandle);
++	SDLGPU_INTERNAL_QueueTextureDisposal(renderer, renderbufferHandle->textureHandle);
+ 
+ 	SDL_free(renderbufferHandle);
+ }
+@@ -5298,6 +5324,7 @@
+ 	SDL_WaitForGPUIdle(renderer->device);
+ 
+ 	SDL_UnlockMutex(renderer->copyPassMutex);
++	SDLGPU_INTERNAL_DrainTextureDisposals(renderer);
+ 	SDL_UnlockMutex(renderer->presentMutex);
+ 	SDL_DestroyMutex(renderer->copyPassMutex);
+ 	SDL_DestroyMutex(renderer->presentMutex);

@@ -12,9 +12,10 @@ add_subdirectory("${LIBS_DIR}/FNA3D" "${CMAKE_BINARY_DIR}/external/FNA3D")
 set(fna_overlay "${CMAKE_CURRENT_BINARY_DIR}/fna3d-android")
 set(fna_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-android-vulkan.patch")
 set(fna_perf_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-android-vulkan-perf.patch")
+set(fna_texture_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-vulkan-texture-lifetime.patch")
 set(gles_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-android-gles.patch")
 set(astc_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-astc.patch")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${fna_patch}" "${fna_perf_patch}" "${gles_patch}" "${astc_patch}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${fna_patch}" "${fna_perf_patch}" "${fna_texture_patch}" "${gles_patch}" "${astc_patch}")
 get_target_property(fna_sources FNA3D SOURCES)
 foreach(source src/FNA3D.c src/FNA3D_Driver_SDL.c src/FNA3D_Driver_OpenGL.c)
     configure_file("${LIBS_DIR}/FNA3D/${source}" "${fna_overlay}/${source}" COPYONLY)
@@ -38,6 +39,11 @@ execute_process(
     COMMAND_ERROR_IS_FATAL ANY
 )
 set_property(TARGET FNA3D PROPERTY SOURCES "${fna_sources}")
+execute_process(
+    COMMAND "${GIT_EXECUTABLE}" --git-dir=.unused-git-dir apply --ignore-space-change "${fna_texture_patch}"
+    WORKING_DIRECTORY "${fna_overlay}"
+    COMMAND_ERROR_IS_FATAL ANY
+)
 
 FetchContent_Declare(arm_astcenc
     URL https://codeload.github.com/ARM-software/astc-encoder/tar.gz/0affb51aaf0e0de3a8b038fa32487d59754a1eed
