@@ -30,10 +30,12 @@ object AssetBootstrap {
     fun migrateTouchMod(userData: File) = LegacyTouchMod.migrate(userData)
 
     @Synchronized
-    fun prepareLauncher(context: Context, runtime: DotnetRuntime): Pair<File, File> =
-        FileOutputStream(File(context.filesDir, "launcher-assets.lock"), true).channel.use { channel ->
+    fun prepareLauncher(context: Context, runtime: DotnetRuntime): Pair<File, File> {
+        context.filesDir.mkdirs()
+        return FileOutputStream(File(context.filesDir, "launcher-assets.lock"), true).channel.use { channel ->
             channel.lock().use { prepareLauncherAssets(context, runtime) }
         }
+    }
 
     private fun prepareLauncherAssets(context: Context, runtime: DotnetRuntime): Pair<File, File> {
         val runtimeRoot = File(context.filesDir, runtime.assets)
@@ -47,16 +49,24 @@ object AssetBootstrap {
         if (runtimeMatchesStamp(runtimeRoot, runtimeManifest, apkStamp, runtimeManifestDigest, cryptoTarget)) {
             android.util.Log.i(TAG, "Runtime verified via stamp (${runtimeManifest.length()} files)")
         } else {
-            if (!runtimeIsReady(runtimeRoot, runtimeManifest)) {
-                val staging = File(context.filesDir, "runtime.staging")
-                staging.deleteRecursively()
-                check(staging.mkdirs()) { "无法创建运行时暂存目录" }
-                extractRuntime(context, staging, runtime)
-                check(runtimeIsReady(staging, runtimeManifest)) { "解压后的 .NET 运行时校验失败" }
-                replaceDirectory(staging, runtimeRoot)
+            val packagedCryptoDigest = if (runtime == DotnetRuntime.NET10) {
+                context.assets.open("runtime/${cryptoTarget.name}").use(::sha256)
+            } else {
+                null
+            }
+            if (!runtimeIsReady(runtimeRoot, runtimeManifest, runtime.cryptoLibrary, packagedCryptoDigest)) {
+                val staging = createStagingDirectory(context.filesDir, "runtime.staging", "无法创建运行时暂存目录")
+                try {
+                    extractRuntime(context, staging, runtime)
+                    check(runtimeIsReady(staging, runtimeManifest)) { "解压后的 .NET 运行时校验失败" }
+                    replaceDirectory(staging, runtimeRoot)
+                } catch (failure: Throwable) {
+                    deleteTreeBestEffort(staging)
+                    throw failure
+                }
             }
             android.util.Log.i(TAG, "Runtime integrity verified (${runtimeManifest.length()} files)")
-            if (runtime == DotnetRuntime.NET10) installAndroidCrypto(context, cryptoTarget)
+            if (runtime == DotnetRuntime.NET10) installAndroidCrypto(context, cryptoTarget, packagedCryptoDigest)
             writeVerifiedStamp(runtimeRoot, runtimeManifest, apkStamp, runtimeManifestDigest, cryptoTarget)
         }
         val packagedManifestText =
@@ -68,12 +78,15 @@ object AssetBootstrap {
         val launcherFiles = packagedManifest.optJSONObject("files")
         if (launcherFiles == null || !launcherMatchesStamp(launcherRoot, packagedManifest, launcherFiles, apkStamp, launcherManifestDigest)) {
             if (!launcherAssetsAreReady(launcherRoot, packagedManifest)) {
-                val staging = File(context.filesDir, "launcher.staging")
-                staging.deleteRecursively()
-                check(staging.mkdirs()) { "无法创建启动器暂存目录" }
-                copyAssetTree(context, LAUNCHER_ASSET, staging)
-                check(launcherAssetsAreReady(staging, packagedManifest)) { "启动器文件校验失败" }
-                replaceDirectory(staging, launcherRoot)
+                val staging = createStagingDirectory(context.filesDir, "launcher.staging", "无法创建启动器暂存目录")
+                try {
+                    copyAssetTree(context, LAUNCHER_ASSET, staging)
+                    check(launcherAssetsAreReady(staging, packagedManifest)) { "启动器文件校验失败" }
+                    replaceDirectory(staging, launcherRoot)
+                } catch (failure: Throwable) {
+                    deleteTreeBestEffort(staging)
+                    throw failure
+                }
             }
             if (launcherFiles != null) {
                 writeVerifiedStamp(launcherRoot, launcherFiles, apkStamp, launcherManifestDigest, cryptoTarget = null)
@@ -113,19 +126,33 @@ object AssetBootstrap {
         )
     }
 
-    private fun runtimeIsReady(root: File, manifest: JSONObject): Boolean {
+    private fun runtimeIsReady(
+        root: File,
+        manifest: JSONObject,
+        alternatePath: String? = null,
+        alternateDigest: String? = null,
+    ): Boolean {
         if (!root.isDirectory || manifest.length() == 0) return false
         return manifest.keys().asSequence().all { relative ->
             val file = File(root, relative)
-            val valid = file.isFile && sha256(file) == manifest.getString(relative)
+            val actual = if (file.isFile) sha256(file) else null
+            val expected = manifest.getString(relative)
+            // NET10 replaces the shipped Android crypto library with a patched asset; accept either digest.
+            val valid = actual != null && (
+                actual.equals(expected, ignoreCase = true) ||
+                    (alternatePath != null &&
+                        alternateDigest != null &&
+                        relative == alternatePath &&
+                        actual.equals(alternateDigest, ignoreCase = true))
+            )
             if (!valid) android.util.Log.w(TAG, "Runtime file missing or changed: $relative")
             valid
         }
     }
 
-    private fun installAndroidCrypto(context: Context, target: File) {
+    private fun installAndroidCrypto(context: Context, target: File, precomputedDigest: String? = null) {
         val asset = "runtime/${target.name}"
-        val packagedDigest = context.assets.open(asset).use(::sha256)
+        val packagedDigest = precomputedDigest ?: context.assets.open(asset).use(::sha256)
         if (target.isFile && sha256(target) == packagedDigest) return
         val pending = File.createTempFile(".android-crypto-", ".tmp", target.parentFile)
         try {
@@ -251,40 +278,44 @@ object AssetBootstrap {
     }
 
     private fun extractRuntime(context: Context, targetRoot: File, runtime: DotnetRuntime) {
-        val archive = File(context.cacheDir, "dotnet.tar.xz")
-        context.assets.open(runtime.archive).use { input ->
-            FileOutputStream(archive).use { output -> input.copyTo(output) }
-        }
+        context.cacheDir.mkdirs()
+        val archive = File.createTempFile("dotnet-", ".tar.xz", context.cacheDir)
+        try {
+            context.assets.open(runtime.archive).use { input ->
+                FileOutputStream(archive).use { output -> input.copyTo(output) }
+            }
 
-        val rootCanonical = targetRoot.canonicalFile
-        TarArchiveInputStream(XZInputStream(BufferedInputStream(FileInputStream(archive)))).use {
-            tar ->
-            while (true) {
-                val entry = tar.nextEntry ?: break
-                val name = entry.name.removePrefix("dotnet/")
-                if (name.isEmpty()) continue
-                val output = File(targetRoot, name)
-                require(output.canonicalFile.path.startsWith(rootCanonical.path + File.separator)) {
-                    "runtime archive contains an unsafe path: ${entry.name}"
-                }
-                if (entry.isDirectory) {
-                    output.mkdirs()
-                } else if (!entry.isSymbolicLink && !entry.isLink) {
-                    output.parentFile?.mkdirs()
-                    FileOutputStream(output).use { stream ->
-                        // Remove write permission before publishing any executable content.
-                        if (name == runtime.cryptoLibrary) Os.fchmod(stream.fd, cryptoLibraryMode)
-                        BufferedOutputStream(stream).use { tar.copyTo(it) }
+            val rootCanonical = targetRoot.canonicalFile
+            TarArchiveInputStream(XZInputStream(BufferedInputStream(FileInputStream(archive)))).use {
+                tar ->
+                while (true) {
+                    val entry = tar.nextEntry ?: break
+                    val name = entry.name.removePrefix("dotnet/")
+                    if (name.isEmpty()) continue
+                    val output = File(targetRoot, name)
+                    require(output.canonicalFile.path.startsWith(rootCanonical.path + File.separator)) {
+                        "runtime archive contains an unsafe path: ${entry.name}"
                     }
-                    if (name != runtime.cryptoLibrary && (name == "dotnet" || name.endsWith(".so"))) {
-                        require(output.setExecutable(true, false)) {
-                            "failed to mark runtime file executable: ${output.absolutePath}"
+                    if (entry.isDirectory) {
+                        output.mkdirs()
+                    } else if (!entry.isSymbolicLink && !entry.isLink) {
+                        output.parentFile?.mkdirs()
+                        FileOutputStream(output).use { stream ->
+                            // Remove write permission before publishing any executable content.
+                            if (name == runtime.cryptoLibrary) Os.fchmod(stream.fd, cryptoLibraryMode)
+                            BufferedOutputStream(stream).use { tar.copyTo(it) }
+                        }
+                        if (name != runtime.cryptoLibrary && (name == "dotnet" || name.endsWith(".so"))) {
+                            require(output.setExecutable(true, false)) {
+                                "failed to mark runtime file executable: ${output.absolutePath}"
+                            }
                         }
                     }
                 }
             }
+        } finally {
+            archive.delete()
         }
-        archive.delete()
     }
 
     private fun copyAssetTree(context: Context, assetPath: String, target: File) {
@@ -302,8 +333,37 @@ object AssetBootstrap {
         }
     }
 
+    private fun createStagingDirectory(parent: File, prefix: String, errorLabel: String): File {
+        if (!parent.isDirectory && !parent.mkdirs()) {
+            val freeMiB = parent.usableSpace / (1024L * 1024L)
+            error("$errorLabel（可用空间 ${freeMiB} MiB）")
+        }
+        // Best-effort cleanup of leftover staging dirs from interrupted runs without blocking fresh staging.
+        parent.listFiles()?.forEach { child ->
+            if (child.name == prefix || child.name.startsWith("$prefix.")) {
+                deleteTreeBestEffort(child)
+            }
+        }
+        return try {
+            Files.createTempDirectory(parent.toPath(), "$prefix.").toFile()
+        } catch (failure: Exception) {
+            val freeMiB = parent.usableSpace / (1024L * 1024L)
+            throw IllegalStateException("$errorLabel（可用空间 ${freeMiB} MiB）：${failure.message}", failure)
+        }
+    }
+
+    private fun deleteTreeBestEffort(root: File) {
+        runCatching {
+            if (!root.exists()) return
+            root.walkBottomUp().forEach { entry ->
+                if (!entry.canWrite()) entry.setWritable(true, false)
+                entry.delete()
+            }
+        }
+    }
+
     private fun replaceDirectory(staging: File, target: File) {
-        if (target.exists()) target.deleteRecursively()
+        if (target.exists()) deleteTreeBestEffort(target)
         Files.move(staging.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
     }
 }
