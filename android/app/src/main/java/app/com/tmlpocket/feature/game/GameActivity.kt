@@ -453,10 +453,19 @@ class GameActivity : SDLActivity() {
         ensureOverlay().failed(detail.orEmpty()) { finish() }
     }
 
-    fun overlayUnavailable(detail: String) {
-        if (!failed) crashSession?.let { GameCrashReports.failed(this, it, IllegalStateException(detail)) }
-        failed = true
-        finish()
+    fun overlayUnavailable(source: GameOverlay, crashed: Boolean) {
+        if (source !== overlay) { source.release(); return }
+        overlay = null
+        source.release()
+        Log.w(TAG, "Game overlay renderer lost; crashed=$crashed")
+        if (isFinishing || isDestroyed) return
+        if (failed) {
+            failureDismissed?.countDown()
+            finish()
+            return
+        }
+        updateGameWindowVisibility()
+        restoreGameFocus()
     }
 
     fun restoreGameFocus() {

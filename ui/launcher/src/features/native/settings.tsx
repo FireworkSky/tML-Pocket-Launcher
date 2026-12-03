@@ -102,8 +102,8 @@ export function NativeRenderingSettings() {
     void nativeRequest('settings.save', { preferences: patch }).catch((error: Error) => notify(t(error.message)));
   return (
     <section className="settings-section">
-      <h2>{t('游戏渲染')}</h2>
-      <div className="panel">
+      <div className="panel settings-glass-group">
+        <h2>{t('游戏渲染')}</h2>
         <SettingRow title={t('渲染模式')} description={t('选择 SDL2/FNA3D 图形后端。')}>
           <Select
             label={t('渲染器')}
@@ -234,8 +234,8 @@ export function NativeControlsSettings() {
   const { nativeState } = useGameActions();
   return (
     <section className="settings-section">
-      <h2>{t('触控与输入')}</h2>
-      <div className="panel">
+      <div className="panel settings-glass-group">
+        <h2>{t('触控与输入')}</h2>
         <SettingRow
           title="MobileJoystick"
           description={t('随启动器加载的游戏补丁，提供双摇杆、触屏背包、菜单与地图。')}
@@ -256,8 +256,8 @@ export function NativeStorageSettings() {
   const { nativeState, notify, showInfo, tasks } = useGameActions();
   return (
     <section className="settings-section">
-      <h2>{t('存储与下载')}</h2>
-      <div className="panel">
+      <div className="panel settings-glass-group">
+        <h2>{t('存储与下载')}</h2>
         <SettingRow title={t('游戏与用户数据')} description={t('资源、存档与模组分开保存。')}>
           <Button variant="ghost" onClick={() => showInfo('storage-paths')}>
             {t('查看目录')}

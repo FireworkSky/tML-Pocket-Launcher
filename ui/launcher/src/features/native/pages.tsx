@@ -161,7 +161,7 @@ export function NativePatchesPage() {
   const required = patches.filter((patch) => patch.required);
   const optional = patches.filter((patch) => !patch.required);
   const list = (items: typeof patches) => (
-    <section className="panel patch-list">
+    <section className="panel patch-list settings-glass-group">
       {items.map((patch) => {
         const name = patch.builtin ? t(patch.name) : patch.name;
         const description = patch.builtin ? t(patch.description) : patch.description;

@@ -12,7 +12,7 @@ export function installGlassFeedback() {
   function show(event: MouseEvent) {
     if (document.documentElement.dataset.skin !== 'liquid' || !(event.target instanceof Element)) return;
     const el = event.target.closest<HTMLElement>(controls);
-    if (!el || !el.closest(scope) || el.closest('[inert], [aria-disabled="true"], :disabled')) return;
+    if (!el || !el.closest(scope) || el.closest('.launcher-navigation, [inert], [aria-disabled="true"], :disabled')) return;
     clear();
     const rect = el.getBoundingClientRect();
     if (!rect.width || !rect.height) return;

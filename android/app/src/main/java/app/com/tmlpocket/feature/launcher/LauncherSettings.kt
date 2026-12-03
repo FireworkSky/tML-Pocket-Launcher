@@ -66,6 +66,7 @@ class LauncherSettings(private val context: Context) {
                 "language" -> require(value in listOf("system", "zh-CN", "en", "ru"))
                 "theme" -> require(value in listOf("dark", "light", "system", "tml"))
                 "themeStyle" -> require(value in listOf("default", "tml", "liquid"))
+                "liquidTint" -> require(value is String && (value.isEmpty() || Regex("^#[0-9a-fA-F]{6}$").matches(value)))
                 "liquidBlur" -> require(value is Int && value in 0..32)
                 "liquidHighlight", "liquidTransparency", "liquidRefraction", "liquidDispersion" -> require(value is Int && value in 0..100)
                 "orientation" -> require(value in listOf("landscape", "portrait"))

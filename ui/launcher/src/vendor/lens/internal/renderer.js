@@ -59,9 +59,11 @@ uniform vec2 uBend;
 uniform float uPressure;
 uniform float uEnergy;
 uniform vec2 uPointer;
-uniform float uRadius;
+uniform vec4 uRadiusX;
+uniform vec4 uRadiusY;
 uniform float uScale;
 uniform float uVideoGlass;
+uniform vec4 uGlassColor;
 uniform float uHighlight;
 uniform float uRefraction;
 uniform float uBlur;
@@ -72,7 +74,7 @@ uniform float uCompare;
 uniform float uHover;
 uniform vec4 uAccent;
 uniform float uOpacity;
-uniform vec2 uScrollEdge;
+uniform vec4 uScrollEdge;
 uniform float uOpticKind;
 uniform vec4 uOptic;
 uniform vec3 uEmission;
@@ -80,6 +82,8 @@ uniform float uFlow;
 uniform float uZoom;
 uniform float uWaveTime;
 
+// GLSL pow(x, 2.) is undefined for negative x. Distances here are signed.
+float square(float x){return x*x;}
 float roundedBox(vec2 p, vec2 b, float r){
   vec2 q = abs(p) - b + r;
   return min(max(q.x,q.y),0.) + length(max(q,0.)) - r;
@@ -91,8 +95,17 @@ float surfaceDistance(vec2 world){
   // A dragged surface bows between its corners, then settles with the spring.
   // This same shape drives silhouette, refraction normals and specular light.
   p -= uBend * vec2(1.-q.y*q.y,1.-q.x*q.x)*.7;
-  float r=min(uRadius*(1.+uPressure*.15),min(halfSize.x,halfSize.y));
-  return roundedBox(p,halfSize,r);
+  // CSS permits an asymmetric corner to extend past the box center.
+  for(int corner=0;corner<4;corner++){
+    vec2 signXY=vec2(corner==0||corner==3 ? -1. : 1., corner<2 ? 1. : -1.);
+    vec2 radius=vec2(uRadiusX[corner],uRadiusY[corner]);
+    vec2 cornerPoint=p*signXY-halfSize+radius;
+    if(min(radius.x,radius.y)<.001 || min(cornerPoint.x,cornerPoint.y)<=0.) continue;
+    vec2 ellipse=cornerPoint/radius;
+    float radialLength=length(ellipse);
+    return (radialLength-1.)*radialLength/max(length(ellipse/radius),.00001);
+  }
+  return roundedBox(p,halfSize,0.);
 }
 vec3 sampleScene(vec2 px){
   return texture(uScene,clamp(px/uResolution,vec2(.001),vec2(.999))).rgb;
@@ -119,6 +132,7 @@ void main(){
   vec3 base = sampleScene(vPixel);
   vec3 underlying = base;
   float reveal = uScrollEdge.y > 0. ? smoothstep(0.,uScrollEdge.y,uScrollEdge.x-vPixel.y) : 1.;
+  if (uScrollEdge.w > 0.) reveal *= smoothstep(0.,uScrollEdge.w,vPixel.y-uScrollEdge.z);
   bool progressGlass = uOpticKind > .5 && uOpticKind < 1.5;
   bool wellGlass = uOpticKind > 1.5 && uOpticKind < 2.5;
   bool fieldGlass = uOpticKind > 2.5 && uOpticKind < 3.5;
@@ -168,6 +182,7 @@ void main(){
   float luma = dot(c,vec3(.2126,.7152,.0722));
   c = mix(vec3(luma),c,1.035);
   vec3 tint = mix(vec3(.97,.985,1.),vec3(.16,.24,.34),uDark);
+  tint = mix(tint,uGlassColor.rgb,uGlassColor.a);
   c = mix(c,tint,clamp(uTint+(1.-uVideoGlass)*(uBlur*.12+uCompare*.11+uDark*.10),0.,1.));
   c = mix(c,uAccent.rgb,uAccent.a);
   if(fieldGlass){
@@ -193,13 +208,13 @@ void main(){
   vec3 environment=sampleScene(vPixel+n2*34.*uScale);
   c=mix(c,environment,fresnel*.12*(1.-uCompare));
   c += mix(vec3(1.),environment,.18)*spec;
-  float caustic=exp(-pow((d+3.*uScale)/(1.65*uScale),2.));
+  float caustic=exp(-square((d+3.*uScale)/(1.65*uScale)));
   c += uHighlight*caustic*opposite*.038*(1.-uCompare);
   // A broad, quiet reflection follows the pointer inside the material.
   float glint = exp(-length((vPixel-uPointer)/vec2(180.,150.)/uScale)*2.);
   c += uHighlight*glint*.024*(.4+uHover)*(1.-uCompare);
   vec2 face=p/max(b,vec2(1.));
-  float broadReflection=exp(-pow((face.x*.55+face.y*.8-light.x*.4)*1.6,2.));
+  float broadReflection=exp(-square((face.x*.55+face.y*.8-light.x*.4)*1.6));
   vec3 ambient=sampleScene(center+vec2(-b.x*.6,b.y*.55));
   c=mix(c,clamp(ambient+vec3(.15),0.,1.),broadReflection*(.045+uPressure*.035)*(1.-uCompare));
   c -= pow(edge,8.)*max(dot(n2,vec2(.45,-.89)),0.)*.085*(1.-uCompare);
@@ -213,12 +228,12 @@ void main(){
   float phase=fract(atan(local.y/max(b.y,1.),local.x/max(b.x,1.))/6.2831853+.5);
   float travel=fract(phase-uFlow*1.15+1.);
   float flow=uFlow>=0. ? exp(-pow(travel/.105,2.))*sin(3.14159265*clamp(uFlow,0.,1.)) : 0.;
-  float lightEdge=exp(-pow((d+1.4*uScale)/(1.25*uScale),2.));
-  float innerEdge=exp(-pow((d+4.*uScale)/(3.*uScale),2.));
+  float lightEdge=exp(-square((d+1.4*uScale)/(1.25*uScale)));
+  float innerEdge=exp(-square((d+4.*uScale)/(3.*uScale)));
   if(progressGlass){
     float fiberY=local.y/uScale-sin(opticalUV.x*16.-uWaveTime*2.8)*1.5-sin(opticalUV.x*31.-uWaveTime*4.1)*.35;
-    float fiber=exp(-pow(fiberY/1.0,2.))*.24+exp(-pow((fiberY-5.)/.65,2.))*.11;
-    float spark=exp(-pow((fract(opticalUV.x-uWaveTime*.12)-.08)/.065,2.));
+    float fiber=exp(-square(fiberY))*.24+exp(-square((fiberY-5.)/.65))*.11;
+    float spark=exp(-square((fract(opticalUV.x-uWaveTime*.12)-.08)/.065));
     c += sourceColor*(filled*(fiber*(1.+spark*.42)+innerEdge*.10)+sourceGlow*.42+lightEdge*uOptic.y*.26);
     c += mix(vec3(.8,.98,1.),uEmission,uOptic.y)*(lightEdge*.75+innerEdge*.15)*flow;
   }
@@ -264,8 +279,11 @@ export class GlassRenderer {
     canvas.hidden=true;canvas.dataset.gpuState='idle';stage.classList.add('fallback');
     this.resizeObserver=new ResizeObserver(()=>{this.resize();this.invalidate(150);});
     this.resizeObserver.observe(stage);
-    this.mutationObserver=new MutationObserver(()=>this.invalidate(600));
-    this.mutationObserver.observe(stage,{subtree:true,childList:true,attributes:true,attributeFilter:['class','style','hidden','aria-selected','aria-pressed','aria-checked']});
+    this.mutationObserver=new MutationObserver(records=>{
+      const transitions=records.some(record=>record.type==='attributes' && record.attributeName!=='style');
+      this.invalidate(transitions?300:0);
+    });
+    this.mutationObserver.observe(stage,{subtree:true,childList:true,attributes:true,attributeFilter:['class','style','hidden','aria-selected','aria-pressed','aria-checked','data-attached-glass']});
     this.intersectionObserver=new IntersectionObserver(entries=>{this.visible=entries[0].isIntersecting;if(this.visible)this.invalidate();});
     this.intersectionObserver.observe(stage);
     this.abort=new AbortController(); const signal=this.abort.signal;
@@ -280,7 +298,7 @@ export class GlassRenderer {
     stage.addEventListener('lg:optics',event=>this.invalidate(event.detail.duration,false),{signal});
     // Scroll does not bubble, so capture it at the stage. Descendant overflow
     // viewports otherwise leave cached lens rectangles at their old positions.
-    stage.addEventListener('scroll',()=>this.invalidate(),{capture:true,signal,passive:true});
+    for(const event of ['scroll','touchmove','touchend','wheel']) stage.addEventListener(event,()=>this.invalidate(220),{capture:true,signal,passive:true});
     window.addEventListener('resize',()=>this.invalidate(300),{signal,passive:true});
     document.addEventListener('visibilitychange',()=>{this.lastTime=0;if(!document.hidden)this.invalidate();},{signal});
     canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();this.lossObserved=true;this.lost=true;cancelAnimationFrame(this.frame);this.frame=0;canvas.hidden=true;stage.classList.remove('webgl-ready');stage.classList.add('fallback');if(!this.suspended)options.onState?.('lost');if(this.gpuLease?.active)this.resumeGPU();},{signal});
@@ -457,27 +475,46 @@ export class GlassRenderer {
         const clipX=explicit||/^(auto|scroll|hidden|clip)$/.test(cs.overflowX);
         const clipY=explicit||/^(auto|scroll|hidden|clip)$/.test(cs.overflowY);
         if(!clipX&&!clipY)continue;
-        const r=parent.getBoundingClientRect(),clientLeft=r.left+parent.clientLeft,clientTop=r.top+parent.clientTop;
-        if(clipX){left=Math.max(left,clientLeft);right=Math.min(right,clientLeft+parent.clientWidth);}
-        if(clipY){top=Math.max(top,clientTop);bottom=Math.min(bottom,clientTop+parent.clientHeight);}
+        const r=parent.getBoundingClientRect();
+        const sx=r.width/(parent.offsetWidth||1),sy=r.height/(parent.offsetHeight||1);
+        const clientLeft=r.left+parent.clientLeft*sx,clientTop=r.top+parent.clientTop*sy;
+        if(clipX){left=Math.max(left,clientLeft);right=Math.min(right,clientLeft+parent.clientWidth*sx);}
+        if(clipY){top=Math.max(top,clientTop);bottom=Math.min(bottom,clientTop+parent.clientHeight*sy);}
       }
       return {left:(left-stage.left)*s,right:(right-stage.left)*s,bottom:(stage.bottom-bottom)*s,top:(stage.bottom-top)*s};
     };
     this.geometry=[...this.stage.querySelectorAll('[data-glass]')]
-      .filter(el=>el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden')
+      .filter(el=>!el.hasAttribute('data-attached-glass') && el.getClientRects().length && getComputedStyle(el).visibility!=='hidden')
       .sort((a,b)=>depth(a)-depth(b)||(rank[a.dataset.glass]??0)-(rank[b.dataset.glass]??0))
       .map(el=>{
         const r=el.getBoundingClientRect(),cs=getComputedStyle(el),kind=el.dataset.glass;
         const localW=el.offsetWidth,localH=el.offsetHeight;
-        const radius=Math.min(parseFloat(cs.borderTopLeftRadius)||24,localW/2,localH/2)*s;
-        const m=transformFor(el),det=m.a*m.d-m.b*m.c;
-        const inverse=Math.abs(det)>.001?[m.d/det,m.b/det,m.c/det,m.a/det]:[1,0,0,1];
+        const resolve=(token,size)=>parseFloat(token)*(token.endsWith('%')?size/100:1)||0;
+        const corners=[cs.borderTopLeftRadius,cs.borderTopRightRadius,cs.borderBottomRightRadius,cs.borderBottomLeftRadius];
+        const rx=[],ry=[];
+        for(const corner of corners){
+          const [a,b=a]=corner.split(/\s+/);rx.push(resolve(a,localW));ry.push(resolve(b,localH));
+        }
+        // CSS reduces all eight radii together when adjacent corners overlap.
+        const scale=s*Math.min(1,localW/Math.max(1,rx[0]+rx[1],rx[3]+rx[2]),localH/Math.max(1,ry[0]+ry[3],ry[1]+ry[2]));
+        const radiusX=rx.map(v=>v*scale),radiusY=ry.map(v=>v*scale);
+        const m=transformFor(el);
+        // The measured box also includes CSS zoom, individual scale and ancestor
+        // scaling (including the stage). Preserve rotation while matching its size.
+        const sx=r.width/(Math.abs(m.a)*localW+Math.abs(m.c)*localH||1);
+        const sy=r.height/(Math.abs(m.b)*localW+Math.abs(m.d)*localH||1);
+        const a=m.a*sx,b=m.b*sy,c=m.c*sx,d=m.d*sy,det=a*d-b*c;
+        const inverse=Math.abs(det)>.00001?[d/det,b/det,c/det,a/det]:[1,0,0,1];
         let opacity=1;for(let parent=el;parent&&parent!==this.stage;parent=parent.parentElement)opacity*=Number(getComputedStyle(parent).opacity);
         const selected=Number(cs.getPropertyValue('--glass-selection'))||0;
-        const scroller=this.stage.dataset.view==='settings' ? el.closest('.page-scroll') : null;
-        const fade=scroller ? Math.min(12,Math.max(0,scroller.scrollTop))*s : 0;
-        const fadeTop=fade ? (stage.bottom-scroller.getBoundingClientRect().top)*s : 0;
-        return {el,kind,opacity,selected,fade,fadeTop,x:(r.left-stage.left)*s,y:(stage.bottom-r.bottom)*s,w:r.width*s,h:r.height*s,r:radius,localW:localW*s,localH:localH*s,inverse,clip:clipFor(el)};
+        const scroller=el.closest('.page-scroll');
+        let scrollEdge=[0,0,0,0];
+        if(scroller){
+          const bounds=scroller.getBoundingClientRect(),scaleY=bounds.height/(scroller.offsetHeight||1)*s;
+          const remaining=scroller.scrollHeight-scroller.clientHeight-scroller.scrollTop;
+          scrollEdge=[(stage.bottom-bounds.top)*s,Math.min(12,Math.max(0,scroller.scrollTop))*scaleY,(stage.bottom-bounds.bottom)*s,Math.min(12,Math.max(0,remaining))*scaleY];
+        }
+        return {el,kind,opacity,selected,scrollEdge,x:(r.left-stage.left)*s,y:(stage.bottom-r.bottom)*s,w:r.width*s,h:r.height*s,r:radiusX[0],radiusX,radiusY,localW:localW*s,localH:localH*s,inverse,clip:clipFor(el)};
       });
     if (this.settings.videoGlass) {
       // Clip the low-rate optical overlay to visible glass surfaces; the native video
@@ -512,7 +549,7 @@ export class GlassRenderer {
     const gl=this.gl,p=this.programs;
     let opticalMoving=false;
     gl.viewport(0,0,this.width,this.height);gl.activeTexture(gl.TEXTURE0);
-    let source=this.targets[0],destination=this.targets[1];
+    const [source,destination]=this.targets;
     gl.bindFramebuffer(gl.FRAMEBUFFER,source.framebuffer);gl.bindTexture(gl.TEXTURE_2D,this.textures.art);
     this.use(p.background);
     gl.uniform1i(p.background.uniforms.uArtwork,0);gl.uniform1f(p.background.uniforms.uTime,this.time);
@@ -524,17 +561,14 @@ export class GlassRenderer {
     if(!this.settings.opaque){
       for(const g of this.geometry){
         const pad=36*this.dpr;
-        const x=Math.max(0,g.clip.left,Math.floor(g.x-pad)),y=Math.max(0,g.clip.bottom,Math.floor(g.y-pad));
-        const right=Math.min(this.width,g.clip.right,Math.ceil(g.x+g.w+pad)),top=Math.min(this.height,g.clip.top,Math.ceil(g.y+g.h+pad));
+        const x=Math.ceil(Math.max(0,g.clip.left,g.x-pad)),y=Math.ceil(Math.max(0,g.clip.bottom,g.y-pad));
+        const right=Math.floor(Math.min(this.width,g.clip.right,g.x+g.w+pad)),top=Math.floor(Math.min(this.height,g.clip.top,g.y+g.h+pad));
         const width=right-x,height=top-y;
         if(width<=0||height<=0)continue;
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER,source.framebuffer);
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,destination.framebuffer);
-        gl.blitFramebuffer(0,0,this.width,this.height,0,0,this.width,this.height,gl.COLOR_BUFFER_BIT,gl.NEAREST);
         gl.bindFramebuffer(gl.FRAMEBUFFER,destination.framebuffer);
         gl.bindTexture(gl.TEXTURE_2D,source.texture);
         this.use(p.lens,[x,y,width,height]);const u=p.lens.uniforms;
-        gl.uniform1i(u.uScene,0);gl.uniform4f(u.uBox,g.x,g.y,g.w,g.h);gl.uniform1f(u.uRadius,g.r);gl.uniform1f(u.uScale,this.dpr);
+        gl.uniform1i(u.uScene,0);gl.uniform4f(u.uBox,g.x,g.y,g.w,g.h);gl.uniform4fv(u.uRadiusX,g.radiusX);gl.uniform4fv(u.uRadiusY,g.radiusY);gl.uniform1f(u.uScale,this.dpr);
         gl.uniform2f(u.uLocalSize,g.localW,g.localH);gl.uniformMatrix2fv(u.uInverse,false,g.inverse);
         const effect=readOpticalState(g.el,now,this.reducedMotion);
         const optical=effect?.deformation||this.motionSource?.optics(g.el)||{bend:[0,0],pressure:0,energy:0};
@@ -542,15 +576,20 @@ export class GlassRenderer {
         gl.uniform1f(u.uPressure,optical.pressure);gl.uniform1f(u.uEnergy,optical.energy);
         gl.uniform2f(u.uPointer,this.smoothPointer.x,this.smoothPointer.y);
         const rail=g.kind==='switch-track',thumb=g.kind==='thumb';
-        gl.uniform1f(u.uRefraction,this.settings.refraction*(rail?.12:thumb?.45:1));gl.uniform1f(u.uBlur,this.settings.blur);gl.uniform1f(u.uDispersion,this.settings.dispersion*((rail||thumb)?.2:1));
+        const compact=g.kind==='control'||g.kind==='selected';
+        gl.uniform1f(u.uRefraction,this.settings.refraction*(rail?.12:thumb?.45:compact?.72:1));gl.uniform1f(u.uBlur,this.settings.blur*((compact||rail||thumb)?.55:1.35));gl.uniform1f(u.uDispersion,this.settings.dispersion*((rail||thumb)?.2:compact?.68:1));
         const tint={panel:.14,dock:.095,small:.12,thumb:.83,'switch-track':.06,'slider-thumb':.18,selected:.19,tab:.18,note:.09,free:.012,menu:.60,'optical-lens':.012,'optical-well':.055}[g.kind]??.13;
         const transparency=this.settings.transparency??1;
         const materialTint=this.settings.videoGlass ? tint*(1-transparency) : tint+(1-tint)*(1-transparency);
         gl.uniform1f(u.uVideoGlass,this.settings.videoGlass?1:0);
+        const hex=this.settings.glassTint;
+        const customTint=typeof hex==='string' && /^#[0-9a-f]{6}$/i.test(hex);
+        const rgb=customTint ? parseInt(hex.slice(1),16) : 0;
+        gl.uniform4f(u.uGlassColor,((rgb>>16)&255)/255,((rgb>>8)&255)/255,(rgb&255)/255,customTint?.55:0);
         gl.uniform1f(u.uHighlight,this.settings.highlight??1);gl.uniform1f(u.uTint,materialTint);gl.uniform1f(u.uDark,this.settings.scene==='ocean'&&!thumb?1:0);
         const progress=rail?(this.motionSource?.toggleProgress(g.el.parentElement)||0):0;
         gl.uniform4f(u.uAccent,rail?.38-progress*.22:.25,rail?.45+progress*.17:.51,rail?.54-progress*.17:.87,rail?.48+progress*.34:g.selected*.17);
-        gl.uniform2f(u.uScrollEdge,g.fadeTop,g.fade);
+        gl.uniform4fv(u.uScrollEdge,g.scrollEdge);
         gl.uniform1f(u.uOpacity,g.opacity*(effect?.opacity??1));
         const waving=effect?.kind===1 && effect.wave && effect.fill>0 && (!this.reducedMotion || effect.forceMotion);
         opticalMoving ||= Boolean(waving);
@@ -561,9 +600,11 @@ export class GlassRenderer {
         gl.uniform1f(u.uWaveTime,waving?now*.001:0);
         gl.uniform1f(u.uCompare,this.settings.compare?1:0);gl.uniform1f(u.uHover,g.el.matches(':hover')?1:0);
         gl.drawArrays(gl.TRIANGLES,0,6);
-        // Ping-pong linear RGBA targets. Never copy from the browser's managed
-        // display framebuffer: its color conversion can create rectangular seams.
-        [source,destination]=[destination,source];
+        // Every pixel in the scratch quad was written. Commit just that quad to
+        // the scene so the next lens can refract it, including overlaps.
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER,destination.framebuffer);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,source.framebuffer);
+        gl.blitFramebuffer(x,y,right,top,x,y,right,top,gl.COLOR_BUFFER_BIT,gl.NEAREST);
       }
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.bindTexture(gl.TEXTURE_2D,source.texture);

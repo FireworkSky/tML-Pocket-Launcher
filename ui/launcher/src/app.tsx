@@ -69,7 +69,7 @@ export function App() {
         className={`app-shell ${state.preferences.background === 'video' ? 'has-video-wallpaper' : ''} ${nativeWorkspace ? 'has-native-workspace' : ''} ${isResourceWorkspace(nativeWorkspace) ? 'resource-workspace' : ''}`}
       >
         {state.preferences.background === 'video' && <WallpaperVideo />}
-        {state.preferences.themeStyle === 'liquid' && state.preferences.background !== 'video' && <LensStage key={state.preferences.background} prefs={state.preferences} />}
+        {state.preferences.themeStyle === 'liquid' && state.preferences.background !== 'video' && <LensStage prefs={state.preferences} />}
         <Navigation />
         <main className={`main ${nativeWorkspace ? 'native-workspace' : ''}`}>
           <Header />
@@ -100,6 +100,7 @@ function Navigation() {
   const { state, navigate, tasks, nativeMode, nativeState, nativeWorkspace, openWorkspace } =
     useGameActions();
   const resource = isResourceWorkspace(nativeWorkspace);
+  const { motionEnabled } = useLauncher();
   const activeItem = resource || nativeWorkspace === 'control-packs' ? nativeWorkspace : state.page;
   const items = resource
     ? resourceDestinations.map((item) => ({ ...item, open: () => openWorkspace(item.id) }))
@@ -108,8 +109,43 @@ function Navigation() {
           ? { id: 'control-packs', symbol: 'sliders', label: '控制', open: () => openWorkspace('control-packs') }
           : { ...item, label: pageNames[item.id], open: () => navigate(item.id) },
       );
+  const rail = useRef<HTMLElement>(null);
+  const press = useRef<Animation | null>(null);
+  const releaseLens = () => {
+    const lens = rail.current?.querySelector<HTMLElement>('.nav-lens');
+    if (!lens || !press.current) return;
+    const scale = getComputedStyle(lens).scale;
+    press.current.cancel();
+    press.current = lens.animate([{ scale: scale === 'none' ? '1' : scale }, { scale: '1' }], {
+      duration: 190, easing: 'cubic-bezier(.18,.8,.24,1)',
+    });
+    const current = press.current;
+    current.onfinish = () => { if (press.current === current) press.current = null; };
+  };
+  useLayoutEffect(() => {
+    const cancel = () => { press.current?.cancel(); press.current = null; };
+    window.addEventListener('pointerup', releaseLens);
+    window.addEventListener('pointercancel', cancel);
+    window.addEventListener('blur', cancel);
+    return () => {
+      cancel();
+      window.removeEventListener('pointerup', releaseLens);
+      window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('blur', cancel);
+    };
+  }, [motionEnabled, state.preferences.themeStyle]);
   return (
-    <aside className="sidebar">
+    <aside className="sidebar" ref={rail} onPointerDown={(event) => {
+      if (!event.isPrimary || event.button !== 0 || !motionEnabled || state.preferences.themeStyle !== 'liquid'
+          || !(event.target instanceof Element) || !event.target.closest('.nav-item')) return;
+      const lens = rail.current?.querySelector<HTMLElement>('.nav-lens');
+      if (!lens || !lens.animate) return;
+      const from = getComputedStyle(lens).scale;
+      press.current?.cancel();
+      press.current = lens.animate([{ scale: from === 'none' ? '1' : from }, { scale: '.965 1.045' }], {
+        duration: 90, easing: 'ease-out', fill: 'forwards',
+      });
+    }}>
       <a
         className="brand"
         href="#home"
@@ -131,6 +167,9 @@ function Navigation() {
           <BottomNavigationHighlight
             mode="parent"
             hover={false}
+            transition={!motionEnabled ? { duration: 0 } : state.preferences.themeStyle === 'liquid'
+              ? { type: 'spring', stiffness: 510, damping: 41, mass: .85 }
+              : { type: 'tween', duration: .24, ease: [.22, .72, .25, 1] }}
             className="nav-lens animate-nav-lens"
           >
             <ul className="main-nav">
@@ -502,7 +541,7 @@ function LaunchDock() {
             onClick={(event) => {
               if (nativeMode) {
                 if (ready) launchTransition.start(event.currentTarget);
-                else if (!nativeState?.tml || nativeState.peContentMismatch) openWorkspace('resource-versions');
+                else if (!nativeState?.tml) openWorkspace('resource-versions');
                 else openGameSources();
               } else if (state.demo) {
                 notice(

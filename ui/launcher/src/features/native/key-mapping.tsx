@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useState } from 'react';
+import { RetainedPanel } from '../../components/retained-panel';
 import { Button } from '../../components/ui';
 import { useTranslation } from '../../i18n';
 
@@ -44,11 +45,7 @@ export function KeyMapping({ label, value, options, onChange }: {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(0);
-  const dialog = useRef<HTMLDialogElement>(null);
   const selected = currentKey(value);
-  useLayoutEffect(() => {
-    if (open) dialog.current?.showModal();
-  }, [open]);
   function choose(code: string) {
     setOpen(false);
     onChange(code);
@@ -66,7 +63,7 @@ export function KeyMapping({ label, value, options, onChange }: {
     <Button symbol="keycap" aria-label={label} aria-haspopup="dialog" onClick={() => {
       setPage(0); setOpen(true);
     }}>{selected || options.find(([code]) => code === value)?.[1] || value}</Button>
-    {open && <dialog ref={dialog} className="mapping-dialog" aria-label={label}
+    <RetainedPanel open={open} modal>{() => <dialog className="mapping-dialog" aria-label={label}
       onCancel={event => { event.stopPropagation(); event.preventDefault(); setOpen(false); }}>
       <header><strong>{label}</strong><Button symbol="close" aria-label={t('关闭')} onClick={() => setOpen(false)} /></header>
       <div className="mapping-tabs">{['键盘', '导航与数字键', '游戏与鼠标'].map((name, i) =>
@@ -76,6 +73,6 @@ export function KeyMapping({ label, value, options, onChange }: {
         : <div className="mapping-options">{options.map(([code, name]) =>
           <button type="button" key={code} aria-pressed={code === value} onClick={() => choose(code)}>{name}</button>
         )}</div>}
-    </dialog>}
+    </dialog>}</RetainedPanel>
   </div>;
 }

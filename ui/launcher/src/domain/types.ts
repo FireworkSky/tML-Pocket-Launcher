@@ -7,7 +7,6 @@ export type GameTab = 'installed' | 'sources' | 'accounts';
 export type SettingsTab =
   | 'appearance'
   | 'runtime'
-  | 'rendering'
   | 'controls'
   | 'patches'
   | 'storage'
@@ -30,6 +29,7 @@ export interface Preferences {
   themeStyle: 'default' | 'tml' | 'liquid';
   liquidBlur: number;
   liquidHighlight: number;
+  liquidTint: string;
   liquidTransparency: number;
   liquidRefraction: number;
   liquidDispersion: number;

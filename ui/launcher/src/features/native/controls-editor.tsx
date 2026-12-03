@@ -16,6 +16,7 @@ import {
 } from './controls-properties';
 import { useLayoutGesture } from './use-layout-gesture';
 import { useFloatingPosition } from './use-floating-position';
+import { RetainedPanel } from '../../components/retained-panel';
 import { ButtonSurface } from './game-button';
 type Viewport = { width: number; height: number };
 type Position = { CenterX: number; CenterY: number; Scale: number };
@@ -1178,7 +1179,7 @@ export function ControlsEditor({ packId, bundledName, active, showGameBackground
             </div>
           </div>
         </div>
-        {panel === 'palette' && !previewOnly && (
+        <RetainedPanel open={panel === 'palette' && !previewOnly}>{() => (
           <section className="controls-float-panel controls-palette" style={palettePosition.style} aria-label={t('控件组件')}>
             <div className="controls-inspector-header" {...palettePosition.handle}>
               <h3>{t('添加控件')}</h3>
@@ -1209,8 +1210,8 @@ export function ControlsEditor({ packId, bundledName, active, showGameBackground
               ))}
             </div>
           </section>
-        )}
-        {(panel === 'inspector' || selectionOnly) && !previewOnly && (
+        )}</RetainedPanel>
+        <RetainedPanel open={(panel === 'inspector' || selectionOnly) && !previewOnly}>{() => (
           <aside
             key={selectionOnly ? selected : 'inspector'}
             className="controls-float-panel controls-inspector"
@@ -1424,8 +1425,8 @@ export function ControlsEditor({ packId, bundledName, active, showGameBackground
                   )}
             </fieldset>
           </aside>
-        )}
-        {panel === 'menu' && (
+        )}</RetainedPanel>
+        <RetainedPanel open={panel === 'menu'}>{() => (
           <section className="controls-float-panel" style={menuPosition.style} aria-label={t('编辑菜单')}>
             <div className="controls-inspector-header" {...menuPosition.handle}>
               <h3>{t('编辑菜单')}</h3>
@@ -1490,7 +1491,7 @@ export function ControlsEditor({ packId, bundledName, active, showGameBackground
               </Button>
             </div>
           </section>
-        )}
+        )}</RetainedPanel>
         {showToolbar && !previewOnly && (
           <div className="controls-quickbar" role="group" style={toolbarPosition.style} aria-label={t('编辑工具')}>
             <span className="controls-toolbar-grip" title={t('拖动工具栏')} {...toolbarPosition.handle} />

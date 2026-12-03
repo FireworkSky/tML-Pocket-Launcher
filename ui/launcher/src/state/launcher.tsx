@@ -33,7 +33,7 @@ export interface DialogSpec {
   onDismiss?: () => void;
   drawer?: boolean;
   prototype?: boolean;
-  surface?: 'files' | 'download' | 'gog';
+  surface?: 'files' | 'download' | 'gog' | 'glass-tint';
 }
 export interface DialogState extends DialogSpec {
   id: number;
@@ -364,6 +364,8 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     const classic = preferences.themeStyle === 'tml';
     const dark = preferences.theme === 'system' ? systemDark : preferences.theme === 'dark';
     const { dataset, style } = document.documentElement;
+    if (preferences.liquidTint) style.setProperty('--liquid-user-color', preferences.liquidTint);
+    else style.removeProperty('--liquid-user-color');
     style.setProperty('--liquid-blur', `${preferences.liquidBlur}px`);
     style.setProperty('--liquid-highlight', String(preferences.liquidHighlight / 100));
     style.setProperty('--liquid-alpha', String(1 - preferences.liquidTransparency / 100));

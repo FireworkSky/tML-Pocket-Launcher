@@ -82,8 +82,7 @@ class GameOverlay(
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 if (disposed) return true
-                release()
-                activity.overlayUnavailable("The game overlay WebView renderer stopped.")
+                activity.overlayUnavailable(this@GameOverlay, detail.didCrash())
                 return true
             }
         }

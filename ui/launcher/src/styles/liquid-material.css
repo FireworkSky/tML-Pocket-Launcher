@@ -48,10 +48,9 @@
   --glass-glint: rgba(218, 255, 249, calc(var(--liquid-highlight, .65) * .28));
 }
 
-/* Leave custom photos and the user's tint gradients on body.has-background. */
+/* The default background option is a solid theme color in both rendering paths. */
 [data-skin='liquid'] body:not(.has-background) {
-  background: linear-gradient(var(--liquid-body-tint), var(--liquid-body-tint)),
-    var(--bg) url('/forest.webp') center / cover fixed;
+  background: var(--bg);
 }
 
 [data-skin='liquid'] .app-shell,
@@ -71,7 +70,7 @@
 :root[data-skin='liquid'] .dialog {
   background: var(--liquid-sheen), var(--liquid-surface);
   border-color: var(--glass-edge);
-  box-shadow: inset 0 1px 0 var(--glass-glint), 0 4px 16px var(--glass-shadow);
+  box-shadow: 0 4px 16px var(--glass-shadow);
   -webkit-backdrop-filter: var(--liquid-filter);
   backdrop-filter: var(--liquid-filter);
 }
@@ -82,7 +81,7 @@
   background: var(--liquid-sheen), var(--surface);
   background: var(--liquid-sheen), color-mix(in srgb, var(--surface) 88%, var(--liquid-surface));
   border: 1px solid var(--glass-edge);
-  box-shadow: inset 0 1px 0 var(--glass-glint), 0 4px 16px var(--glass-shadow);
+  box-shadow: 0 4px 16px var(--glass-shadow);
   -webkit-backdrop-filter: var(--liquid-filter);
   backdrop-filter: var(--liquid-filter);
 }
@@ -101,7 +100,7 @@
 [data-skin='liquid'] :is(.instance-picker, .button.glass, .launch-group, .nav-lens, .theme-choice.active) {
   background-image: var(--liquid-sheen);
   border-color: var(--glass-edge);
-  box-shadow: inset 0 1px 0 var(--glass-glint), 0 2px 5px var(--glass-shadow);
+  box-shadow: 0 2px 5px var(--glass-shadow);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
@@ -176,10 +175,11 @@
   border-color: transparent;
 }
 
-/* Blend the leading edge of scrolling settings into the header. */
-[data-skin='liquid'] .app-shell[data-view='settings'] .page-scroll {
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--liquid-scroll-edge, 0px));
-  mask-image: linear-gradient(to bottom, transparent 0, #000 var(--liquid-scroll-edge, 0px));
+/* Keep content and glass on the same soft boundary at either end of a scroll. */
+[data-skin='liquid'] .app-shell .page-scroll {
+  --liquid-scroll-mask: linear-gradient(to bottom, transparent, #000 var(--liquid-scroll-edge, 0px), #000 calc(100% - var(--liquid-scroll-end, 0px)), transparent);
+  -webkit-mask-image: var(--liquid-scroll-mask);
+  mask-image: var(--liquid-scroll-mask);
 }
 @keyframes liquid-scene-appear { from { opacity: 0; } to { opacity: 1; } }
 @keyframes liquid-page-appear { from { opacity: .76; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
@@ -193,6 +193,64 @@
 :root[data-skin='liquid'] .app-shell.has-video-wallpaper.webgl-ready .launcher-navigation .nav-lens[data-glass] {
   background: transparent;
   border: 1px solid var(--glass-edge);
-  box-shadow: inset 0 1px var(--glass-glint), inset 0 -1px var(--glass-edge);
+  box-shadow: none;
 }
 :root[data-skin='liquid'] .app-shell.has-video-wallpaper .launcher-navigation { --navigation-selection: var(--liquid-material); }
+
+/* Group secondary navigation within the header. Only the moving selection gets a rim. */
+:root[data-skin='liquid'] .topbar .page-tabs .tabbar {
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 19px;
+  background: var(--subtle);
+}
+:root[data-skin='liquid'] .topbar .tabbar .tab {
+  min-height: 38px;
+  padding-inline: 10px;
+  border-radius: 16px;
+}
+:root[data-skin='liquid'] .topbar .tabbar [data-slot='tabs-indicator'] {
+  border-radius: 16px;
+  background: var(--liquid-sheen), var(--liquid-surface);
+  box-shadow: inset 0 1px var(--glass-glint);
+  pointer-events: none;
+}
+:root[data-skin='liquid'] .webgl-ready .topbar .tabbar [data-slot='tabs-indicator'][data-glass='selected'] { background: transparent; }
+:root[data-skin='liquid'] .topbar .tabbar [data-slot='tabs-indicator']::after { content: none; }
+
+/* The Radix backdrop and foreground are portaled outside the launcher shell. */
+:root[data-skin='liquid'] .animate-overlay {
+  background: rgba(12, 21, 29, .52);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+:root[data-skin='liquid'] :is(.dialog.animate-dialog, .primitive-popup, .select-content, .liquid-settings-panel, dialog[open], [popover], [data-slot='popover-content']) {
+  color: var(--text);
+  background: var(--elevated);
+  border: 1px solid var(--glass-edge);
+  box-shadow: 0 14px 42px rgba(8, 16, 23, .28);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root[data-skin='liquid'] :is(.dialog.animate-dialog, .primitive-popup, .select-content, .liquid-settings-panel, dialog[open], [popover], [data-slot='popover-content']) {
+    /* Keep an ink-safe tint even at the highest transparency setting. The SVG
+       filter samples only the backdrop, so foreground controls stay sharp. */
+    background: color-mix(in srgb, var(--elevated) 65%, transparent);
+    background: color-mix(in srgb, var(--elevated) calc(52% + 29% * var(--liquid-alpha, .8)), transparent);
+    -webkit-backdrop-filter: var(--popup-backdrop, blur(calc(var(--liquid-blur, 18px) + 12px)));
+    backdrop-filter: var(--popup-backdrop, blur(calc(var(--liquid-blur, 18px) + 12px)));
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  :root[data-skin='liquid'] :is(.dialog.animate-dialog, .primitive-popup, .select-content, .liquid-settings-panel, dialog[open], [popover], [data-slot='popover-content']) {
+    background: var(--elevated);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@supports (color: color-mix(in srgb, red 10%, transparent)) {
+  :root[data-skin='liquid'] { --liquid-material: color-mix(in srgb, color-mix(in srgb, #f3fdfa 45%, var(--liquid-user-color, #f3fdfa)) calc(100% * var(--liquid-alpha, .8)), transparent); }
+  :root[data-skin='liquid'][data-theme='dark'] { --liquid-material: color-mix(in srgb, color-mix(in srgb, #193038 45%, var(--liquid-user-color, #193038)) calc(100% * var(--liquid-alpha, .8)), transparent); }
+}
+.glass-tint-field { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
