@@ -1,6 +1,7 @@
 import { TintPalette } from './tint-palette';
 ﻿import { useEffect, useRef, useState } from 'react';
 import { LaunchEmblem } from './launch/emblem';
+import type { ReactNode } from 'react';
 import { LiquidSettings } from './liquid-settings';
 import { readAnimation, saveAnimation } from './launch/animation-store';
 import {
@@ -10,13 +11,12 @@ import {
   Icon,
   SettingRow,
   Switch,
-  WorkspaceTabs,
 } from '../components/ui';
-import type { TabItem } from '../components/ui';
 import { Select, Slider } from '../components/form-controls';
 import { DemoControl } from '../components/demo-control';
 import { useWorkspaceActions } from './home';
 import type { SettingsTab } from '../domain/types';
+import type { PerformanceProfile } from '../native/models';
 import { projectCommunity, projectUrl } from '../domain/project';
 import { prepareBackground } from '../native/background';
 import { nativeRequest } from '../native/bridge';
@@ -25,69 +25,219 @@ import { tintGradient, tintInk } from '../domain/background-tint';
 import { NativePatchesPage } from './native/pages';
 import { LauncherNoticeContent } from './launcher-notice';
 import { useLauncherUpdate } from './native/launcher-update';
+import { PerformanceProfilePicker } from './performance-profile';
 import {
   NativeRuntimeSettings,
   NativeRenderingSettings,
   NativeControlsSettings,
   NativeStorageSettings,
 } from './native/settings';
+import './settings-rework.css';
 
-const settingsTabs: TabItem<SettingsTab>[] = [
-  {
-    value: 'appearance',
-    label: '外观',
-    id: 'settings-tab-appearance',
-    content: <Appearance />,
-  },
+interface SettingsCategoryItem {
+  value: SettingsTab;
+  label: string;
+  symbol: string;
+  id: string;
+  content: () => ReactNode;
+}
+
+const settingsCategories: SettingsCategoryItem[] = [
   {
     value: 'runtime',
-    label: '游戏与运行',
+    label: '性能与运行',
+    symbol: 'chart',
     id: 'settings-tab-runtime',
-    content: <Runtime />,
+    content: () => <Runtime />,
   },
   {
     value: 'rendering',
     label: '游戏渲染',
+    symbol: 'wallpaper',
     id: 'settings-tab-rendering',
-    content: <Rendering />,
+    content: () => <Rendering />,
+  },
+  {
+    value: 'patches',
+    label: '补丁',
+    symbol: 'patch',
+    id: 'settings-tab-patches',
+    content: () => <NativePatchesPage />,
   },
   {
     value: 'controls',
     label: '触控与输入',
+    symbol: 'joystick',
     id: 'settings-tab-controls',
-    content: <Controls />,
+    content: () => <Controls />,
   },
   {
-    value: 'patches',
-    label: '补丁管理',
-    id: 'settings-tab-patches',
-    content: <NativePatchesPage />,
+    value: 'appearance',
+    label: '外观',
+    symbol: 'sliders',
+    id: 'settings-tab-appearance',
+    content: () => <Appearance />,
   },
   {
     value: 'storage',
-    label: '存储与下载',
+    label: '存储',
+    symbol: 'folder',
     id: 'settings-tab-storage',
-    content: <Storage />,
+    content: () => <Storage />,
   },
   {
     value: 'about',
     label: '关于',
+    symbol: 'info',
     id: 'settings-tab-about',
-    content: <About />,
+    content: () => <About />,
   },
+];
+
+interface SearchableSetting {
+  tab: SettingsTab;
+  title: string;
+  description: string;
+  keywords: string;
+  nativeOnly?: boolean;
+}
+
+const searchableSettings: SearchableSetting[] = [
+  { tab: 'runtime', title: '性能模式', description: '省电、均衡、高性能、极致性能（CPU 调度、ADPF 与温控）', keywords: 'performance profile cpu adpf thermal power saving balanced high max fps battery heat' },
+  { tab: 'runtime', title: '.NET 内存回收', description: '调整 CoreCLR 垃圾回收频率，缓解低内存设备闪退', keywords: 'gc memory ram oom dotnet managed' },
+  { tab: 'runtime', title: '.NET 运行时', description: '按实例选择 .NET 10 / .NET 11 运行时', keywords: 'dotnet runtime 10 11', nativeOnly: true },
+  { tab: 'runtime', title: '停止限制子进程', description: 'Android 开发者选项子进程限制检查', keywords: 'child process phantom developer options', nativeOnly: true },
+  { tab: 'runtime', title: 'Discord 游戏状态', description: '游玩时在 Discord 显示当前生态、Boss 与联机状态', keywords: 'discord rpc rich presence', nativeOnly: true },
+  { tab: 'runtime', title: '启动参数', description: '高级命令行启动参数', keywords: 'launch args arguments' },
+  { tab: 'rendering', title: '渲染模式', description: 'OpenGL ES 3、SDL GPU Vulkan 或 MobileGlues 渲染插件', keywords: 'renderer vulkan opengl gles mobileglues plugin' },
+  { tab: 'rendering', title: '节省纹理内存（实验）', description: 'ASTC 纹理压缩以减少显存和内存占用', keywords: 'astc texture compression memory', nativeOnly: true },
+  { tab: 'rendering', title: '内部渲染分辨率', description: '独立调节渲染分辨率（原始、2400×1080、75%、60%）', keywords: 'resolution 1080p scale' },
+  { tab: 'rendering', title: '解锁高刷新率', description: '请求屏幕支持的最高刷新率', keywords: 'refresh rate 90hz 120hz 120fps', nativeOnly: true },
+  { tab: 'rendering', title: '纹理备份存到磁盘（实验）', description: '将纹理备份写入磁盘缓存以节省常驻内存', keywords: 'texture originals disk cache', nativeOnly: true },
+  { tab: 'patches', title: '补丁管理', description: '管理必要适配、120 FPS 渲染、性能优化套件与导入补丁', keywords: 'patch 120fps perfconfig optimization suite', nativeOnly: true },
+  { tab: 'controls', title: '单指点按映射为鼠标左键', description: '直接触控单指轻点映射为左键点击', keywords: 'tap click touch mouse', nativeOnly: true },
+  { tab: 'controls', title: '键鼠自动隐藏触控', description: '使用实体键盘鼠标时自动隐藏触控并切换桌面快捷栏', keywords: 'kbm keyboard mouse auto hide hotbar', nativeOnly: true },
+  { tab: 'controls', title: '模组快捷键轮盘', description: '4 向模组快捷轮盘（怒气、肾上腺素、冲刺等）', keywords: 'hotkey wheel calamity rage adrenaline dash', nativeOnly: true },
+  { tab: 'appearance', title: '界面语言', description: '切换启动器显示语言（中文、English、Русский）', keywords: 'language locale i18n' },
+  { tab: 'appearance', title: '主题模式与样式', description: '浅色/深色、泰拉风、玻璃风与液态玻璃效果', keywords: 'theme dark light tml liquid glass skin' },
+  { tab: 'appearance', title: '启动器方向', description: '横屏或竖屏显示启动器', keywords: 'orientation landscape portrait' },
+  { tab: 'appearance', title: '游戏加载动画', description: '自定义启动加载动图（GIF / WebP）', keywords: 'loading animation gif webp campfire' },
+  { tab: 'appearance', title: '自定义背景', description: '纯色、自定义色调、图片或本地视频背景', keywords: 'wallpaper background tint video image' },
+  { tab: 'storage', title: '游戏与用户数据', description: '查看目录、存档备份、仅 Wi-Fi 下载与缓存清理', keywords: 'storage folder backup wifi cache downloads' },
+  { tab: 'about', title: '关于启动器', description: '版本检查更新、诊断日志、社区链接与开源许可', keywords: 'about version update logs license qq discord github' },
 ];
 
 export function SettingsPage() {
   const { t } = useTranslation();
-  const { state, update, nativeMode } = useWorkspaceActions();
-  const items = settingsTabs.filter((item) => nativeMode || item.value !== 'patches');
+  const { state, update, nativeMode, nativeState } = useWorkspaceActions();
+  const [query, setQuery] = useState('');
+  const items = settingsCategories.filter((item) => nativeMode || item.value !== 'patches');
+  const activeTab = items.some((item) => item.value === state.settingsTab)
+    ? state.settingsTab
+    : items[0].value;
+  const activeItem = items.find((item) => item.value === activeTab) ?? items[0];
+  const patchCount = nativeState?.patches?.length ?? 0;
+  const normalizedQuery = query.trim().toLowerCase();
+  const searchHits = normalizedQuery
+    ? searchableSettings.filter((entry) => {
+        if (entry.nativeOnly && !nativeMode) return false;
+        const haystack = [
+          entry.title,
+          entry.description,
+          t(entry.title),
+          t(entry.description),
+          entry.keywords,
+        ]
+          .join(' ')
+          .toLowerCase();
+        return haystack.includes(normalizedQuery);
+      })
+    : [];
+
   return (
-    <WorkspaceTabs
-      value={state.settingsTab}
-      onChange={(settingsTab) => update((current) => ({ ...current, settingsTab }))}
-      label={t('设置分类')}
-      items={items.map((item) => ({ ...item, label: t(item.label) }))}
-    />
+    <div className="settings-workspace">
+      <aside className="settings-rail" aria-label={t('设置分类')}>
+        <label className="settings-search-box">
+          <Icon name="search" />
+          <input
+            type="search"
+            value={query}
+            placeholder={t('搜索…')}
+            aria-label={t('搜索设置…')}
+            onChange={(event) => setQuery(event.currentTarget.value)}
+          />
+          {query && (
+            <button
+              type="button"
+              className="settings-search-clear"
+              aria-label={t('清空搜索')}
+              onClick={() => setQuery('')}
+            >
+              <Icon name="close" />
+            </button>
+          )}
+        </label>
+        <nav className="settings-rail-list" aria-label={t('设置分类')}>
+          {items.map((item) => {
+            const active = !normalizedQuery && activeTab === item.value;
+            return (
+              <button
+                key={item.value}
+                type="button"
+                id={item.id}
+                className={`settings-rail-item${active ? ' active' : ''}`}
+                aria-current={active ? 'page' : undefined}
+                onClick={() => {
+                  setQuery('');
+                  update((current) => ({ ...current, settingsTab: item.value }));
+                }}
+              >
+                <Icon name={item.symbol} />
+                <span>{t(item.label)}</span>
+                {item.value === 'patches' && patchCount > 0 && (
+                  <span className="settings-rail-count">{patchCount}</span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      </aside>
+      <div className="settings-pane">
+        {normalizedQuery ? (
+          <section className="settings-section">
+            <div className="panel settings-glass-group">
+              <h2>{t('搜索结果')}</h2>
+              {searchHits.length ? (
+                searchHits.map((hit) => {
+                  const category = items.find((item) => item.value === hit.tab);
+                  return (
+                    <button
+                      key={`${hit.tab}-${hit.title}`}
+                      type="button"
+                      className="setting-row settings-search-hit"
+                      onClick={() => {
+                        setQuery('');
+                        update((current) => ({ ...current, settingsTab: hit.tab }));
+                      }}
+                    >
+                      <div>
+                        <strong>{t(hit.title)}</strong>
+                        <p>{t(hit.description)}</p>
+                      </div>
+                      {category && <Badge>{t(category.label)}</Badge>}
+                    </button>
+                  );
+                })
+              ) : (
+                <p className="settings-note">{t('未找到匹配的设置项。')}</p>
+              )}
+            </div>
+          </section>
+        ) : (
+          activeItem.content()
+        )}
+      </div>
+    </div>
   );
 }
 function LoadingAnimationSetting({ motion }: { motion: boolean }) {
@@ -432,26 +582,41 @@ function LocalSwitch({
 }
 function Runtime() {
   const { t } = useTranslation();
-  const { showInfo, nativeMode } = useWorkspaceActions();
+  const { showInfo, nativeMode, notify } = useWorkspaceActions();
+  const [demoProfile, setDemoProfile] = useState<PerformanceProfile>('balanced');
   if (nativeMode) return <NativeRuntimeSettings />;
   return (
-    <section className="settings-section">
-      <div className="panel settings-glass-group">
-        <h2>{t('游戏与运行')}</h2>
-        <LocalSwitch
-          title={t('启动前校验')}
-          description={t('检查游戏资源、运行时与启动器补丁。')}
-          label={t('启动前校验')}
-          action="setting-validation"
-        />
-        <SettingRow title={t('启动参数')} description={t('高级选项，启动时应用。')}>
-          <Button variant="ghost" symbol="chevron" onClick={() => showInfo('launch-args')}>
-            {t('编辑参数')}
-          </Button>
-        </SettingRow>
-      </div>
-      <ContextNote>{t('设置项在正式接入运行时后生效；不提供无效的内存上限滑块。')}</ContextNote>
-    </section>
+    <>
+      <section className="settings-section">
+        <div className="panel settings-glass-group">
+          <h2>{t('性能模式')}</h2>
+          <PerformanceProfilePicker
+            value={demoProfile}
+            onChange={(next) => {
+              setDemoProfile(next);
+              notify(t('已更新原型中的设置状态。'));
+            }}
+          />
+        </div>
+      </section>
+      <section className="settings-section">
+        <div className="panel settings-glass-group">
+          <h2>{t('游戏与运行')}</h2>
+          <LocalSwitch
+            title={t('启动前校验')}
+            description={t('检查游戏资源、运行时与启动器补丁。')}
+            label={t('启动前校验')}
+            action="setting-validation"
+          />
+          <SettingRow title={t('启动参数')} description={t('高级选项，启动时应用。')}>
+            <Button variant="ghost" symbol="chevron" onClick={() => showInfo('launch-args')}>
+              {t('编辑参数')}
+            </Button>
+          </SettingRow>
+        </div>
+        <ContextNote>{t('设置项在正式接入运行时后生效；不提供无效的内存上限滑块。')}</ContextNote>
+      </section>
+    </>
   );
 }
 function Rendering() {

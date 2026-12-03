@@ -40,6 +40,8 @@ export interface NativePatch {
   launchArguments: string[];
   enabled: boolean;
 }
+export type PerformanceProfile = 'power-saving' | 'balanced' | 'high' | 'max';
+
 export interface NativePreferences extends Partial<Preferences> {
   controlTextureSource?: 'drawn' | 'pe';
   autoBackup?: boolean;
@@ -48,6 +50,7 @@ export interface NativePreferences extends Partial<Preferences> {
   rendererPlugin?: string;
   dotnetRuntime?: '10' | '11';
   cpuScheduling?: 'system' | 'performance';
+  performanceProfile?: PerformanceProfile;
   renderResolutionPercent?: number;
   fixed1080p?: boolean;
   highRefreshRate?: boolean;

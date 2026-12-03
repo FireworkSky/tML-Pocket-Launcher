@@ -38,6 +38,9 @@ class LauncherSettings(private val context: Context) {
                     for (key in INSTANCE_FIELDS) if (preferences.has(key)) result.put(key, preferences.get(key))
                 }
                 result.put("dotnetRuntime", DotnetRuntime.select(result.optString("dotnetRuntime")).major)
+                if (!result.has("performanceProfile")) {
+                    result.put("performanceProfile", legacyPerformanceProfile(result))
+                }
                 if (!result.has("managedMemoryMode")) {
                     result.put("managedMemoryMode", legacyManagedMemoryMode(result))
                 }
@@ -66,6 +69,7 @@ class LauncherSettings(private val context: Context) {
                 "controlTextureSource" -> require(value in listOf("drawn", "pe"))
                 "dotnetRuntime" -> require(DotnetRuntime.supported.any { it.major == value })
                 "cpuScheduling" -> require(value in listOf("system", "performance"))
+                "performanceProfile" -> require(value in PERFORMANCE_PROFILES)
                 "language" -> require(value in listOf("system", "zh-CN", "en", "ru"))
                 "theme" -> require(value in listOf("dark", "light", "system", "tml"))
                 "themeStyle" -> require(value in listOf("default", "tml", "liquid"))
@@ -121,6 +125,11 @@ class LauncherSettings(private val context: Context) {
                 else -> error("不支持的设置项：$key")
             }
             result.put(key, value)
+            if (key == "performanceProfile") {
+                result.put("cpuScheduling", if (value == "high" || value == "max") "performance" else "system")
+            } else if (key == "cpuScheduling" && !patch.has("performanceProfile")) {
+                result.put("performanceProfile", if (value == "performance") "high" else "balanced")
+            }
         }
         if (INSTANCE_FIELDS.any { patch.has(it) }) {
             val instances = GameStorage(context).instances()
@@ -129,6 +138,11 @@ class LauncherSettings(private val context: Context) {
                 scoped.put("managedMemoryMode", result.getString("managedMemoryMode"))
             }
             for (key in INSTANCE_FIELDS) if (patch.has(key)) scoped.put(key, patch.get(key))
+            if (patch.has("performanceProfile")) {
+                scoped.put("cpuScheduling", result.getString("cpuScheduling"))
+            } else if (patch.has("cpuScheduling")) {
+                scoped.put("performanceProfile", result.getString("performanceProfile"))
+            }
             instances.savePreferences(scoped)
         }
         val global = runCatching { JSONObject(storage.getString("preferences", "{}") ?: "{}") }.getOrDefault(JSONObject())
@@ -138,6 +152,11 @@ class LauncherSettings(private val context: Context) {
     }
 
     companion object {
+        val PERFORMANCE_PROFILES = listOf("power-saving", "balanced", "high", "max")
+
+        private fun legacyPerformanceProfile(preferences: JSONObject) =
+            if (preferences.optString("cpuScheduling") == "performance") "high" else "balanced"
+
         private fun legacyManagedMemoryMode(preferences: JSONObject) =
             if (preferences.optBoolean("textureMemorySaving") &&
                 preferences.optString("rendererPlugin", "native") in setOf("native", "vulkan"))
@@ -146,7 +165,7 @@ class LauncherSettings(private val context: Context) {
         val INSTANCE_FIELDS = setOf(
             "rendererPlugin", "renderResolutionPercent", "fixed1080p", "highRefreshRate", "vulkanDiagnostics",
             "glesDiscardTargets", "textureMemorySaving", "textureOriginalsOnDisk", "managedMemoryMode",
-            "dotnetRuntime", "cpuScheduling", "launchArguments", "autoBackup", "controlTextureSource",
+            "dotnetRuntime", "cpuScheduling", "performanceProfile", "launchArguments", "autoBackup", "controlTextureSource",
         )
     }
 }

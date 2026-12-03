@@ -5,6 +5,7 @@ import { useGameActions } from '../game-actions';
 import { nativeRequest } from '../../native/bridge';
 import type { NativePreferences } from '../../native/models';
 import { useTranslation } from '../../i18n';
+import { PerformanceProfilePicker, resolvePerformanceProfile } from '../performance-profile';
 
 export function NativeRuntimeSettings() {
   const { t } = useTranslation();
@@ -22,72 +23,114 @@ export function NativeRuntimeSettings() {
       window.removeEventListener('launcher:files-resume', refresh);
     };
   }, []);
+  const preferences = nativeState?.preferences;
+  const profile = resolvePerformanceProfile(
+    preferences?.performanceProfile,
+    preferences?.cpuScheduling,
+  );
+  const save = (patch: Partial<NativePreferences>) =>
+    void nativeRequest('settings.save', { preferences: patch }).catch((error: Error) => notify(t(error.message)));
   return (
-    <section className="settings-section">
-      <h2>{t('游戏与运行')}</h2>
-      <div className="panel">
-        <SettingRow
-          title={t('启动前校验')}
-          description={t('检查实际资源、模组依赖和补丁目标版本。')}
-        >
-          <Badge tone="green">{t('始终启用')}</Badge>
-        </SettingRow>
-        {nativeState?.dotnetRuntimes && (
-          <SettingRow title={t('.NET 运行时')} description={t('按实例保存，重启游戏后生效。')}>
-            {nativeState.dotnetRuntimes.length === 1 ? (
-              <Badge tone="green">.NET {nativeState.dotnetRuntimes[0]}</Badge>
-            ) : (
-              <Select label={t('.NET 运行时')} value={nativeState.preferences.dotnetRuntime ?? '10'}
-                options={nativeState.dotnetRuntimes.map((version) => [version, '.NET ' + version])}
-                onChange={(dotnetRuntime) => void nativeRequest('settings.save', { preferences: { dotnetRuntime } })
-                  .catch((error: Error) => notify(t(error.message)))} />
-            )}
-          </SettingRow>
-        )}
-        <SettingRow title={t('CPU 调度')} description={t('按实例保存，下次启动游戏时生效。无法识别性能核时沿用系统调度。')}>
-          <Select
-            label={t('CPU 调度')}
-            value={nativeState?.preferences.cpuScheduling ?? 'system'}
-            options={[
-              ['system', t('系统默认')],
-              ['performance', t('游戏主线程优先使用性能核（实验）')],
-            ]}
-            onChange={(cpuScheduling) => void nativeRequest('settings.save', { preferences: { cpuScheduling } })
-              .catch((error: Error) => notify(t(error.message)))}
+    <>
+      <section className="settings-section">
+        <div className="panel settings-glass-group">
+          <h2>{t('性能模式')}</h2>
+          <PerformanceProfilePicker
+            value={profile}
+            onChange={(performanceProfile) => save({ performanceProfile })}
           />
-        </SettingRow>
-        {childLimit !== 'unsupported' && (
-          <SettingRow title={t('停止限制子进程')} description={[
-            t('在系统开发者选项中打开「停止限制子进程」，并保持开发者选项开启，以减少子进程被系统结束的情况。'),
-            t(childLimit === 'unrestricted' ? '已停止限制。' : childLimit === 'restricted' ? '系统仍在限制子进程。' : '请在系统设置中确认开关状态。'),
-          ].join(' ')}>
-            <Button variant="ghost" onClick={() => void nativeRequest<boolean>('system.developerOptions')
-              .then((direct) => { if (!direct) notify(t('请在系统设置中搜索开发者选项。')); })
-              .catch((error: Error) => notify(t(error.message)))}>
-              {t('打开开发者选项')}
-            </Button>
-          </SettingRow>
-        )}
-        {nativeState?.discordPresenceAvailable && (
+        </div>
+      </section>
+      <section className="settings-section">
+        <div className="panel settings-glass-group">
+          <h2>{t('游戏与运行')}</h2>
           <SettingRow
-            title={t('Discord 游戏状态')}
-            description={t('游玩时通过本机 Discord 应用显示正在游玩的模组状态。下次启动游戏时生效。')}
+            title={t('.NET 内存回收')}
+            description={t('提高内存回收频率，减少游戏和模组的内存占用。回收更频繁时可能出现短暂停顿。')}
           >
-            <Switch
-              label={t('Discord 游戏状态')}
-              checked={nativeState?.preferences.discordPresence !== false}
-              onChange={(discordPresence) => void nativeRequest('settings.save', { preferences: { discordPresence } })
-                .catch((error: Error) => notify(t(error.message)))}
+            <Select
+              label={t('.NET 内存回收')}
+              value={preferences?.managedMemoryMode ?? 'default'}
+              options={[
+                ['default', t('跟随性能模式')],
+                ['balanced', t('均衡')],
+                ['aggressive', t('更省内存')],
+              ]}
+              onChange={(value) =>
+                save({ managedMemoryMode: value as NativePreferences['managedMemoryMode'] })
+              }
             />
           </SettingRow>
-        )}
-        <SettingRow title={t('启动参数')} description={t('每行一个参数，在下一次启动生效。')}>
-          <Button variant="ghost" onClick={() => showInfo('launch-args')}>
-            {t('编辑参数')}
-          </Button>
-        </SettingRow>
-      </div>
-    </section>
+          <SettingRow
+            title={t('启动前校验')}
+            description={t('检查实际资源、模组依赖和补丁目标版本。')}
+          >
+            <Badge tone="green">{t('始终启用')}</Badge>
+          </SettingRow>
+          {nativeState?.dotnetRuntimes && (
+            <SettingRow title={t('.NET 运行时')} description={t('按实例保存，重启游戏后生效。')}>
+              {nativeState.dotnetRuntimes.length === 1 ? (
+                <Badge tone="green">.NET {nativeState.dotnetRuntimes[0]}</Badge>
+              ) : (
+                <Select
+                  label={t('.NET 运行时')}
+                  value={preferences?.dotnetRuntime ?? '10'}
+                  options={nativeState.dotnetRuntimes.map((version) => [version, '.NET ' + version])}
+                  onChange={(dotnetRuntime) =>
+                    save({ dotnetRuntime: dotnetRuntime as NativePreferences['dotnetRuntime'] })
+                  }
+                />
+              )}
+            </SettingRow>
+          )}
+          {childLimit !== 'unsupported' && (
+            <SettingRow
+              title={t('停止限制子进程')}
+              description={[
+                t('在系统开发者选项中打开「停止限制子进程」，并保持开发者选项开启，以减少子进程被系统结束的情况。'),
+                t(
+                  childLimit === 'unrestricted'
+                    ? '已停止限制。'
+                    : childLimit === 'restricted'
+                      ? '系统仍在限制子进程。'
+                      : '请在系统设置中确认开关状态。',
+                ),
+              ].join(' ')}
+            >
+              <Button
+                variant="ghost"
+                onClick={() =>
+                  void nativeRequest<boolean>('system.developerOptions')
+                    .then((direct) => {
+                      if (!direct) notify(t('请在系统设置中搜索开发者选项。'));
+                    })
+                    .catch((error: Error) => notify(t(error.message)))
+                }
+              >
+                {t('打开开发者选项')}
+              </Button>
+            </SettingRow>
+          )}
+          {nativeState?.discordPresenceAvailable && (
+            <SettingRow
+              title={t('Discord 游戏状态')}
+              description={t('游玩时通过本机 Discord 应用显示正在游玩的模组状态。下次启动游戏时生效。')}
+            >
+              <Switch
+                label={t('Discord 游戏状态')}
+                checked={preferences?.discordPresence !== false}
+                onChange={(discordPresence) => save({ discordPresence })}
+              />
+            </SettingRow>
+          )}
+          <SettingRow title={t('启动参数')} description={t('每行一个参数，在下一次启动生效。')}>
+            <Button variant="ghost" onClick={() => showInfo('launch-args')}>
+              {t('编辑参数')}
+            </Button>
+          </SettingRow>
+        </div>
+      </section>
+    </>
   );
 }
 
@@ -196,61 +239,93 @@ export function NativeRenderingSettings() {
           />
         </SettingRow>
       </div>
-      <div className="panel settings-glass-group">
-        <h2>{t('低配性能设置')}</h2>
-        <SettingRow title={t('.NET 内存回收')} description={t('提高内存回收频率，减少游戏和模组的内存占用。回收更频繁时可能出现短暂停顿。')}>
-          <Select label={t('.NET 内存回收')} value={preferences?.managedMemoryMode ?? 'default'}
-            options={[[ 'default', t('系统默认') ], [ 'balanced', t('均衡') ], [ 'aggressive', t('更省内存') ]]}
-            onChange={(value) => save({ managedMemoryMode: value as NativePreferences['managedMemoryMode'] })} />
-        </SettingRow>
-        {(rendererSelection === 'native' || rendererSelection === 'vulkan') && (
+      {(rendererSelection === 'native' || rendererSelection === 'vulkan') && (
+        <div className="panel settings-glass-group">
+          <h2>{t('纹理缓存')}</h2>
           <SettingRow title={t('纹理备份存到磁盘（实验）')} description={t('将原版及模组纹理的无损备份写入临时缓存，减少常驻内存。读取原像素时会产生额外磁盘访问。')}>
             <Switch label={t('纹理备份存到磁盘（实验）')} checked={preferences?.textureOriginalsOnDisk !== false}
               onChange={(textureOriginalsOnDisk) => save({ textureOriginalsOnDisk })} />
           </SettingRow>
-        )}
-        <p className="settings-note">{t('按实例保存，重启游戏后生效。')}</p>
-      </div>
+          <p className="settings-note">{t('按实例保存，重启游戏后生效。')}</p>
+        </div>
+      )}
     </section>
   );
 }
 
-type TapSettings = { SingleTapLeftClick?: boolean };
+type ControlsConfig = {
+  SingleTapLeftClick?: boolean;
+  AutoHideControlsForKeyboardMouse?: boolean;
+  ShowModHotkeyWheel?: boolean;
+};
 
-function SingleTapSetting() {
+function NativeControlToggles() {
   const { t } = useTranslation();
-  const [checked, setChecked] = useState<boolean>();
-  const [saving, setSaving] = useState(false);
+  const [config, setConfig] = useState<ControlsConfig>();
+  const [savingKey, setSavingKey] = useState<string | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
     let active = true;
-    void nativeRequest<TapSettings>('controls.read').then(
-      (settings) => { if (active) setChecked(settings.SingleTapLeftClick === true); },
+    void nativeRequest<ControlsConfig>('controls.read').then(
+      (settings) => { if (active) setConfig(settings); },
       (failure: Error) => { if (active) setError(failure.message); },
     );
     return () => { active = false; };
   }, []);
 
-  async function save(value: boolean) {
-    setSaving(true);
+  async function updateToggle(key: keyof ControlsConfig, value: boolean) {
+    setSavingKey(key);
     setError('');
     try {
-      const settings = await nativeRequest<TapSettings>('controls.save', {
-        category: 'controls', settings: { SingleTapLeftClick: value },
+      const settings = await nativeRequest<ControlsConfig>('controls.save', {
+        category: 'controls',
+        settings: { [key]: value },
       });
-      setChecked(settings.SingleTapLeftClick === true);
+      setConfig(settings);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Android 操作失败');
     } finally {
-      setSaving(false);
+      setSavingKey(null);
     }
   }
 
-  const title = t('单指点按映射为鼠标左键');
+  const ready = config !== undefined;
   return (
-    <SettingRow title={title} description={error ? t(error) : t('直接触控时，单指轻点会在触点位置单击左键。下次启动游戏时生效。')}>
-      <Switch label={title} checked={checked === true} disabled={checked === undefined || saving} onChange={save} />
-    </SettingRow>
+    <>
+      <SettingRow
+        title={t('单指点按映射为鼠标左键')}
+        description={error ? t(error) : t('直接触控时，单指轻点会在触点位置单击左键。下次启动游戏时生效。')}
+      >
+        <Switch
+          label={t('单指点按映射为鼠标左键')}
+          checked={config?.SingleTapLeftClick === true}
+          disabled={!ready || savingKey !== null}
+          onChange={(value) => void updateToggle('SingleTapLeftClick', value)}
+        />
+      </SettingRow>
+      <SettingRow
+        title={t('键鼠自动隐藏触控')}
+        description={t('使用实体键盘或鼠标时自动隐藏触控按键并切换为桌面快捷栏，轻触屏幕恢复触控。')}
+      >
+        <Switch
+          label={t('键鼠自动隐藏触控')}
+          checked={config?.AutoHideControlsForKeyboardMouse !== false}
+          disabled={!ready || savingKey !== null}
+          onChange={(value) => void updateToggle('AutoHideControlsForKeyboardMouse', value)}
+        />
+      </SettingRow>
+      <SettingRow
+        title={t('模组快捷键轮盘')}
+        description={t('在游戏内提供 4 向模组快捷轮盘，自动填充怒气、肾上腺素、冲刺与和谐法杖等常用模组键位。')}
+      >
+        <Switch
+          label={t('模组快捷键轮盘')}
+          checked={config?.ShowModHotkeyWheel !== false}
+          disabled={!ready || savingKey !== null}
+          onChange={(value) => void updateToggle('ShowModHotkeyWheel', value)}
+        />
+      </SettingRow>
+    </>
   );
 }
 
@@ -267,7 +342,7 @@ export function NativeControlsSettings() {
         >
           <Badge tone="green">{t('内置触控系统')}</Badge>
         </SettingRow>
-        <SingleTapSetting key={nativeState?.activeInstance} />
+        <NativeControlToggles key={nativeState?.activeInstance} />
         <SettingRow title={t('文本输入')} description={t('游戏内使用 Android 系统键盘。')}>
           <Badge>{t('系统键盘')}</Badge>
         </SettingRow>

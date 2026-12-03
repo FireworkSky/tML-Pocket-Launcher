@@ -109,7 +109,7 @@ function initialState(): LauncherState {
     gameTab: 'installed',
     modTab: new URLSearchParams(location.search).get('tab') === 'browse' ? 'browse' : 'installed',
     patchTab: 'builtin',
-    settingsTab: nativeMode && (hash === 'patches' || location.hash === '#settings/patches') ? 'patches' : 'appearance',
+    settingsTab: nativeMode && (hash === 'patches' || location.hash === '#settings/patches') ? 'patches' : 'runtime',
     localQuery: '',
     localFilter: 'all',
     localSort: 'name',

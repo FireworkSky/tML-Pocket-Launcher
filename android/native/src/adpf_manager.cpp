@@ -59,8 +59,20 @@ struct AdpfState {
     APerformanceHintSession* session = nullptr;
     std::int32_t session_tid = 0;
     std::int64_t target_nanos = 0;
+    std::int32_t target_scale_pct = 100;
     bool logged_report_error = false;
 };
+
+std::int32_t read_profile_target_scale_pct() {
+    const char* profile = std::getenv("TML_PERFORMANCE_PROFILE");
+    if (profile == nullptr || profile[0] == '\0') {
+        return 100;
+    }
+    if (std::strcmp(profile, "power-saving") == 0) return 115;
+    if (std::strcmp(profile, "high") == 0) return 92;
+    if (std::strcmp(profile, "max") == 0) return 85;
+    return 100;
+}
 
 AdpfState g_state;
 std::atomic<bool> g_paused{false};
@@ -109,6 +121,8 @@ void ensure_initialized_locked() {
     if (g_state.backend != AdpfBackend::Uninitialized) {
         return;
     }
+
+    g_state.target_scale_pct = read_profile_target_scale_pct();
 
     if (is_disabled_by_env()) {
         g_state.backend = AdpfBackend::Unavailable;
@@ -187,7 +201,7 @@ void adpf_report_frame_work(std::int64_t target_duration_nanos, std::int64_t act
         return;
     }
 
-    const std::int64_t clamped_target = adpf_clamp_target_duration_nanos(target_duration_nanos);
+    std::int64_t clamped_target = adpf_clamp_target_duration_nanos(target_duration_nanos);
     const std::int32_t tid = static_cast<std::int32_t>(gettid());
 
     bool use_java_fallback = false;
@@ -197,6 +211,11 @@ void adpf_report_frame_work(std::int64_t target_duration_nanos, std::int64_t act
 
         if (g_state.backend == AdpfBackend::Unavailable) {
             return;
+        }
+
+        if (g_state.target_scale_pct != 100) {
+            clamped_target = adpf_clamp_target_duration_nanos(
+                (clamped_target * static_cast<std::int64_t>(g_state.target_scale_pct)) / 100LL);
         }
 
         if (g_state.backend == AdpfBackend::JavaFallback) {
