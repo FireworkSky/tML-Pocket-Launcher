@@ -186,6 +186,15 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     if (!restore) returnFocus.current = null;
     setDialog((current) => (current ? { ...current, open: false } : null));
   }, []);
+  // Release retained modal content even if a WebView misses animationend.
+  useEffect(() => {
+    if (!dialog || dialog.open) return;
+    const closingId = dialog.id;
+    const timer = window.setTimeout(() => {
+      setDialog(current => current?.id === closingId && !current.open ? null : current);
+    }, 420);
+    return () => window.clearTimeout(timer);
+  }, [dialog]);
   const openDialog = useCallback((spec: DialogSpec) => {
     dismissAction.current?.();
     dismissAction.current = spec.onDismiss;
