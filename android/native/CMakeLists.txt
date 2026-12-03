@@ -132,6 +132,7 @@ add_library(main SHARED
     src/adpf_manager.cpp
     src/android_bridge.cpp
     src/cpu_scheduling.cpp
+    src/discord_presence.cpp
     src/jni_entry.cpp
     src/logger.cpp
     src/swappy_manager.cpp
