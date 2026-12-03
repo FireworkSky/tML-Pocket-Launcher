@@ -3,6 +3,7 @@ import { Button } from '../../components/ui';
 import { useTranslation } from '../../i18n';
 import { nativeRequest } from '../../native/bridge';
 import { useLauncher } from '../../state/launcher';
+import { diagnoseCrashReport, type CrashAdvice } from './crash-advisor';
 import './crash-report.css';
 
 interface CrashReport {
@@ -10,8 +11,46 @@ interface CrashReport {
   text: string;
 }
 
+function CrashAdviceCard({
+  advice,
+  onApply,
+}: {
+  advice: CrashAdvice;
+  onApply: (advice: CrashAdvice) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const [applied, setApplied] = useState(false);
+
+  return (
+    <div className="crash-advice" role="status">
+      <div className="crash-advice__title">{t(advice.titleKey)}</div>
+      <p className="crash-advice__summary">{t(advice.summaryKey, advice.summaryVars)}</p>
+      {advice.action && (
+        <div className="crash-advice__actions">
+          <Button
+            variant="primary"
+            disabled={busy || applied}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await onApply(advice);
+                setApplied(true);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {applied ? t('已应用建议修复') : t(advice.action.labelKey)}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function CrashReportHost() {
-  const { nativeMode, dialog, openDialog, closeDialog, notify } = useLauncher();
+  const { nativeMode, nativeState, dialog, openDialog, closeDialog, notify, navigate } = useLauncher();
   const { t } = useTranslation();
   const [pending, setPending] = useState<CrashReport | null>(null);
 
@@ -30,14 +69,40 @@ export function CrashReportHost() {
   useEffect(() => {
     if (!pending || dialog?.open) return;
     const { session, text } = pending;
+    const advice = diagnoseCrashReport(text, nativeState?.preferences);
     setPending(null);
+
+    const applyAdvice = async (item: CrashAdvice) => {
+      if (!item.action) return;
+      try {
+        if (item.action.kind === 'enable-low-ram') {
+          await nativeRequest('settings.save', {
+            preferences: { textureMemorySaving: true, managedMemoryMode: 'aggressive' },
+          });
+        } else if (item.action.kind === 'switch-gles') {
+          await nativeRequest('settings.save', {
+            preferences: { rendererPlugin: 'native' },
+          });
+        } else if (item.action.kind === 'open-mods') {
+          closeDialog();
+          navigate('mods');
+        }
+        notify(t(item.action.doneToastKey));
+      } catch {
+        notify(t('无法应用建议修复'));
+      }
+    };
+
     openDialog({
       title: t('游戏异常退出'),
       description: t('游戏崩溃报告'),
       body: (
-        <pre className="crash-report" tabIndex={0} aria-label={t('游戏崩溃报告')}>
-          {text}
-        </pre>
+        <div className="crash-report-wrap">
+          {advice && <CrashAdviceCard advice={advice} onApply={applyAdvice} />}
+          <pre className="crash-report" tabIndex={0} aria-label={t('游戏崩溃报告')}>
+            {text}
+          </pre>
+        </div>
       ),
       actions: (
         <>
@@ -66,6 +131,6 @@ export function CrashReportHost() {
         void nativeRequest('crashReport.dismiss', { session }).catch(console.error);
       },
     });
-  }, [pending, dialog?.open, openDialog, closeDialog, notify, t]);
+  }, [pending, dialog?.open, nativeState?.preferences, openDialog, closeDialog, notify, navigate, t]);
   return null;
 }
