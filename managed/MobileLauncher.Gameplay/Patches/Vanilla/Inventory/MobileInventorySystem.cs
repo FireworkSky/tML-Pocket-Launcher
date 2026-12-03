@@ -232,6 +232,7 @@ public partial class MobileInventorySystem : MobileSystem
 			pointerReleasePosition = pointer;
 		}
 		UpdateWorldUse(!hasTouch && pointerDown && !previous);
+		UpdateMagicStorageTouch();
 		if (touchCursorItem != null) {
 			if (Main.mouseItem.IsAir || !ReferenceEquals(touchCursorItem, Main.mouseItem)) touchCursorItem = null;
 			else if (worldUseFinger >= 0) touchCursorPosition = cursorUsePosition;
