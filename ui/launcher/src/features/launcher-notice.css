@@ -85,6 +85,7 @@
   padding-inline-start: 1.4em;
 }
 
+.about-sponsor-links,
 .launcher-notice-links {
   display: flex;
   flex-wrap: wrap;

@@ -610,8 +610,11 @@ function About() {
       </div>
       <div className="panel settings-glass-group">
         <h2>{t('支持我们')}</h2>
-        <SettingRow title={t('赞助地址')} description={t('如果你喜欢用这款启动器玩模组，可以通过 FireworkSky 的爱发电主页自愿赞助项目。')}>
-          <AboutLink href={projectCommunity.sponsorshipUrl} label={t('前往爱发电')} />
+        <SettingRow title={t('赞助地址')} description={t('可以通过爱发电或 UniFans 自愿赞助项目。')}>
+          <div className="about-sponsor-links">
+            <AboutLink href={projectCommunity.sponsorshipUrl} label={t('前往爱发电')} />
+            <AboutLink href={projectCommunity.uniFansUrl} label={t('前往 UniFans')} />
+          </div>
         </SettingRow>
         <SettingRow title={t('参与项目')} description={t('发现文档漏了一步，或已经修好了一个问题？可以提交文档修改、代码补丁和设备测试结果。')}>
           <AboutLink href={projectUrl + '/blob/HEAD/CONTRIBUTING.md'} label={t('阅读贡献指南')} />

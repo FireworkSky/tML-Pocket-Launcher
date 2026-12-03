@@ -6,5 +6,6 @@ export const projectCommunity = {
   youtube: 'https://www.youtube.com/@tMLPocketLauncher',
   discordInvite: 'https://discord.gg/EzChN5tDW',
   sponsorshipUrl: 'https://ifdian.net/a/FireworkSky',
+  uniFansUrl: 'https://app.unifans.net/c/tmlpocket123456',
   supporters: [] as string[],
 };
