@@ -71,13 +71,15 @@ public class MobileJoystickConfig
 		set {
 			showMouseCursor = value;
 			// The bundled FNA patch also guards cursor draws that bypass MobileJoystickSystem.
-			AppContext.SetSwitch("MobileLauncher.ShowMouseCursor", value);
+			AppContext.SetSwitch("MobileLauncher.ShowMouseCursor", value || MobileTouchInput.UsingKeyboardMouse);
 		}
 	}
 
 	public bool EnablePinchZoom { get; set; } = true;
 
 	public bool HideGameControls { get; set; } = false;
+
+	public bool AutoHideControlsForKeyboardMouse { get; set; } = true;
 
 	public bool QuickStackToNearbyChests { get; set; } = true;
 
@@ -131,7 +133,7 @@ public class MobileJoystickConfig
 
 	internal void Apply()
 	{
-		AppContext.SetSwitch("MobileLauncher.ShowMouseCursor", ShowMouseCursor);
+		AppContext.SetSwitch("MobileLauncher.ShowMouseCursor", ShowMouseCursor || MobileTouchInput.UsingKeyboardMouse);
 		EdgePadding = Math.Clamp(EdgePadding, 0, 96);
 		CursorSensitivity = Math.Clamp(CursorSensitivity, .25f, 3f);
 		CursorOpacity = Math.Clamp(CursorOpacity, .4f, 1f);
