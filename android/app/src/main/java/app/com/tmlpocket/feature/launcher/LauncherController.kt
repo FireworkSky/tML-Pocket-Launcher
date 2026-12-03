@@ -609,7 +609,16 @@ internal class LauncherController(private val context: Context) {
                     mods.delete(params.getString("id"))
                     true
                 }
-                "packs.save" -> mods.savePack(params.getString("name"))
+                "packs.save" -> {
+                    val packName = params.getString("name")
+                    val rawMods = params.optJSONArray("mods")
+                    if (rawMods != null) {
+                        val ids = (0 until rawMods.length()).map { rawMods.getString(it) }
+                        mods.savePack(packName, ids)
+                    } else {
+                        mods.savePack(packName)
+                    }
+                }
                 "packs.apply" -> {
                     mods.applyPack(params.getString("name"))
                     true
