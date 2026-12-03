@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
@@ -17,6 +18,7 @@ import android.os.ResultReceiver
 import android.os.Process
 import android.util.Log
 import android.view.Gravity
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -175,8 +177,16 @@ class GameActivity : SDLActivity() {
     override fun sendCommand(command: Int, data: Any?): Boolean =
         super.sendCommand(command, if (command == COMMAND_CHANGE_WINDOW_STYLE) 1 else data)
 
+    // Suppress the on-screen soft IME when a physical hardware keyboard is active so keys/shortcuts stay on SDLSurface.
+    private fun hasActiveHardwareKeyboard(): Boolean =
+        resources.configuration.keyboard == Configuration.KEYBOARD_QWERTY &&
+            resources.configuration.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
+
     // SDL enables text events during window creation, before a game text field is focused.
-    override fun shouldShowTextInput(): Boolean = AndroidBridge.isImeRequestedVisible() && overlay?.showingTextPrompt != true
+    override fun shouldShowTextInput(): Boolean =
+        AndroidBridge.isImeRequestedVisible() &&
+            overlay?.showingTextPrompt != true &&
+            !hasActiveHardwareKeyboard()
 
     // Floating keyboards and IME toolbars/popups can steal window focus while the activity stays resumed.
     override fun shouldKeepFocusForTextInput(): Boolean =
@@ -342,6 +352,11 @@ class GameActivity : SDLActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Android synthesizes KEYCODE_BACK/FORWARD for physical mouse right/side clicks; never treat those as Android Back.
+        val isMouseSource = (event.source and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE
+        if (isMouseSource && (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_FORWARD)) {
+            return true
+        }
         if (event.keyCode == KeyEvent.KEYCODE_BACK &&
             !org.libsdl.app.SDLControllerManager.isDeviceSDLJoystick(event.deviceId)) {
             if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) handleGameBack()

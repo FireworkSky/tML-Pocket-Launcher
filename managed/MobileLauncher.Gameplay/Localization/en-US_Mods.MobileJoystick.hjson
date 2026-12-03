@@ -39,6 +39,11 @@ Configs: {
 			Tooltip: Hide joysticks, hotbar and gameplay buttons. A custom control can show them again.
 		}
 
+		AutoHideControlsForKeyboardMouse: {
+			Label: Auto-hide touch controls for keyboard & mouse
+			Tooltip: Automatically hide virtual touch controls and use desktop UI when a physical keyboard or mouse is active. Tap the screen to restore touch controls.
+		}
+
 		HotbarOrientation: {
 			Label: Hotbar orientation
 			Tooltip: Choose a vertical two-column or horizontal one-row hotbar.
@@ -771,6 +776,7 @@ UI: {
 	InfoPhoneButton: Cell Phone
 	Hide: Hide
 	HideGameControls: Hide game controls
+	AutoHideControlsForKeyboardMouse: Auto-hide touch controls (KBM)
 	High: High
 	HighlightNewItems: Highlight new items
 	Hold: Hold

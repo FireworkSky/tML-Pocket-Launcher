@@ -225,6 +225,9 @@ internal static partial class MobileJoystickInput
 
 	public static bool HasAnyControlTouch { get; private set; }
 	internal static bool ControlsHidden => MobileJoystickConfig.Instance?.HideGameControls == true;
+	internal static bool AutoHiddenForKeyboardMouse => MobileTouchInput.UsingKeyboardMouse
+		&& MobileJoystickConfig.Instance?.AutoHideControlsForKeyboardMouse == true
+		&& !MobileMenuSystem.DrawingEditorHud;
 
 	public static bool EnabledThisFrame { get; private set; }
 
@@ -364,6 +367,7 @@ internal static partial class MobileJoystickInput
 
 		MobileJoystickConfig config = MobileJoystickConfig.Instance;
 		if (!Main.hasFocus) waitForMouseRelease = true;
+		MobileTouchInput.RefreshInputMode();
 		EnabledThisFrame = ShouldUseControls(config);
 		if (EnabledThisFrame) MobileControlAvoidance.Update();
 		else MobileControlAvoidance.Clear();
@@ -527,7 +531,7 @@ internal static partial class MobileJoystickInput
 
 	internal static bool ShouldUseControls(MobileJoystickConfig config)
 	{
-		if (config == null || !config.EnableMobileControls || PlayerInput.UsingGamepad || StargazingTouch.Active) {
+		if (config == null || !config.EnableMobileControls || PlayerInput.UsingGamepad || StargazingTouch.Active || AutoHiddenForKeyboardMouse) {
 			return false;
 		}
 
@@ -603,7 +607,7 @@ internal static partial class MobileJoystickInput
 		// The launcher maps a real touch to Main.mouseLeft. Do not add it twice,
 		// or let that synthetic hold become a fallback finger after touch-up.
 		if (Contacts.Count > 0 && Main.mouseLeft) waitForMouseRelease = true;
-		bool fallbackDown = !MobileTrackpad.Enabled && config.EnableMouseFallback && Main.mouseLeft && !waitForMouseRelease && Contacts.Count == 0;
+		bool fallbackDown = !MobileTrackpad.Enabled && !MobileTouchInput.UsingKeyboardMouse && config.EnableMouseFallback && Main.mouseLeft && !waitForMouseRelease && Contacts.Count == 0;
 		if (fallbackDown || mouseWasDown) {
 			var mouse = Microsoft.Xna.Framework.Input.Mouse.GetState();
 			var state = !fallbackDown ? TouchLocationState.Released : mouseWasDown ? TouchLocationState.Moved : TouchLocationState.Pressed;

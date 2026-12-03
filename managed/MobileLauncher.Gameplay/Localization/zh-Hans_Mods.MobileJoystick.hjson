@@ -39,6 +39,11 @@ Configs: {
 			Tooltip: 隐藏摇杆、快捷栏和游戏操作按钮，可通过自定义控件重新显示。
 		}
 
+		AutoHideControlsForKeyboardMouse: {
+			Label: 键鼠模式自动隐藏触控
+			Tooltip: 使用物理键盘或鼠标时自动隐藏虚拟触控并切换桌面界面，点击屏幕即可恢复触控。
+		}
+
 		HotbarOrientation: {
 			Label: 快捷栏方向
 			Tooltip: 选择竖向两列或横向一列快捷栏。
@@ -771,6 +776,7 @@ UI: {
 	InfoPhoneButton: 手机
 	Hide: 隐藏
 	HideGameControls: 隐藏游戏控制
+	AutoHideControlsForKeyboardMouse: 键鼠自动隐藏触控
 	High: 高
 	HighlightNewItems: 突出新物品
 	Hold: 按住

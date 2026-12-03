@@ -72,6 +72,19 @@ internal static class MobileKeyboardBindings
 		_ => 4
 	};
 
+	internal static bool HasPhysicalKeyDown()
+	{
+		Keys[] pressed = Keyboard.GetState().GetPressedKeys();
+		for (int i = 0; i < pressed.Length; i++) {
+			Keys key = pressed[i];
+			if (key == Keys.None) continue;
+			if (backAsEscape && key == Keys.Escape) continue;
+			if (held.Contains(key)) continue;
+			return true;
+		}
+		return false;
+	}
+
 	internal static string Validate(string name) => name != null && byName.ContainsKey(name) ? name : string.Empty;
 	internal static void BeginFrame() => held.Clear();
 	internal static void Hold(string name) { if (name != null && byName.TryGetValue(name, out Keys key)) held.Add(key); }
