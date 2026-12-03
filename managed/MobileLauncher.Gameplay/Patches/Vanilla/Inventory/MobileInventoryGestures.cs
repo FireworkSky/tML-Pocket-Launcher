@@ -18,6 +18,13 @@ public partial class MobileInventorySystem
 	private readonly record struct InventoryGestureSlot(Item[] Items, int Context, int Index, Rectangle Bounds, bool Locked)
 	{
 		public Item Item => Items[Index];
+		public bool Accepts(Item candidate)
+		{
+			// The native dye action checks the item only when executing the swap.
+			if (Context is ItemSlot.Context.DisplayDollDye or ItemSlot.Context.HatRackDye && candidate.dye <= 0 && !candidate.IsAir)
+				return false;
+			return ItemSlot.PickItemMovementAction(Items, Context, Index, candidate) >= 0;
+		}
 		public bool SameSlot(InventoryGestureSlot other) => ReferenceEquals(Items, other.Items) && Index == other.Index;
 	}
 
@@ -71,7 +78,7 @@ public partial class MobileInventorySystem
 	}
 
 	private bool CanUseOutsideBag => Active && Main.hasFocus && !Main.mapFullscreen && !HousingCursorActive
-		&& Main.LocalPlayer.talkNPC < 0 && !MobileChatSystem.IsOpen && !Main.drawingPlayerChat
+		&& display.Owner == null && Main.LocalPlayer.talkNPC < 0 && !MobileChatSystem.IsOpen && !Main.drawingPlayerChat
 		&& !inventoryToolsOpen && !infoPanelOpen && !craftingCategoryOpen && !dragSource.HasValue && !splitSource.HasValue && touchId < 0;
 
 	private bool WorldItemStillSelected(Player player) => worldChestTouch || (usingCursorItem
@@ -518,10 +525,10 @@ public partial class MobileInventorySystem
 	{
 		var source = dragSource.Value;
 		if (source.SameSlot(target) || !Main.mouseItem.IsAir || Main.LocalPlayer.itemAnimation != 0 || Main.LocalPlayer.itemTime != 0) return;
-		if (ItemSlot.PickItemMovementAction(target.Items, target.Context, target.Index, source.Item) < 0) return;
+		if (!target.Accepts(source.Item)) return;
 		// A swap also needs to fit back into its source equipment/ammo slot.
 		if (!target.Item.IsAir && target.Item.type != source.Item.type
-			&& (source.Locked || ItemSlot.PickItemMovementAction(source.Items, source.Context, source.Index, target.Item) < 0)) return;
+			&& (source.Locked || !source.Accepts(target.Item))) return;
 		bool oldLeft = Main.mouseLeft, oldRelease = Main.mouseLeftRelease;
 		int oldOverride = Main.cursorOverride;
 		try {

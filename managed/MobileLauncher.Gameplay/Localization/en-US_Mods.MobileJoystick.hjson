@@ -743,6 +743,7 @@ UI: {
 	Unequip: Unequip
 	EquipmentVisibility: Equipment visibility
 	Equipment: Equipment
+	Dyes: Dyes
 	EquipmentAndLoadouts: Equipment and loadouts
 	Evil: Evil
 	Expert: Expert
@@ -876,6 +877,8 @@ UI: {
 	DirectTouchMode: Touchscreen mode
 	TrackpadMode: Mouse mode
 	ShowKeyboard: Show keyboard
+	PreviousHotbarSlot: Previous hotbar slot
+	NextHotbarSlot: Next hotbar slot
 	PerformanceDisplay: Performance display
 	PerformanceMean: Avg frame time
 	PerformanceWorst: Slowest frame

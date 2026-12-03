@@ -55,6 +55,7 @@ internal static class LauncherControlBindings
 		"SmartSelect" => MobileControlAction.AutoSelect, "Inventory" => MobileControlAction.Inventory, "MapFull" => MobileControlAction.Map,
 		"MapStyle" => MobileControlAction.MapStyle, "MapAlphaCycle" => MobileControlAction.MapAlphaCycle, "Chat" => MobileControlAction.Chat, "Loadout1" => MobileControlAction.Loadout1,
 		"LockOn" => MobileControlAction.TargetLockToggle,
+		"HotbarMinus" => MobileControlAction.PreviousHotbarSlot, "HotbarPlus" => MobileControlAction.NextHotbarSlot,
 		"Loadout2" => MobileControlAction.Loadout2, "Loadout3" => MobileControlAction.Loadout3, "ToggleCreativeMenu" => null,
 		_ => null
 	};

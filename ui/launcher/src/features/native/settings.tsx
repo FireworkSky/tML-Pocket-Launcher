@@ -32,6 +32,18 @@ export function NativeRuntimeSettings() {
         >
           <Badge tone="green">{t('始终启用')}</Badge>
         </SettingRow>
+        {nativeState?.dotnetRuntimes && (
+          <SettingRow title={t('.NET 运行时')} description={t('按实例保存，重启游戏后生效。')}>
+            {nativeState.dotnetRuntimes.length === 1 ? (
+              <Badge tone="green">.NET {nativeState.dotnetRuntimes[0]}</Badge>
+            ) : (
+              <Select label={t('.NET 运行时')} value={nativeState.preferences.dotnetRuntime ?? '10'}
+                options={nativeState.dotnetRuntimes.map((version) => [version, '.NET ' + version])}
+                onChange={(dotnetRuntime) => void nativeRequest('settings.save', { preferences: { dotnetRuntime } })
+                  .catch((error: Error) => notify(t(error.message)))} />
+            )}
+          </SettingRow>
+        )}
         <SettingRow title={t('CPU 调度')} description={t('按实例保存，下次启动游戏时生效。无法识别性能核时沿用系统调度。')}>
           <Select
             label={t('CPU 调度')}

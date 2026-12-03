@@ -14,9 +14,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.webkit.JavaScriptReplyProxy
+import app.com.tmlpocket.core.platform.LocalWebChannel
 import androidx.webkit.WebViewAssetLoader
-import androidx.webkit.WebViewCompat
 import app.com.tmlpocket.R
 import app.com.tmlpocket.feature.launcher.LauncherSettings
 import org.json.JSONArray
@@ -32,7 +31,7 @@ class GameOverlay(
     private val preferences = LauncherSettings(activity)
     private val strings = preferences.localizedContext()
     private val appearance = preferences.read()
-    private val motion = appearance.optBoolean("motion", true) && ValueAnimator.areAnimatorsEnabled()
+    private val motion = appearance.optBoolean("motion", true) && (android.os.Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled())
     private val labels = JSONObject().apply {
         put("local", strings.getString(R.string.launch_local))
         put("viewLogs", strings.getString(R.string.launch_view_logs))
@@ -45,7 +44,8 @@ class GameOverlay(
     private var logsVisible = false
     private var failureAction: (() -> Unit)? = null
     private var returnStarted = false
-    private var channel: JavaScriptReplyProxy? = null
+    private val bridge = LocalWebChannel(ORIGIN, "GameOverlayNative", "/game.html")
+    private var channel: ((String) -> Unit)? = null
     private var disposed = false
     private data class Prompt(val data: JSONObject, val complete: (Int, String?) -> Unit)
     private val prompts = ArrayDeque<Prompt>()
@@ -73,6 +73,9 @@ class GameOverlay(
         val assets = WebViewAssetLoader.AssetsPathHandler(context)
         val loader = WebViewAssetLoader.Builder().addPathHandler("/") { assets.handle("ui/$it") }.build()
         webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) = bridge.close()
+            override fun onPageFinished(view: WebView, url: String) = bridge.pageReady(view, url)
+
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
@@ -86,10 +89,9 @@ class GameOverlay(
                 return true
             }
         }
-        WebViewCompat.addWebMessageListener(this, "GameOverlayNative", setOf(ORIGIN)) {
-            _, message, origin, mainFrame, reply ->
-            if (!mainFrame || origin.toString() != ORIGIN || disposed) return@addWebMessageListener
-            val action = runCatching { JSONObject(message.data ?: "") }.getOrNull() ?: return@addWebMessageListener
+        bridge.bind(this) { text, reply ->
+            if (disposed) return@bind
+            val action = runCatching { JSONObject(text) }.getOrNull() ?: return@bind
             when (action.optString("action")) {
                 "ready" -> {
                     channel = reply
@@ -101,10 +103,10 @@ class GameOverlay(
                 }
                 "return" -> if (prompts.isEmpty()) returnToLauncher()
                 "pick" -> {
-                    val prompt = prompts.firstOrNull() ?: return@addWebMessageListener
-                    if (prompt.data.getLong("id") != action.optLong("id")) return@addWebMessageListener
+                    val prompt = prompts.firstOrNull() ?: return@bind
+                    if (prompt.data.getLong("id") != action.optLong("id")) return@bind
                     val index = action.optInt("index", -1)
-                    if (index !in 0 until prompt.data.getJSONArray("buttons").length()) return@addWebMessageListener
+                    if (index !in 0 until prompt.data.getJSONArray("buttons").length()) return@bind
                     finishPrompt(index, action.optString("text"))
                 }
             }
@@ -208,7 +210,7 @@ class GameOverlay(
             "light" -> "light"
             else -> if (night) "dark" else "light"
         }
-        channel?.postMessage(JSONObject().apply {
+        channel?.invoke(JSONObject().apply {
             put("theme", theme)
             put("skin", appearance.optString("themeStyle", "tml"))
             put("language", strings.resources.configuration.locales[0].toLanguageTag())
@@ -240,6 +242,7 @@ class GameOverlay(
         disposed = true
         animate().cancel()
         while (prompts.isNotEmpty()) prompts.removeFirst().complete(-1, null)
+        bridge.close()
         channel = null
         stopLoading()
         (parent as? ViewGroup)?.removeView(this)

@@ -4,6 +4,25 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
+val arm32 = providers.gradleProperty("arm32").isPresent
+val runtimeRid = if (arm32) "android-arm" else "android-arm64"
+abstract class DotnetRuntimeAssets : Exec() {
+    @get:OutputDirectory
+    abstract val assetsDirectory: DirectoryProperty
+}
+
+val prepareDotnet11Runtime by tasks.registering(DotnetRuntimeAssets::class) {
+    val script = rootDir.resolve("../scripts/build/prepare-dotnet11-runtime.py")
+    assetsDirectory.set(layout.buildDirectory.dir("generated/dotnet11Assets/$runtimeRid"))
+    val assetName = if (arm32) "runtime-arm32" else "runtime-arm64-net11"
+    inputs.file(script)
+    commandLine("python", script, assetsDirectory.get().dir(assetName).asFile, "--rid", runtimeRid)
+    providers.gradleProperty(if (arm32) "arm32RuntimePackage" else "arm64RuntimePackage").orNull?.let {
+        inputs.file(it)
+        args("--package", file(it))
+    }
+}
+
 abstract class MobileControlAssets : Sync() {
     @get:OutputDirectory
     abstract val assetsDirectory: DirectoryProperty
@@ -32,6 +51,7 @@ val prepareLauncherAssets by tasks.registering(Exec::class) {
         "-File",
         "../scripts/build/prepare-launcher.ps1"
     )
+    if (arm32) args("-Arm32")
 }
 
 val prepareLauncherUi by tasks.registering(Exec::class) {
@@ -64,6 +84,10 @@ val prepareMobileControlAssets by tasks.registering(MobileControlAssets::class) 
 androidComponents {
     onVariants(selector().all()) { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(prepareMobileControlAssets) { it.assetsDirectory }
+        variant.sources.assets?.addGeneratedSourceDirectory(prepareDotnet11Runtime) { it.assetsDirectory }
+        // The ARMv7 native build can run independently of the ARM64-only runtime assets.
+        variant.outputs.filter { output -> !arm32 && output.filters.any { it.identifier == "armeabi-v7a" } }
+            .forEach { it.enabled.set(false) }
     }
 }
 
@@ -84,7 +108,7 @@ android {
         if (antutuCompat) applicationId = "com.antutu.ABenchMark"
         manifestPlaceholders["launcherLabel"] = if (antutuCompat) "@string/app_name_antutu" else "@string/app_name"
         buildConfigField("boolean", "ANTUTU_COMPAT", antutuCompat.toString())
-        minSdk = 28
+        minSdk = if (arm32) 25 else 28
         targetSdk = 37
         versionCode = 1040428
         versionName = "0.1.16"
@@ -97,7 +121,7 @@ android {
                     "-DCMAKE_CXX_STANDARD=20"
                 )
                 arguments += "-DTML_MOBILE_TERRARIA_CONVERTER=ON"
-                for (dependency in listOf("MOBILE_VGMSTREAM", "MOBILE_OGG", "MOBILE_VORBIS", "MOBILE_LZ4", "SDL2_COMPAT", "ARM_ASTCENC")) {
+                for (dependency in listOf("MOBILE_VGMSTREAM", "MOBILE_OGG", "MOBILE_VORBIS", "MOBILE_LZ4", "SDL2_COMPAT", "ARM_ASTCENC", "THEORAFILE")) {
                     val key = "FETCHCONTENT_SOURCE_DIR_$dependency"
                     providers.gradleProperty(key).orNull?.let { arguments += "-D$key=${file(it).absolutePath}" }
                 }
@@ -113,6 +137,7 @@ android {
     }
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = arm32
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
@@ -125,7 +150,8 @@ android {
         abi {
             isEnable = true
             reset()
-            include("arm64-v8a")
+            include(if (arm32) "armeabi-v7a" else "arm64-v8a")
+            if (!arm32 && providers.gradleProperty("buildArm32Native").isPresent) include("armeabi-v7a")
             isUniversalApk = false
         }
     }
@@ -170,6 +196,9 @@ android {
     }
 
     androidResources.ignoreAssetsPatterns.add("tmodloader-default")
+    if (arm32) {
+        androidResources.ignoreAssetsPatterns.add("runtime")
+    }
 
     packaging {
         jniLibs {
@@ -180,6 +209,9 @@ android {
 }
 
 dependencies {
+    if (arm32) {
+        coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
+    }
     implementation("androidx.fragment:fragment:1.8.5")
     implementation(libs.webkit)
     implementation(libs.games.frame.pacing)

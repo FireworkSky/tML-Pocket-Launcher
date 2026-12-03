@@ -11,6 +11,7 @@ namespace MobileLauncher.Bootstrap.Runtime;
 public sealed class TmlLoaderEntrypoint
 {
     private static Hook? _loggingHooksBypass;
+    private static Hook? _nativeDirectoryHook;
     private int _started;
 
     public int Launch(
@@ -35,10 +36,12 @@ public sealed class TmlLoaderEntrypoint
         try
         {
             var assemblyDirectory = Path.GetDirectoryName(Path.GetFullPath(assemblyPath))!;
-            var monoModPath = Path.Combine(AppContext.BaseDirectory, "MonoMod.Android");
+            var monoModPath = GameAssemblyResolver.BundledCompatibilityDirectory;
             Environment.SetEnvironmentVariable("MONOMOD_PATH", monoModPath);
             using var dependencies = new GameAssemblyResolver(assemblyDirectory, monoModPath);
             Assembly assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.GetFullPath(assemblyPath));
+            using var virtualDelegates = OperatingSystem.IsAndroid() && Environment.Version.Major == 11
+                ? AndroidVirtualDelegates.Install(assembly) : null;
             ApplyAndroidCompatibilityPatch(assembly);
             using var platformServices = AndroidPlatformServiceProxy.TryConfigure(assembly, androidBridge);
             using var mobilePatches = IsAndroidRuntime() ? LoadBundledPatches(assembly, androidBridge) : null;
@@ -102,6 +105,16 @@ public sealed class TmlLoaderEntrypoint
         }
 
         ConfigureMonoModArchitecture(RuntimeInformation.ProcessArchitecture);
+        if (OperatingSystem.IsAndroid() && Environment.Version.Major == 11)
+        {
+            var directory = assembly.GetType("Terraria.MonoLaunch")?.GetProperty(
+                "NativePlatformDir", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)?.GetMethod;
+            if (directory != null)
+            {
+                var platformDirectory = "Android-" + RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
+                _nativeDirectoryHook = new Hook(directory, (Func<string>)(() => platformDirectory));
+            }
+        }
         var loggingHooks = assembly.GetType("Terraria.ModLoader.Engine.LoggingHooks");
         var initialize = loggingHooks?.GetMethod(
             "Init",
@@ -123,6 +136,7 @@ public sealed class TmlLoaderEntrypoint
     {
         var expected = processArchitecture switch
         {
+            Architecture.Arm => ArchitectureKind.Arm,
             Architecture.Arm64 => ArchitectureKind.Arm64,
             Architecture.X64 => ArchitectureKind.x86_64,
             _ => throw new PlatformNotSupportedException($"Unsupported Android process architecture: {processArchitecture}")

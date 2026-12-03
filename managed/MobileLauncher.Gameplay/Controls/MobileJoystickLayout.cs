@@ -344,7 +344,8 @@ internal static class MobileJoystickLayout
 		MobileControlAction.Map => "Map",
 		MobileControlAction.MapStyle or MobileControlAction.MapAlphaCycle => "MapStyle",
 		MobileControlAction.Settings or MobileControlAction.ToggleGameControls => "Settings",
-		MobileControlAction.TogglePointerMode or MobileControlAction.PerformanceDisplay or MobileControlAction.ShowKeyboard => "PhoneTealCircle",
+		MobileControlAction.TogglePointerMode or MobileControlAction.PerformanceDisplay or MobileControlAction.ShowKeyboard
+			or MobileControlAction.PreviousHotbarSlot or MobileControlAction.NextHotbarSlot => "PhoneTealCircle",
 		MobileControlAction.Chat => "ChatBubble",
 		MobileControlAction.ZoomIn => "ZoomIn",
 		MobileControlAction.ZoomOut => "ZoomOut",

@@ -1,6 +1,7 @@
 package app.com.tmlpocket.feature.launcher
 
 import android.content.Context
+import app.com.tmlpocket.core.runtime.DotnetRuntime
 import android.content.pm.PackageInfo
 import android.content.res.Resources
 import android.telephony.TelephonyManager
@@ -124,6 +125,7 @@ internal class LauncherController(private val context: Context) {
             .put("launchStage", launchStage ?: JSONObject.NULL)
             .put("storageGranted", gameStorage.granted)
             .put("preferences", settings.read())
+            .put("dotnetRuntimes", JSONArray(DotnetRuntime.supported.map { it.major }))
             .put("renderers", rendererOptionsJson())
             .put("protocol", 1)
 
@@ -1046,7 +1048,7 @@ internal class LauncherController(private val context: Context) {
         val packages = installer.launcherStatus(instances.versionId())
         val runtime =
             runCatching {
-                    context.assets.open("runtime/dotnet.tar.xz").close()
+                    context.assets.open(DotnetRuntime.select(settings.read().optString("dotnetRuntime")).archive).close()
                     context.assets.open("launcher/manifest.json").close()
                     true
                 }

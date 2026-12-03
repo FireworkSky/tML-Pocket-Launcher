@@ -6,6 +6,9 @@ namespace MobileLauncher.Bootstrap.Runtime;
 /// <summary>Resolves game dependencies while keeping launcher detours isolated from release copies.</summary>
 public sealed class GameAssemblyResolver : IDisposable
 {
+    public static string BundledCompatibilityDirectory => Path.Combine(AppContext.BaseDirectory,
+        Environment.Version.Major == 11 && Environment.Is64BitProcess ? "MonoMod.Android11" : "MonoMod.Android");
+
     private readonly string _assemblyDirectory;
     private readonly string? _compatibilityDirectory;
     private readonly Lazy<IReadOnlyDictionary<string, string[]>> _assemblyIndex;

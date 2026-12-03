@@ -53,7 +53,9 @@ public enum MobileControlAction
 	MapAlphaCycle,
 	TogglePointerMode,
 	PerformanceDisplay,
-	ShowKeyboard
+	ShowKeyboard,
+	PreviousHotbarSlot,
+	NextHotbarSlot
 }
 
 internal readonly struct MobileControlButton
@@ -945,6 +947,10 @@ internal static partial class MobileJoystickInput
 	private static void ApplyImmediateActions()
 	{
 		Player player = Main.LocalPlayer;
+		int hotbarStep = (WasActionPressed(MobileControlAction.NextHotbarSlot) ? 1 : 0)
+			- (WasActionPressed(MobileControlAction.PreviousHotbarSlot) ? 1 : 0);
+		if (hotbarStep != 0 && !Main.playerInventory && !Main.mapFullscreen && !MobileInventorySystem.BlocksWorldUse)
+			player.selectedItem = (player.selectedItem + hotbarStep + 10) % 10;
 		if (WasActionPressed(MobileControlAction.ShowKeyboard)) MobileTextInputSystem.ShowKeyboard();
 		if (WasActionPressed(MobileControlAction.TogglePointerMode)) TogglePointerMode();
 		if (WasActionPressed(MobileControlAction.PerformanceDisplay)) {

@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.InteropServices;
 using MobileLauncher.Bootstrap.Platform;
 using MonoMod.Cil;
 using MonoMod.RuntimeDetour;
@@ -31,6 +32,22 @@ public sealed class ImportedGameCompatibility : IDisposable
 
             // Resource-only installs have no desktop Steam client. tML's normal Content
             // manager still loads its own overrides and the imported vanilla resources.
+            if (OperatingSystem.IsAndroid() && Environment.Version.Major == 11 &&
+                game.GetType("Terraria.ModLoader.Engine.InstallVerifier")?.TypeInitializer is { } initializeVerifier)
+            {
+                _hooks.Add(new ILHook(initializeVerifier, il =>
+                {
+                    var cursor = new ILCursor(il);
+                    while (cursor.TryGotoNext(MoveType.After,
+                        instruction => instruction.MatchCall(typeof(RuntimeInformation), nameof(RuntimeInformation.IsOSPlatform))))
+                    {
+                        // Keep the verifier's Linux GOG hashes and executable selection for imported Linux packages.
+                        cursor.Index--;
+                        cursor.Remove();
+                        cursor.EmitDelegate<Func<OSPlatform, bool>>(os => os == OSPlatform.Linux || RuntimeInformation.IsOSPlatform(os));
+                    }
+                }));
+            }
             Patch("Terraria.ModLoader.Engine.InstallVerifier", "Startup", (_, _) =>
             {
                 var verifier = game.GetType("Terraria.ModLoader.Engine.InstallVerifier", true)!;

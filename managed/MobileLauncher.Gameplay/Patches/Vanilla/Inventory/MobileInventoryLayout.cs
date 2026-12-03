@@ -172,6 +172,8 @@ internal readonly struct MobileInventoryLayout
 	}
 	public Rectangle DifficultyButton => MobileCalamityUiSystem.DifficultyBounds;
 	public Rectangle InventoryTools => Apply(MobileInterfaceRegion.InventoryActions, At(404, 204, 156, 52));
+	public Rectangle AccessoryTool(int index) => Within(MobileInterfaceRegion.InventoryActions,
+		312 - index % 2 * 254, 164 - index / 2 * 40, 248, 38);
 	public InventoryElement InventoryTool(int index) => Element($"InventoryTool{index}", Within(MobileInterfaceRegion.InventoryActions, 408 + index * 50, 208, 44, 44));
 	public InventoryElement Housing(int cell) => Element(housingIds[cell], Apply(MobileInterfaceRegion.Housing, InventoryDefault(cell)));
 	public InventoryElement HousingPrevious => Element("HousingPrevious", Apply(MobileInterfaceRegion.Housing, LeftActionDefault(2)));

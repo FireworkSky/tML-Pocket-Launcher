@@ -117,7 +117,8 @@ internal static class MobileControlArtwork
 
 	internal static string GetButtonBackground(MobileControlAction action) => action switch {
 		MobileControlAction.Jump or MobileControlAction.AimModeToggle or MobileControlAction.TargetLockToggle
-			or MobileControlAction.SmartCursor or MobileControlAction.ToggleGameControls or MobileControlAction.PerformanceDisplay or MobileControlAction.ShowKeyboard => "PhoneTealCircle",
+			or MobileControlAction.SmartCursor or MobileControlAction.ToggleGameControls or MobileControlAction.PerformanceDisplay or MobileControlAction.ShowKeyboard
+			or MobileControlAction.PreviousHotbarSlot or MobileControlAction.NextHotbarSlot => "PhoneTealCircle",
 		MobileControlAction.Grapple or MobileControlAction.Mount or MobileControlAction.QuickMount => "PhoneGreenCircle",
 		MobileControlAction.Interact or MobileControlAction.UseItem or MobileControlAction.Heal
 			or MobileControlAction.Mana or MobileControlAction.Buff or MobileControlAction.Unbound
@@ -169,6 +170,11 @@ internal static class MobileControlArtwork
 
 	private static bool DrawDefaultActionIcon(SpriteBatch batch, MobileControlAction action, Vector2 center, float size, Color color)
 	{
+		if (action is MobileControlAction.PreviousHotbarSlot or MobileControlAction.NextHotbarSlot) {
+			string arrow = action == MobileControlAction.PreviousHotbarSlot ? "<" : ">";
+			Utils.DrawBorderString(batch, arrow, center, color, size / 24f, .5f, .5f);
+			return true;
+		}
 		if (action == MobileControlAction.ShowKeyboard)
 			return DefaultControlTextures.TryDrawDefault(batch, "KeyboardGlyph", center, size, color);
 		if (action == MobileControlAction.PerformanceDisplay)

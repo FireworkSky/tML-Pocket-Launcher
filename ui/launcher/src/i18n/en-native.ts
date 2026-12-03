@@ -1,4 +1,5 @@
 const nativeMessages: Record<string, string> = {
+  '.NET 运行时': '.NET runtime',
   'CPU 调度': 'CPU scheduling',
   '系统默认': 'System default',
   '游戏主线程优先使用性能核（实验）': 'Prefer performance cores for the game thread (experimental)',

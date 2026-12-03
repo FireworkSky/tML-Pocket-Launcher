@@ -743,6 +743,7 @@ UI: {
 	Unequip: 摘下
 	EquipmentVisibility: 装备可见性
 	Equipment: 装备
+	Dyes: 染料
 	EquipmentAndLoadouts: 装备与配装
 	Evil: 邪恶环境
 	Expert: 专家
@@ -876,6 +877,8 @@ UI: {
 	DirectTouchMode: 已切换到触屏模式
 	TrackpadMode: 已切换到鼠标模式
 	ShowKeyboard: 弹出输入法
+	PreviousHotbarSlot: 快捷栏上一格
+	NextHotbarSlot: 快捷栏下一格
 	PerformanceDisplay: 性能显示
 	PerformanceMean: 平均帧时间
 	PerformanceWorst: 最慢帧

@@ -38,6 +38,20 @@ Pop-Location
 
 The general patch assembly is checked out from `external/tML-Pocket-Patches`. The gameplay patch assembly is built from `managed/MobileLauncher.Gameplay`. Both use this checkout's game references and MonoMod dependencies.
 
+### Building the ARMv7 test APK
+
+On ARM64, Settings → Game and runtime selects .NET 10.0.4 (default) or .NET 11.0.0 for the next game launch. Each instance saves its own selection. To build with a local Microsoft.NETCore.App.Runtime.android-arm64 11.0.0 package, pass `-Parm64RuntimePackage=<absolute-path-to-nupkg>`.
+
+The ARM32 build targets Android API 25. Run the following command from the repository root.
+
+```powershell
+.\android\gradlew.bat -p android -Parm32 :app:assembleDebug
+```
+
+The output is `android/app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk`. Gradle verifies and stages Microsoft's .NET 11.0.0 Android ARM runtime pack. To use a locally downloaded pack, add `-Parm32RuntimePackage=<absolute-path-to-nupkg>`.
+
+On Android 7.1.2 ARMv7, tModLoader 2026.09.3.1 with the GOG Terraria 1.4.6.1 resources reached the title screen, loaded an existing character and world, and received touch input in single player. The ARM32 game process disables CoreCLR tiered compilation because recompiling a hooked `SpriteBatch.Begin` caused an illegal instruction. It also resolves closed virtual delegates to the game's overrides so tModLoader can discover player hooks and initialize accessory slots when loading saves.
+
 When preparing APK assets, the launcher script also passes `DirectoryBuildPropsPath` to the external patch build so it reads `managed/Directory.Build.props`. Android Studio does not need a shell environment variable for these shared settings.
 
 The APK includes Android CoreCLR, launcher/store hosts and Android native libraries. When the player chooses Set Up Game without a usable tML version selected, the launcher opens the release catalog. The player chooses which release to download and install. The catalog and default download use Gitee for mainland China (CN) and the official GitHub repository elsewhere. Android supplies the mobile network country when available, with the system region as fallback.

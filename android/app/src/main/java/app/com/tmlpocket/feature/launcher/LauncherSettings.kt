@@ -1,6 +1,7 @@
 package app.com.tmlpocket.feature.launcher
 
 import android.content.Context
+import app.com.tmlpocket.core.runtime.DotnetRuntime
 import android.content.res.Configuration
 import app.com.tmlpocket.feature.mods.ModRepository.Companion.strings
 import app.com.tmlpocket.feature.installation.GameStorage
@@ -36,6 +37,7 @@ class LauncherSettings(private val context: Context) {
                 if (preferences != null) {
                     for (key in INSTANCE_FIELDS) if (preferences.has(key)) result.put(key, preferences.get(key))
                 }
+                result.put("dotnetRuntime", DotnetRuntime.select(result.optString("dotnetRuntime")).major)
                 if (!result.has("managedMemoryMode")) {
                     result.put("managedMemoryMode", legacyManagedMemoryMode(result))
                 }
@@ -62,6 +64,7 @@ class LauncherSettings(private val context: Context) {
             val value = patch.get(key)
             when (key) {
                 "controlTextureSource" -> require(value in listOf("drawn", "pe"))
+                "dotnetRuntime" -> require(DotnetRuntime.supported.any { it.major == value })
                 "cpuScheduling" -> require(value in listOf("system", "performance"))
                 "language" -> require(value in listOf("system", "zh-CN", "en", "ru"))
                 "theme" -> require(value in listOf("dark", "light", "system", "tml"))
@@ -142,7 +145,7 @@ class LauncherSettings(private val context: Context) {
         val INSTANCE_FIELDS = setOf(
             "rendererPlugin", "renderResolutionPercent", "fixed1080p", "highRefreshRate", "vulkanDiagnostics",
             "glesDiscardTargets", "textureMemorySaving", "textureOriginalsOnDisk", "managedMemoryMode",
-            "cpuScheduling", "launchArguments", "autoBackup", "controlTextureSource",
+            "dotnetRuntime", "cpuScheduling", "launchArguments", "autoBackup", "controlTextureSource",
         )
     }
 }

@@ -22,48 +22,43 @@ import org.tukaani.xz.XZInputStream
 
 object AssetBootstrap {
     private const val TAG = "tMLPocketCoreClr"
-    private const val RUNTIME_ASSET = "runtime/dotnet.tar.xz"
     private const val LAUNCHER_ASSET = "launcher"
     private const val VERIFIED_STAMP_FILE = ".verified-stamp.json"
-    internal const val ANDROID_CRYPTO_LIBRARY =
-        "shared/Microsoft.NETCore.App/10.0.4/libSystem.Security.Cryptography.Native.Android.so"
     internal val cryptoLibraryMode = OsConstants.S_IRUSR or OsConstants.S_IXUSR
 
     @Synchronized
     fun migrateTouchMod(userData: File) = LegacyTouchMod.migrate(userData)
 
     @Synchronized
-    fun prepareLauncher(context: Context): Pair<File, File> {
-        val runtimeRoot = File(context.filesDir, "runtime")
+    fun prepareLauncher(context: Context, runtime: DotnetRuntime): Pair<File, File> =
+        FileOutputStream(File(context.filesDir, "launcher-assets.lock"), true).channel.use { channel ->
+            channel.lock().use { prepareLauncherAssets(context, runtime) }
+        }
+
+    private fun prepareLauncherAssets(context: Context, runtime: DotnetRuntime): Pair<File, File> {
+        val runtimeRoot = File(context.filesDir, runtime.assets)
         val launcherRoot = File(context.filesDir, "launcher")
         val apkStamp = currentApkStamp(context)
-        val runtimeManifestText = context.assets.open("runtime/file-sha256.json").bufferedReader().use { it.readText() }
+        val runtimeManifestText = context.assets.open("${runtime.assets}/file-sha256.json").bufferedReader().use { it.readText() }
         val runtimeManifest = JSONObject(runtimeManifestText)
         val runtimeManifestDigest = sha256(runtimeManifestText.toByteArray(Charsets.UTF_8))
-        val cryptoTarget = File(runtimeRoot, ANDROID_CRYPTO_LIBRARY)
+        val cryptoTarget = File(runtimeRoot, runtime.cryptoLibrary)
 
-        var runtimeStampVerified = false
         if (runtimeMatchesStamp(runtimeRoot, runtimeManifest, apkStamp, runtimeManifestDigest, cryptoTarget)) {
-            runtimeStampVerified = true
             android.util.Log.i(TAG, "Runtime verified via stamp (${runtimeManifest.length()} files)")
         } else {
             if (!runtimeIsReady(runtimeRoot, runtimeManifest)) {
                 val staging = File(context.filesDir, "runtime.staging")
                 staging.deleteRecursively()
                 check(staging.mkdirs()) { "无法创建运行时暂存目录" }
-                extractRuntime(context, staging)
+                extractRuntime(context, staging, runtime)
                 check(runtimeIsReady(staging, runtimeManifest)) { "解压后的 .NET 运行时校验失败" }
                 replaceDirectory(staging, runtimeRoot)
             }
             android.util.Log.i(TAG, "Runtime integrity verified (${runtimeManifest.length()} files)")
-            installAndroidCrypto(context, cryptoTarget)
+            if (runtime == DotnetRuntime.NET10) installAndroidCrypto(context, cryptoTarget)
             writeVerifiedStamp(runtimeRoot, runtimeManifest, apkStamp, runtimeManifestDigest, cryptoTarget)
         }
-        if (runtimeStampVerified && !cryptoTarget.isFile) {
-            installAndroidCrypto(context, cryptoTarget)
-            writeVerifiedStamp(runtimeRoot, runtimeManifest, apkStamp, runtimeManifestDigest, cryptoTarget)
-        }
-
         val packagedManifestText =
             context.assets.open("$LAUNCHER_ASSET/manifest.json").bufferedReader().use {
                 it.readText().removePrefix("\uFEFF")
@@ -91,7 +86,7 @@ object AssetBootstrap {
         return runtimeRoot to launcherRoot
     }
 
-    fun prepare(context: Context, arguments: Array<String>): PreparedGame {
+    fun prepare(context: Context, arguments: Array<String>, runtime: DotnetRuntime): PreparedGame {
         val storage = GameStorage(context)
         val installer = GamePackageInstaller(storage.packageRoot)
         val installed =
@@ -100,7 +95,7 @@ object AssetBootstrap {
         val controlArt = MobileTerrariaPackage.requireLaunchArt(
             context, installed, installer
         )
-        val (runtimeRoot, launcherRoot) = prepareLauncher(context)
+        val (runtimeRoot, launcherRoot) = prepareLauncher(context, runtime)
         val assembly = File(launcherRoot, "MobileLauncher.Host.dll")
         val userData = storage.userData().apply { mkdirs() }
         migrateTouchMod(userData)
@@ -255,9 +250,9 @@ object AssetBootstrap {
         return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
-    private fun extractRuntime(context: Context, targetRoot: File) {
+    private fun extractRuntime(context: Context, targetRoot: File, runtime: DotnetRuntime) {
         val archive = File(context.cacheDir, "dotnet.tar.xz")
-        context.assets.open(RUNTIME_ASSET).use { input ->
+        context.assets.open(runtime.archive).use { input ->
             FileOutputStream(archive).use { output -> input.copyTo(output) }
         }
 
@@ -278,10 +273,10 @@ object AssetBootstrap {
                     output.parentFile?.mkdirs()
                     FileOutputStream(output).use { stream ->
                         // Remove write permission before publishing any executable content.
-                        if (name == ANDROID_CRYPTO_LIBRARY) Os.fchmod(stream.fd, cryptoLibraryMode)
+                        if (name == runtime.cryptoLibrary) Os.fchmod(stream.fd, cryptoLibraryMode)
                         BufferedOutputStream(stream).use { tar.copyTo(it) }
                     }
-                    if (name != ANDROID_CRYPTO_LIBRARY && (name == "dotnet" || name.endsWith(".so"))) {
+                    if (name != runtime.cryptoLibrary && (name == "dotnet" || name.endsWith(".so"))) {
                         require(output.setExecutable(true, false)) {
                             "failed to mark runtime file executable: ${output.absolutePath}"
                         }

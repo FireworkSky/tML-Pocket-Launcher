@@ -9,6 +9,37 @@
  	GLuint resolveFramebufferRead;
  	GLuint resolveFramebufferDraw;
  	GLuint currentAttachments[MAX_RENDERTARGET_BINDINGS];
+@@ -1946,13 +1946,14 @@
+ 		renderer->glTexEnvi(GL_POINT_SPRITE, GL_COORD_REPLACE, GL_TRUE);
+ 	}
+ 
+-	/* Draw! */
++	/* TileBatch can pass a per-run vertex count with batch-wide indices.
++	 * Draw from the index buffer without promising a narrower GL range. */
++	(void) minVertexIndex;
++	(void) numVertices;
+ 	if (renderer->supports_ARB_draw_elements_base_vertex)
+ 	{
+-		renderer->glDrawRangeElementsBaseVertex(
++		renderer->glDrawElementsBaseVertex(
+ 			XNAToGL_Primitive[primitiveType],
+-			minVertexIndex,
+-			minVertexIndex + numVertices - 1,
+ 			PrimitiveVerts(primitiveType, primitiveCount),
+ 			XNAToGL_IndexType[indexElementSize],
+ 			(void*) (size_t) (startIndex * IndexSize(indexElementSize)),
+@@ -1961,10 +1962,8 @@
+ 	}
+ 	else
+ 	{
+-		renderer->glDrawRangeElements(
++		renderer->glDrawElements(
+ 			XNAToGL_Primitive[primitiveType],
+-			minVertexIndex,
+-			minVertexIndex + numVertices - 1,
+ 			PrimitiveVerts(primitiveType, primitiveCount),
+ 			XNAToGL_IndexType[indexElementSize],
+ 			(void*) (size_t) (startIndex * IndexSize(indexElementSize))
 @@ -3159,6 +3161,24 @@
  		}
  		renderer->currentRenderbuffer = handle;
@@ -198,3 +229,23 @@
      } // if
  } // MOJOSHADER_glProgramReady
  
+--- a/src/FNA3D_Driver_OpenGL_glfuncs.h
++++ b/src/FNA3D_Driver_OpenGL_glfuncs.h
+@@ -69,7 +69,7 @@
+ GL_PROC(BaseGL, void, glDisableVertexAttribArray, (GLint a))
+ GL_PROC(BaseGL, void, glDrawArrays, (GLenum a, GLint b, GLsizei c))
+ GL_PROC(BaseGL, void, glDrawBuffers, (GLsizei a, const GLenum *b))
+-GL_PROC(BaseGL, void, glDrawRangeElements, (GLenum a, GLuint b, GLuint c, GLsizei d, GLenum e, const GLvoid *f))
++GL_PROC(BaseGL, void, glDrawElements, (GLenum a, GLsizei b, GLenum c, const GLvoid *d))
+ GL_PROC(BaseGL, void, glEnable, (GLenum a))
+ GL_PROC(BaseGL, void, glEnableVertexAttribArray, (GLint a))
+ GL_PROC(BaseGL, void, glFrontFace, (GLenum a))
+@@ -102,7 +102,7 @@
+ 
+ /* Base vertex support makes life WAY easier for batching */
+ GL_PROC_EXT(ARB_draw_elements_base_vertex, OES, void, glDrawElementsInstancedBaseVertex, (GLenum a, GLsizei b, GLenum c, const GLvoid *d, GLsizei e, GLint f))
+-GL_PROC_EXT(ARB_draw_elements_base_vertex, OES, void, glDrawRangeElementsBaseVertex, (GLenum a, GLuint b, GLuint c, GLsizei d, GLenum e, const GLvoid *f, GLint g))
++GL_PROC_EXT(ARB_draw_elements_base_vertex, OES, void, glDrawElementsBaseVertex, (GLenum a, GLsizei b, GLenum c, const GLvoid *d, GLint e))
+ 
+ /* These are in every desktop driver and _should_ be in every ES3 driver */
+ GL_PROC_EXT(3DTexture, OES, void, glTexImage3D, (GLenum a, GLint b, GLint c, GLsizei d, GLsizei e, GLsizei f, GLint g, GLenum h, GLenum i, const GLvoid *j))

@@ -105,7 +105,7 @@ bool loadBlocks(const char *path, const uint64_t expectedHash[2], uint8_t *block
         std::fread(&storedCompressedSize, sizeof(storedCompressedSize), 1, file) == 1 &&
         storedCompressedSize > 0 &&
         std::fread(blocks, 1, blockSize, file) == blockSize && !std::ferror(file) &&
-        checksum == crc32_z(0, blocks, blockSize);
+        checksum == crc32(0, blocks, static_cast<uInt>(blockSize));
     if (valid)
     {
         if (std::fseek(file, 0, SEEK_END) != 0)
@@ -141,7 +141,7 @@ bool saveBlocks(TmlAstcEncoder &encoder, const char *path, const uint64_t conten
     if (len < 0 || static_cast<size_t>(len) >= sizeof(temporary)) return false;
     FILE *file = std::fopen(temporary, "wb");
     if (!file) return false;
-    uint32_t checksum = crc32_z(0, blocks, blockSize);
+    uint32_t checksum = crc32(0, blocks, static_cast<uInt>(blockSize));
     uint32_t compressedSize32 = static_cast<uint32_t>(original.compressedSize);
     bool ok = std::fwrite(kMagic.data(), 1, kMagic.size(), file) == kMagic.size() &&
         std::fwrite(contentHash, sizeof(uint64_t), 2, file) == 2 &&
@@ -219,7 +219,7 @@ TmlAstcOriginal *TmlAstc_Encode(TmlAstcEncoder *encoder, int width, int height,
 {
     *blocks = nullptr;
     *blockSize = 0;
-    if (width <= 0 || height <= 0 || !rgba || static_cast<size_t>(width) * height != rgbaSize / 4 ||
+    if (width <= 0 || height <= 0 || !rgba || static_cast<uint64_t>(width) * height != rgbaSize / 4 ||
         rgbaSize % 4 != 0 || rgbaSize > UINT32_MAX) return nullptr;
     size_t tileCount = ((static_cast<size_t>(width) + kBlock - 1) / kBlock) *
         ((static_cast<size_t>(height) + kBlock - 1) / kBlock);

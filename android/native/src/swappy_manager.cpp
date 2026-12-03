@@ -1,6 +1,7 @@
 #include "swappy_manager.hpp"
 
 #include <atomic>
+#include <bit>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -270,7 +271,7 @@ extern "C" int tml_swappy_vk_init_swapchain(
 
     auto vk_physical_device = reinterpret_cast<VkPhysicalDevice>(physical_device);
     auto vk_device = reinterpret_cast<VkDevice>(device);
-    auto vk_swapchain = reinterpret_cast<VkSwapchainKHR>(static_cast<std::uintptr_t>(swapchain_raw));
+    auto vk_swapchain = std::bit_cast<VkSwapchainKHR>(swapchain_raw);
 
     JNIEnv* env = mobile_launcher_get_env();
     if (env == nullptr) {
@@ -377,7 +378,7 @@ extern "C" void tml_swappy_vk_destroy_swapchain(void* device, std::uint64_t swap
         return;
     }
     auto vk_device = reinterpret_cast<VkDevice>(device);
-    auto vk_swapchain = reinterpret_cast<VkSwapchainKHR>(static_cast<std::uintptr_t>(swapchain_raw));
+    auto vk_swapchain = std::bit_cast<VkSwapchainKHR>(swapchain_raw);
 
     std::lock_guard lock(mobile_launcher::g_swappy_mutex);
     if (mobile_launcher::g_vk_swapchain == vk_swapchain) {

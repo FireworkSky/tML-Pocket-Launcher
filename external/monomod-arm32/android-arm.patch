@@ -1,0 +1,4379 @@
+diff --git a/src/MonoMod.Core/Interop/AndroidNative.cs b/src/MonoMod.Core/Interop/AndroidNative.cs
+new file mode 100644
+index 0000000..b47c9d5
+--- /dev/null
++++ b/src/MonoMod.Core/Interop/AndroidNative.cs
+@@ -0,0 +1,246 @@
++﻿using System;
++using System.Runtime.InteropServices;
++
++namespace MonoMod.Core.Interop
++{
++    internal static class AndroidNative
++    {
++        // If this dllimport decl isn't enough to get the runtime to load the right thing, I give up
++        public const string LibC = "libc";
++
++
++        [DllImport(LibC, CallingConvention = CallingConvention.Cdecl, EntryPoint = "read")]
++        public static extern unsafe nint Read(int fd, IntPtr buf, nint count);
++
++        [DllImport(LibC, CallingConvention = CallingConvention.Cdecl, EntryPoint = "write")]
++        public static extern unsafe nint Write(int fd, IntPtr buf, nint count);
++
++        [DllImport(LibC, CallingConvention = CallingConvention.Cdecl, EntryPoint = "pipe2")]
++        public static extern unsafe int Pipe2(int* pipefd, PipeFlags flags);
++
++        [DllImport(LibC, CallingConvention = CallingConvention.Cdecl, EntryPoint = "close")]
++        public static extern unsafe int Close(int fd);
++
++        [DllImport(LibC, CallingConvention = CallingConvention.Cdecl, EntryPoint = "mmap")]
++        public static extern unsafe nint Mmap(IntPtr addr, nuint length, Protection prot, MmapFlags flags, int fd, int offset);
++
++        [DllImport(LibC, CallingConvention = CallingConvention.Cdecl, EntryPoint = "munmap")]
++        public static extern unsafe int Munmap(IntPtr addr, nuint length);
++
++        [DllImport(LibC, CallingConvention = CallingConvention.Cdecl, EntryPoint = "mprotect")]
++        public static extern unsafe int Mprotect(IntPtr addr, nuint len, Protection prot);
++
++        [DllImport(LibC, CallingConvention = CallingConvention.Cdecl, EntryPoint = "sysconf")]
++        public static extern unsafe nint Sysconf(SysconfName name);
++
++        [DllImport(LibC, CallingConvention = CallingConvention.Cdecl, EntryPoint = "mincore")]
++        public static extern unsafe int Mincore(IntPtr addr, nuint len, byte* vec);
++
++        [DllImport(LibC, CallingConvention = CallingConvention.Cdecl, EntryPoint = "mkstemp")]
++        public static extern unsafe int MkSTemp(byte* template);
++
++        [DllImport(LibC, CallingConvention = CallingConvention.Cdecl, EntryPoint = "__errno")]
++        public static extern unsafe int* __errno_location();
++
++        public static unsafe int Errno => *__errno_location();
++
++        static AndroidNative()
++        {
++            // Preload pinvoke initialization so it doesn't affect errno when accessed the first time
++            _ = Errno;
++        }
++
++        [Flags]
++        public enum PipeFlags : int
++        {
++            CloseOnExec = 0x80000
++        }
++
++        [Flags]
++        public enum Protection : int
++        {
++            None = 0x00,
++            Read = 0x01,
++            Write = 0x02,
++            Execute = 0x04,
++        }
++
++        [Flags]
++        public enum MmapFlags : int
++        {
++            Shared = 0x01,
++            Private = 0x02,
++            SharedValidate = 0x03,
++
++            Fixed = 0x10,
++            Anonymous = 0x20,
++
++            GrowsDown = 0x00100,
++            DenyWrite = 0x00800,
++            [Obsolete("Use Protection.Execute instead", true)]
++            Executable = 0x01000,
++            Locked = 0x02000,
++            NoReserve = 0x04000,
++            Populate = 0x08000,
++            NonBlock = 0x10000,
++            Stack = 0x20000,
++            HugeTLB = 0x40000,
++            Sync = 0x80000,
++            FixedNoReplace = 0x100000,
++        }
++        
++        // Android/Sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/bits/sysconf.h
++        public enum SysconfName
++        { 
++            _SC_ARG_MAX = 0x0000,
++            _SC_BC_BASE_MAX = 0x0001,
++            _SC_BC_DIM_MAX = 0x0002,
++            _SC_BC_SCALE_MAX = 0x0003,
++            _SC_BC_STRING_MAX = 0x0004,
++            _SC_CHILD_MAX = 0x0005,
++            _SC_CLK_TCK = 0x0006,
++            _SC_COLL_WEIGHTS_MAX = 0x0007,
++            _SC_EXPR_NEST_MAX = 0x0008,
++            _SC_LINE_MAX = 0x0009,
++            _SC_NGROUPS_MAX = 0x000a,
++            _SC_OPEN_MAX = 0x000b,
++            _SC_PASS_MAX = 0x000c,
++            _SC_2_C_BIND = 0x000d,
++            _SC_2_C_DEV = 0x000e,
++            _SC_2_C_VERSION = 0x000f,
++            _SC_2_CHAR_TERM = 0x0010,
++            _SC_2_FORT_DEV = 0x0011,
++            _SC_2_FORT_RUN = 0x0012,
++            _SC_2_LOCALEDEF = 0x0013,
++            _SC_2_SW_DEV = 0x0014,
++            _SC_2_UPE = 0x0015,
++            _SC_2_VERSION = 0x0016,
++            _SC_JOB_CONTROL = 0x0017,
++            _SC_SAVED_IDS = 0x0018,
++            _SC_VERSION = 0x0019,
++            _SC_RE_DUP_MAX = 0x001a,
++            _SC_STREAM_MAX = 0x001b,
++            _SC_TZNAME_MAX = 0x001c,
++            _SC_XOPEN_CRYPT = 0x001d,
++            _SC_XOPEN_ENH_I18N = 0x001e,
++            _SC_XOPEN_SHM = 0x001f,
++            _SC_XOPEN_VERSION = 0x0020,
++            _SC_XOPEN_XCU_VERSION = 0x0021,
++            _SC_XOPEN_REALTIME = 0x0022,
++            _SC_XOPEN_REALTIME_THREADS = 0x0023,
++            _SC_XOPEN_LEGACY = 0x0024,
++            _SC_ATEXIT_MAX = 0x0025,
++            _SC_IOV_MAX = 0x0026,
++            _SC_UIO_MAXIOV = _SC_IOV_MAX,
++            _SC_PAGESIZE = 0x0027,
++            _SC_PAGE_SIZE = 0x0028,
++            _SC_XOPEN_UNIX = 0x0029,
++            _SC_XBS5_ILP32_OFF32 = 0x002a,
++            _SC_XBS5_ILP32_OFFBIG = 0x002b,
++            _SC_XBS5_LP64_OFF64 = 0x002c,
++            _SC_XBS5_LPBIG_OFFBIG = 0x002d,
++            _SC_AIO_LISTIO_MAX = 0x002e,
++            _SC_AIO_MAX = 0x002f,
++            _SC_AIO_PRIO_DELTA_MAX  = 0x0030,
++            _SC_DELAYTIMER_MAX = 0x0031,
++            _SC_MQ_OPEN_MAX = 0x0032,
++            _SC_MQ_PRIO_MAX = 0x0033,
++            _SC_RTSIG_MAX = 0x0034,
++            _SC_SEM_NSEMS_MAX = 0x0035,
++            _SC_SEM_VALUE_MAX = 0x0036,
++            _SC_SIGQUEUE_MAX = 0x0037,
++            _SC_TIMER_MAX = 0x0038,
++            _SC_ASYNCHRONOUS_IO = 0x0039,
++            _SC_FSYNC = 0x003a,
++            _SC_MAPPED_FILES = 0x003b,
++            _SC_MEMLOCK = 0x003c,
++            _SC_MEMLOCK_RANGE = 0x003d,
++            _SC_MEMORY_PROTECTION = 0x003e,
++            _SC_MESSAGE_PASSING = 0x003f,
++            _SC_PRIORITIZED_IO = 0x0040,
++            _SC_PRIORITY_SCHEDULING = 0x0041,
++            _SC_REALTIME_SIGNALS = 0x0042,
++            _SC_SEMAPHORES = 0x0043,
++            _SC_SHARED_MEMORY_OBJECTS = 0x0044,
++            _SC_SYNCHRONIZED_IO = 0x0045,
++            _SC_TIMERS = 0x0046,
++            _SC_GETGR_R_SIZE_MAX = 0x0047,
++            _SC_GETPW_R_SIZE_MAX = 0x0048,
++            _SC_LOGIN_NAME_MAX = 0x0049,
++            _SC_THREAD_DESTRUCTOR_ITERATIONS = 0x004a,
++            _SC_THREAD_KEYS_MAX = 0x004b,
++            _SC_THREAD_STACK_MIN = 0x004c,
++            _SC_THREAD_THREADS_MAX = 0x004d,
++            _SC_TTY_NAME_MAX = 0x004e,
++            _SC_THREADS = 0x004f,
++            _SC_THREAD_ATTR_STACKADDR = 0x0050,
++            _SC_THREAD_ATTR_STACKSIZE = 0x0051,
++            _SC_THREAD_PRIORITY_SCHEDULING = 0x0052,
++            _SC_THREAD_PRIO_INHERIT = 0x0053,
++            _SC_THREAD_PRIO_PROTECT = 0x0054,
++            _SC_THREAD_SAFE_FUNCTIONS = 0x0055,
++            _SC_NPROCESSORS_CONF = 0x0060,
++            _SC_NPROCESSORS_ONLN = 0x0061,
++            _SC_PHYS_PAGES = 0x0062,
++            _SC_AVPHYS_PAGES = 0x0063,
++            _SC_MONOTONIC_CLOCK = 0x0064,
++            _SC_2_PBS = 0x0065,
++            _SC_2_PBS_ACCOUNTING = 0x0066,
++            _SC_2_PBS_CHECKPOINT = 0x0067,
++            _SC_2_PBS_LOCATE = 0x0068,
++            _SC_2_PBS_MESSAGE = 0x0069,
++            _SC_2_PBS_TRACK = 0x006a,
++            _SC_ADVISORY_INFO = 0x006b,
++            _SC_BARRIERS = 0x006c,
++            _SC_CLOCK_SELECTION = 0x006d,
++            _SC_CPUTIME = 0x006e,
++            _SC_HOST_NAME_MAX = 0x006f,
++            _SC_IPV6 = 0x0070,
++            _SC_RAW_SOCKETS = 0x0071,
++            _SC_READER_WRITER_LOCKS = 0x0072,
++            _SC_REGEXP = 0x0073,
++            _SC_SHELL = 0x0074,
++            _SC_SPAWN = 0x0075,
++            _SC_SPIN_LOCKS = 0x0076,
++            _SC_SPORADIC_SERVER = 0x0077,
++            _SC_SS_REPL_MAX = 0x0078,
++            _SC_SYMLOOP_MAX = 0x0079,
++            _SC_THREAD_CPUTIME = 0x007a,
++            _SC_THREAD_PROCESS_SHARED = 0x007b,
++            _SC_THREAD_ROBUST_PRIO_INHERIT = 0x007c,
++            _SC_THREAD_ROBUST_PRIO_PROTECT = 0x007d,
++            _SC_THREAD_SPORADIC_SERVER = 0x007e,
++            _SC_TIMEOUTS = 0x007f,
++            _SC_TRACE = 0x0080,
++            _SC_TRACE_EVENT_FILTER = 0x0081,
++            _SC_TRACE_EVENT_NAME_MAX = 0x0082,
++            _SC_TRACE_INHERIT = 0x0083,
++            _SC_TRACE_LOG = 0x0084,
++            _SC_TRACE_NAME_MAX = 0x0085,
++            _SC_TRACE_SYS_MAX = 0x0086,
++            _SC_TRACE_USER_EVENT_MAX = 0x0087,
++            _SC_TYPED_MEMORY_OBJECTS = 0x0088,
++            _SC_V7_ILP32_OFF32 = 0x0089,
++            _SC_V7_ILP32_OFFBIG = 0x008a,
++            _SC_V7_LP64_OFF64 = 0x008b,
++            _SC_V7_LPBIG_OFFBIG = 0x008c,
++            _SC_XOPEN_STREAMS = 0x008d,
++            _SC_XOPEN_UUCP = 0x008e,
++            _SC_LEVEL1_ICACHE_SIZE = 0x008f,
++            _SC_LEVEL1_ICACHE_ASSOC = 0x0090,
++            _SC_LEVEL1_ICACHE_LINESIZE = 0x0091,
++            _SC_LEVEL1_DCACHE_SIZE = 0x0092,
++            _SC_LEVEL1_DCACHE_ASSOC = 0x0093,
++            _SC_LEVEL1_DCACHE_LINESIZE = 0x0094,
++            _SC_LEVEL2_CACHE_SIZE = 0x0095,
++            _SC_LEVEL2_CACHE_ASSOC = 0x0096,
++            _SC_LEVEL2_CACHE_LINESIZE = 0x0097,
++            _SC_LEVEL3_CACHE_SIZE = 0x0098,
++            _SC_LEVEL3_CACHE_ASSOC = 0x0099,
++            _SC_LEVEL3_CACHE_LINESIZE = 0x009a,
++            _SC_LEVEL4_CACHE_SIZE = 0x009b,
++            _SC_LEVEL4_CACHE_ASSOC = 0x009c,
++            _SC_LEVEL4_CACHE_LINESIZE = 0x009d
++        }
++    }
++}
+diff --git a/src/MonoMod.Core/Platforms/Architectures/ArmArch.cs b/src/MonoMod.Core/Platforms/Architectures/ArmArch.cs
+new file mode 100644
+index 0000000..115ecf9
+--- /dev/null
++++ b/src/MonoMod.Core/Platforms/Architectures/ArmArch.cs
+@@ -0,0 +1,68 @@
++using MonoMod.Core.Utils;
++using MonoMod.Utils;
++using System;
++
++namespace MonoMod.Core.Platforms.Architectures
++{
++    internal sealed class ArmArch : IArchitecture
++    {
++        public ArchitectureKind Target => ArchitectureKind.Arm;
++        public ArchitectureFeature Features => ArchitectureFeature.None;
++        public BytePatternCollection KnownMethodThunks { get; } = new();
++        public IAltEntryFactory AltEntryFactory => throw new PlatformNotSupportedException();
++
++        // CoreCLR emits Thumb-2 managed code. Bit 0 selects the instruction set
++        // in a function pointer and must be preserved when branching to a target.
++        private sealed class Jump(int size, bool thumb) : INativeDetourKind
++        {
++            public int Size { get; } = size;
++            public bool Thumb { get; } = thumb;
++        }
++        private static readonly Jump Arm = new(8, false);
++        private static readonly Jump Thumb = new(8, true);
++        private static readonly Jump ThumbHalfword = new(10, true);
++
++        public NativeDetourInfo ComputeDetourInfo(nint from, nint target, int maxSizeHint = -1)
++        {
++            var kind = (from & 1) == 0 ? Arm : (from & 2) == 0 ? Thumb : ThumbHalfword;
++            if (maxSizeHint >= 0 && maxSizeHint < kind.Size)
++                throw new NotSupportedException($"ARM method has {maxSizeHint} bytes available for a {kind.Size}-byte jump.");
++            return new(from & ~(nint)1, target, kind, null);
++        }
++
++        public int GetDetourBytes(NativeDetourInfo info, Span<byte> buffer, out IDisposable? allocationHandle)
++        {
++            allocationHandle = null;
++            var kind = (Jump)info.InternalKind;
++            if (kind.Thumb)
++            {
++                // ldr.w pc, [pc, #imm]. The Thumb literal PC is word-aligned.
++                Unsafe.WriteUnaligned(ref buffer[0], (ushort)0xf8df);
++                Unsafe.WriteUnaligned(ref buffer[2], (ushort)(kind.Size == 10 ? 0xf004 : 0xf000));
++                if (kind.Size == 10) Unsafe.WriteUnaligned(ref buffer[4], (ushort)0xbf00);
++            }
++            else
++            {
++                Unsafe.WriteUnaligned(ref buffer[0], 0xe51ff004u); // ldr pc, [pc, #-4]
++            }
++            Unsafe.WriteUnaligned(ref buffer[kind.Size - 4], info.To);
++            return kind.Size;
++        }
++
++        public NativeDetourInfo ComputeRetargetInfo(NativeDetourInfo original, nint target, int maxSizeHint = -1)
++            => original with { To = target };
++
++        public int GetRetargetBytes(NativeDetourInfo original, NativeDetourInfo retarget, Span<byte> buffer,
++            out IDisposable? handle, out bool needsRepatch, out bool disposeOldAlloc)
++        {
++            needsRepatch = true;
++            disposeOldAlloc = false;
++            return GetDetourBytes(retarget, buffer, out handle);
++        }
++
++        public ReadOnlyMemory<IAllocatedMemory> CreateNativeVtableProxyStubs(nint table, int count)
++            => throw new PlatformNotSupportedException("Android ARM uses the native JIT callback.");
++        public IAllocatedMemory CreateSpecialEntryStub(nint target, nint argument)
++            => throw new PlatformNotSupportedException("The Android ARM runtime has no exception helper.");
++    }
++}
+diff --git a/src/MonoMod.Core/Platforms/PlatformTriple.cs b/src/MonoMod.Core/Platforms/PlatformTriple.cs
+index 1675e76..80b5782 100644
+--- a/src/MonoMod.Core/Platforms/PlatformTriple.cs
++++ b/src/MonoMod.Core/Platforms/PlatformTriple.cs
+@@ -66,7 +66,7 @@ namespace MonoMod.Core.Platforms
+             {
+                 ArchitectureKind.x86 => new Architectures.x86Arch(system),
+                 ArchitectureKind.x86_64 => new Architectures.x86_64Arch(system),
+-                ArchitectureKind.Arm => throw new NotImplementedException(),
++                ArchitectureKind.Arm => new Architectures.ArmArch(),
+                 ArchitectureKind.Arm64 => new Architectures.Arm64Arch(system),
+                 var kind => throw new PlatformNotSupportedException($"Architecture kind {kind} not supported"),
+             };
+@@ -86,7 +86,7 @@ namespace MonoMod.Core.Platforms
+             {
+                 OSKind.Posix => throw new NotImplementedException(),
+                 OSKind.Linux => new Systems.LinuxSystem(),
+-                OSKind.Android => throw new NotImplementedException(),
++                OSKind.Android => new Systems.AndroidSystem(),
+                 OSKind.OSX => new Systems.MacOSSystem(),
+                 OSKind.IOS => throw new NotImplementedException(),
+                 OSKind.FreeBSD => new Systems.FreeBSDSystem(),
+@@ -381,7 +381,14 @@ namespace MonoMod.Core.Platforms
+             // if fromRw is specified, and different than from, fromRw is expected to already be writable,
+             // so we patch with the hint that it's readonly so the system doesn't do unnecessary work to
+             // handle the executable case
++            if (Architecture.Target == ArchitectureKind.Arm)
++            {
++                from = detourInfo.From;
++                fromRw &= ~(nint)1;
++            }
+             System.PatchData(fromRw == from ? PatchTargetKind.Executable : PatchTargetKind.ReadOnly, fromRw, detourData, backup);
++            if (Architecture.Target == ArchitectureKind.Arm && fromRw != from)
++                System.FlushInstructionCache(from, (nuint)size);
+ 
+             // and now we just create the NativeDetour object
+             return new SimpleNativeDetour(this, detourInfo, backup, allocHandle);
+@@ -479,7 +486,14 @@ namespace MonoMod.Core.Platforms
+             var backup = new byte[detourInfo.Size];
+ 
+             // now we can apply the detour through the system
++            if (Architecture.Target == ArchitectureKind.Arm)
++            {
++                from = detourInfo.From;
++                fromRw &= ~(nint)1;
++            }
+             System.PatchData(fromRw == from ? PatchTargetKind.Executable : PatchTargetKind.ReadOnly, fromRw, detourData, backup);
++            if (Architecture.Target == ArchitectureKind.Arm && fromRw != from)
++                System.FlushInstructionCache(from, (nuint)size);
+ 
+             // and now we just create the NativeDetour object
+             return new NativeDetour(new(this, detourInfo, backup, allocHandle), altEntry, altHandle);
+diff --git a/src/MonoMod.Core/Platforms/Runtimes/CoreBaseRuntime.cs b/src/MonoMod.Core/Platforms/Runtimes/CoreBaseRuntime.cs
+index 542ffa6..fd8b532 100644
+--- a/src/MonoMod.Core/Platforms/Runtimes/CoreBaseRuntime.cs
++++ b/src/MonoMod.Core/Platforms/Runtimes/CoreBaseRuntime.cs
+@@ -1,4 +1,4 @@
+-﻿using MonoMod.Core.Utils;
++using MonoMod.Core.Utils;
+ using MonoMod.Utils;
+ using System;
+ using System.IO;
+@@ -72,7 +72,7 @@ namespace MonoMod.Core.Platforms.Runtimes
+             System = system;
+             if (system.DefaultAbi is { } abi)
+             {
+-                if (PlatformDetection.Architecture == ArchitectureKind.x86_64)
++                if (PlatformDetection.Architecture is ArchitectureKind.x86_64 or ArchitectureKind.Arm)
+                 {
+                     AbiCore = AbiForCoreFx45X64(abi);
+                 }
+diff --git a/src/MonoMod.Core/Platforms/Systems/AndroidSystem.cs b/src/MonoMod.Core/Platforms/Systems/AndroidSystem.cs
+new file mode 100644
+index 0000000..998e2bd
+--- /dev/null
++++ b/src/MonoMod.Core/Platforms/Systems/AndroidSystem.cs
+@@ -0,0 +1,408 @@
++using MonoMod.Core.Interop;
++using MonoMod.Core.Platforms.Memory;
++using MonoMod.Core.Utils;
++using MonoMod.Utils;
++using System;
++using System.Collections.Generic;
++using System.ComponentModel;
++using System.Diagnostics;
++using System.Diagnostics.CodeAnalysis;
++using System.Linq;
++using System.Reflection;
++
++namespace MonoMod.Core.Platforms.Systems
++{
++    internal sealed class AndroidSystem : ISystem
++    {
++        public OSKind Target => OSKind.Android;
++
++        public SystemFeature Features => SystemFeature.RWXPages | SystemFeature.RXPages | SystemFeature.MayUseNativeJitHooks;
++
++        private readonly Abi defaultAbi;
++        public Abi? DefaultAbi => defaultAbi;
++
++        public IEnumerable<LoadedModule> EnumerateLoadedModules()
++        {
++            foreach (var module in Linux.Procfs.ParseMapsModules(Linux.Procfs.ProcPid.Self)!)
++            {
++                yield return new LoadedModule(module.StartAddress, module.Path, module.Size);
++            }
++        }
++
++        public IEnumerable<string?> EnumerateLoadedModuleFiles()
++        {
++            foreach (var module in EnumerateLoadedModules())
++            {
++                yield return module.FileName;
++            }
++        }
++
++        private readonly nint PageSize;
++
++        private readonly MmapPagedMemoryAllocator allocator;
++        public IMemoryAllocator MemoryAllocator => allocator;
++
++        public AndroidSystem()
++        {
++            PageSize = AndroidNative.Sysconf(AndroidNative.SysconfName._SC_PAGESIZE);
++            allocator = new MmapPagedMemoryAllocator(PageSize);
++
++            switch (PlatformDetection.Architecture)
++            {
++                case ArchitectureKind.Arm:
++                    defaultAbi = new Abi(
++                        new[] { SpecialArgumentKind.ReturnBuffer, SpecialArgumentKind.ThisPointer, SpecialArgumentKind.UserArguments },
++                        SystemVABI.ClassifyAndroidARM,
++                        false
++                    );
++                    break;
++                case ArchitectureKind.x86_64:
++                    defaultAbi = new Abi(
++                        new[] { SpecialArgumentKind.ReturnBuffer, SpecialArgumentKind.ThisPointer, SpecialArgumentKind.UserArguments },
++                        SystemVABI.ClassifyAMD64,
++                        true
++                    );
++                    break;
++                case ArchitectureKind.Arm64:
++                    defaultAbi = new Abi(
++                        new[]
++                        {
++                            //SpecialArgumentKind.ReturnBuffer, // ARM64 passes the return buffer in a dedicated register
++                            SpecialArgumentKind.ThisPointer,
++                            SpecialArgumentKind.UserArguments
++                        },
++                        SystemVABI.ClassifyARM64,
++                        false
++                    );
++                    break;
++                default:
++                    throw new NotImplementedException();
++            }
++        }
++
++        public nint GetSizeOfReadableMemory(IntPtr start, nint guess)
++        {
++            var currentPage = allocator.RoundDownToPageBoundary(start);
++            if (!MmapPagedMemoryAllocator.PageReadable(currentPage))
++            {
++                return 0;
++            }
++            currentPage += PageSize;
++
++            var known = currentPage - start;
++
++            while (known < guess)
++            {
++                if (!MmapPagedMemoryAllocator.PageReadable(currentPage))
++                {
++                    return known;
++                }
++                known += PageSize;
++                currentPage += PageSize;
++            }
++
++            return known;
++        }
++
++        public unsafe void PatchData(PatchTargetKind patchKind, IntPtr patchTarget, ReadOnlySpan<byte> data, Span<byte> backup)
++        {
++            // TODO: should this be thread-safe? It definitely is not right now.
++
++            // Update the protection of this
++            if (patchKind == PatchTargetKind.Executable)
++            {
++                // Because Windows is Windows, we don't actually need to do anything except make sure we're in RWX
++                ProtectRWX(patchTarget, data.Length);
++            }
++            else
++            {
++                ProtectRW(patchTarget, data.Length);
++            }
++
++            var target = new Span<byte>((void*)patchTarget, data.Length);
++            // now we copy target to backup, then data to target, then flush the instruction cache
++            _ = target.TryCopyTo(backup);
++            data.CopyTo(target);
++            if (patchKind == PatchTargetKind.Executable) FlushInstructionCache(patchTarget, (nuint)data.Length);
++        }
++
++        private void RoundToPageBoundary(ref nint addr, ref nint size)
++        {
++            var newAddr = allocator.RoundDownToPageBoundary(addr);
++            size += addr - newAddr;
++            addr = newAddr;
++        }
++
++        private void ProtectRW(IntPtr addr, nint size)
++        {
++            RoundToPageBoundary(ref addr, ref size);
++            if (AndroidNative.Mprotect(addr, (nuint)size, AndroidNative.Protection.Read | AndroidNative.Protection.Write) != 0)
++            {
++                throw new Win32Exception(AndroidNative.Errno);
++            }
++        }
++
++        private void ProtectRWX(IntPtr addr, nint size)
++        {
++            RoundToPageBoundary(ref addr, ref size);
++            if (AndroidNative.Mprotect(addr, (nuint)size, AndroidNative.Protection.Read | AndroidNative.Protection.Write | AndroidNative.Protection.Execute) != 0)
++            {
++                throw new Win32Exception(AndroidNative.Errno);
++            }
++        }
++
++        private sealed class MmapPagedMemoryAllocator : PagedMemoryAllocator
++        {
++            public MmapPagedMemoryAllocator(nint pageSize)
++                : base(pageSize)
++            {
++            }
++
++            [SuppressMessage("Design", "CA1032:Implement standard exception constructors")]
++            [SuppressMessage("Design", "CA1064:Exceptions should be public",
++                Justification = "This is used exclusively internally as jank control flow because I'm lazy")]
++            private sealed class SyscallNotImplementedException : Exception { }
++
++            private static int PageProbePipeReadFD, PageProbePipeWriteFD;
++
++            [SuppressMessage("Design", "CA1065:Do not raise exceptions in unexpected locations",
++                Justification = "If the exception is thrown, the application is in an unrecoverable state. Methods on this type will not behave well.")]
++            [SuppressMessage("Performance", "CA1810:Initialize reference type static fields inline",
++                Justification = "There is no good way to inline the initialization here, and we want to make sure that the cctor runs before anything is done with the type.")]
++            static unsafe MmapPagedMemoryAllocator()
++            {
++                // Open a temporary pipe for page probes
++                // This pipe gets leaked, but eh
++                var pipefd = stackalloc int[2];
++                if (AndroidNative.Pipe2(pipefd, AndroidNative.PipeFlags.CloseOnExec) == -1)
++                {
++                    throw new Win32Exception(AndroidNative.Errno, "Failed to create pipe for page probes");
++                }
++
++                PageProbePipeReadFD = pipefd[0];
++                PageProbePipeWriteFD = pipefd[1];
++            }
++
++            public static unsafe bool PageAllocated(nint page)
++            {
++                byte garbage;
++                // TODO: Mincore isn't implemented in WSL, and always gives ENOSYS
++                if (AndroidNative.Mincore(page, 1, &garbage) == -1)
++                {
++                    var lastError = AndroidNative.Errno;
++                    if (lastError == 12)
++                    {  // ENOMEM, page is unallocated
++                        return false;
++                    }
++                    if (lastError == 38)
++                    { // ENOSYS, function not implemented
++                        // TODO: possibly implement /proc/self/maps parsing as a fallback
++                        throw new SyscallNotImplementedException();
++                    }
++                    throw new NotImplementedException($"Got unimplemented errno for mincore(2); errno = {lastError}");
++                }
++                return true;
++            }
++
++            public static unsafe bool PageReadable(nint page)
++            {
++                // Try to write into a pipe using the page as the source buffer
++                if (AndroidNative.Write(PageProbePipeWriteFD, page, 1) == -1)
++                {
++                    var lastError = AndroidNative.Errno;
++                    if (lastError == 14)
++                    {  // EFAULT, buf is not readable
++                        return false;
++                    }
++                    throw new NotImplementedException($"Got unimplemented errno for write(2); errno = {lastError}");
++                }
++
++                // Success - clean up the pipe
++                byte garbage;
++                if (AndroidNative.Read(PageProbePipeReadFD, new IntPtr(&garbage), 1) == -1)
++                {
++                    throw new Win32Exception("Failed to clean up page probe pipe after successful page probe");
++                }
++
++                return true;
++            }
++
++            private bool canTestPageAllocation = true;
++
++            protected override bool TryAllocateNewPage(AllocationRequest request, [MaybeNullWhen(false)] out IAllocatedMemory allocated)
++            {
++                var prot = request.Executable ? AndroidNative.Protection.Execute : AndroidNative.Protection.None;
++                prot |= AndroidNative.Protection.Read | AndroidNative.Protection.Write;
++
++                // mmap the page we found
++                var mmapPtr = AndroidNative.Mmap(IntPtr.Zero, (nuint)PageSize, prot, AndroidNative.MmapFlags.Private | AndroidNative.MmapFlags.Anonymous, -1, 0);
++                if (mmapPtr is 0 or -1)
++                {
++                    // fuck
++                    var errno = AndroidNative.Errno;
++                    MMDbgLog.Error($"Error creating allocation: {errno} {new Win32Exception(errno).Message}");
++                    allocated = null;
++                    return false;
++                }
++
++                // create a Page object for the newly mapped memory, even before deciding whether we succeeded or not
++                var page = new Page(this, mmapPtr, (uint)PageSize, request.Executable);
++                InsertAllocatedPage(page);
++
++                // for simplicity, we'll try to allocate out of the page before checking bounds
++                if (!page.TryAllocate((uint)request.Size, (uint)request.Alignment, out var pageAlloc))
++                {
++                    // huh???
++                    RegisterForCleanup(page);
++                    allocated = null;
++                    return false;
++                }
++
++                // we got an allocation!
++                allocated = pageAlloc;
++                return true;
++            }
++
++            protected override bool TryAllocateNewPage(
++                PositionedAllocationRequest request,
++                nint targetPage, nint lowPageBound, nint highPageBound,
++                [MaybeNullWhen(false)] out IAllocatedMemory allocated
++            )
++            {
++                if (!canTestPageAllocation)
++                {
++                    allocated = null;
++                    return false;
++                }
++
++                var prot = request.Base.Executable ? AndroidNative.Protection.Execute : AndroidNative.Protection.None;
++                prot |= AndroidNative.Protection.Read | AndroidNative.Protection.Write;
++
++                // number of pages needed to satisfy length requirements
++                var numPages = request.Base.Size / PageSize + 1;
++
++                // find the nearest unallocated page within our bounds
++                var low = targetPage - PageSize;
++                var high = targetPage;
++                nint ptr = -1;
++
++                try
++                {
++                    while (low >= lowPageBound || high <= highPageBound)
++                    {
++
++                        // check above the target page first
++                        if (high <= highPageBound)
++                        {
++                            for (nint i = 0; i < numPages; i++)
++                            {
++                                if (PageAllocated(high + PageSize * i))
++                                {
++                                    high += PageSize;
++                                    goto FailHigh;
++                                }
++                            }
++                            // all pages are unallocated, we're done
++                            ptr = high;
++                            break;
++                        }
++                        FailHigh:
++                        if (low >= lowPageBound)
++                        {
++                            for (nint i = 0; i < numPages; i++)
++                            {
++                                if (PageAllocated(low + PageSize * i))
++                                {
++                                    low -= PageSize;
++                                    goto FailLow;
++                                }
++                            }
++                            // all pages are unallocated, we're done
++                            ptr = low;
++                            break;
++                        }
++                        FailLow:
++                        { }
++                    }
++                }
++                catch (SyscallNotImplementedException)
++                {
++                    canTestPageAllocation = false;
++                    allocated = null;
++                    return false;
++                }
++
++                // unable to find a page within bounds
++                if (ptr == -1)
++                {
++                    allocated = null;
++                    return false;
++                }
++
++                // mmap the page we found
++                var mmapPtr = AndroidNative.Mmap(ptr, (nuint)PageSize, prot, AndroidNative.MmapFlags.Private | AndroidNative.MmapFlags.Anonymous | AndroidNative.MmapFlags.FixedNoReplace, -1, 0);
++                if (mmapPtr is 0 or -1)
++                {
++                    // fuck
++                    allocated = null;
++                    return false;
++                }
++
++                // create a Page object for the newly mapped memory, even before deciding whether we succeeded or not
++                var page = new Page(this, mmapPtr, (uint)PageSize, request.Base.Executable);
++                InsertAllocatedPage(page);
++
++                // for simplicity, we'll try to allocate out of the page before checking bounds
++                if (!page.TryAllocate((uint)request.Base.Size, (uint)request.Base.Alignment, out var pageAlloc))
++                {
++                    // huh???
++                    RegisterForCleanup(page);
++                    allocated = null;
++                    return false;
++                }
++
++                if ((nint)pageAlloc.BaseAddress < request.LowBound || (nint)pageAlloc.BaseAddress + pageAlloc.Size >= request.HighBound)
++                {
++                    // the allocation didn't land in bounds, fail out
++                    pageAlloc.Dispose(); // because this is the only allocation in the page, this auto-registers it for cleanup
++                    allocated = null;
++                    return false;
++                }
++
++                // we got an allocation!
++                allocated = pageAlloc;
++                return true;
++            }
++
++            protected override bool TryFreePage(Page page, [NotNullWhen(false)] out string? errorMsg)
++            {
++                var res = AndroidNative.Munmap(page.BaseAddr, page.Size);
++                if (res != 0)
++                {
++                    errorMsg = new Win32Exception(AndroidNative.Errno).Message;
++                    return false;
++                }
++                errorMsg = null;
++                return true;
++            }
++        }
++
++
++        public INativeExceptionHelper? NativeExceptionHelper => null;
++
++        [System.Runtime.InteropServices.DllImport("libmain.so", EntryPoint = "tml_monomod_jit_config11")]
++        private static extern IntPtr GetLauncherConfig(int abi);
++
++        public IntPtr GetNativeJitHookConfig(uint runtimeId, int runtimeMajMin)
++            => runtimeId == 0x436F7265 && runtimeMajMin == 110 ? GetLauncherConfig(runtimeMajMin) : IntPtr.Zero;
++
++        [System.Runtime.InteropServices.DllImport("libc.so", EntryPoint = "cacheflush")]
++        private static extern int CacheFlush(nint start, nint end, int flags);
++
++        public void FlushInstructionCache(IntPtr address, nuint size)
++        {
++            if (CacheFlush(address, address + (nint)size, 0) != 0)
++                throw new Win32Exception(AndroidNative.Errno);
++        }
++    }
++}
+diff --git a/src/MonoMod.Core/Platforms/Systems/SystemVABI.cs b/src/MonoMod.Core/Platforms/Systems/SystemVABI.cs
+index 27ddaad..a3f6f1e 100644
+--- a/src/MonoMod.Core/Platforms/Systems/SystemVABI.cs
++++ b/src/MonoMod.Core/Platforms/Systems/SystemVABI.cs
+@@ -1,4 +1,4 @@
+-﻿using MonoMod.Utils;
++using MonoMod.Utils;
+ using System;
+ using System.Reflection;
+ using System.Runtime.CompilerServices;
+@@ -27,6 +27,22 @@ namespace MonoMod.Core.Platforms.Systems
+             return TypeClassification.InRegister;
+         }
+ 
++        // Android armeabi-v7a uses the base AAPCS32 (softfp) calling convention.
++        // A fundamental 64-bit type can be returned in r0:r1. A composite
++        // larger than one word instead receives a hidden result address.
++        public static TypeClassification ClassifyAndroidARM(Type type, bool isReturn)
++        {
++            if (type.IsPrimitive || type.IsEnum)
++                return TypeClassification.InRegister;
++
++            var size = type.GetManagedSize();
++            if (isReturn)
++                return size <= 4 ? TypeClassification.InRegister : TypeClassification.ByReference;
++
++            // Arguments are copied by value and can straddle registers and stack.
++            return size <= 16 ? TypeClassification.InRegister : TypeClassification.OnStack;
++        }
++
+         public static TypeClassification ClassifyARM64(Type type, bool isReturn)
+         {
+             var totalSize = type.GetManagedSize();
+diff --git a/src/MonoMod.Core/Utils/BytePatternCollection.cs b/src/MonoMod.Core/Utils/BytePatternCollection.cs
+index 1e7e675..9e4bf7c 100644
+--- a/src/MonoMod.Core/Utils/BytePatternCollection.cs
++++ b/src/MonoMod.Core/Utils/BytePatternCollection.cs
+@@ -38,7 +38,7 @@ namespace MonoMod.Core.Utils
+             MinLength = minLength;
+             MaxMinLength = maxMinLength;
+             MaxAddressLength = maxAddrLength;
+-            Helpers.Assert(MinLength > 0);
++            Helpers.Assert(patterns.IsEmpty || MinLength > 0);
+             PossibleFirstBytes = GetPossibleFirstBytes();
+         }
+ 
+diff --git a/src/MonoMod.Core/packages.lock.json b/src/MonoMod.Core/packages.lock.json
+index 13d1f6f..2013260 100644
+--- a/src/MonoMod.Core/packages.lock.json
++++ b/src/MonoMod.Core/packages.lock.json
+@@ -1,1153 +1,7 @@
+ {
+   "version": 1,
+   "dependencies": {
+-    ".NETFramework,Version=v3.5": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.NETFramework.ReferenceAssemblies": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "vUc9Npcs14QsyOD01tnv/m8sQUnGTGOw1BCmKcv77LBJY7OxhJ+zJF7UD/sCL3lYNFuqmQEVlkfS4Quif6FyYg==",
+-        "dependencies": {
+-          "Microsoft.NETFramework.ReferenceAssemblies.net35": "1.0.3"
+-        }
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg=="
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.10.4, )",
+-        "resolved": "0.10.4",
+-        "contentHash": "BHukPf7zfXu+akTcFEAWvU4x3hVMMIDC+ihGAl/+8OozrY0f/ajrpuaSUf2Q3Xvgsge5NryvOkjtyhV5TNXoSg=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w=="
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "Microsoft.NETFramework.ReferenceAssemblies.net35": {
+-        "type": "Transitive",
+-        "resolved": "1.0.3",
+-        "contentHash": "Mhbr13IGgsW4AHj50uAiVNMPWdvUPWePRsI4x1NiTkhHUc4rqi9XvY5xxBC4d56bJypQbxAZ8bPuZIpz+TjBVQ=="
+-      },
+-      "monomod.utils": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.10.4, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )"
+-        }
+-      }
+-    },
+-    ".NETFramework,Version=v4.5.2": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.NETFramework.ReferenceAssemblies": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "vUc9Npcs14QsyOD01tnv/m8sQUnGTGOw1BCmKcv77LBJY7OxhJ+zJF7UD/sCL3lYNFuqmQEVlkfS4Quif6FyYg==",
+-        "dependencies": {
+-          "Microsoft.NETFramework.ReferenceAssemblies.net452": "1.0.3"
+-        }
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg=="
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0",
+-          "System.ValueTuple": "4.5.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w=="
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "Microsoft.NETFramework.ReferenceAssemblies.net452": {
+-        "type": "Transitive",
+-        "resolved": "1.0.3",
+-        "contentHash": "kuFOgilYbs29xENHlqQ6aJYa+t56u+OqHx85P7GYLVlo7HL3nsug9IQY2DoPgkOpZ2xb9btYV2EFK7Enll8S3A=="
+-      },
+-      "System.ValueTuple": {
+-        "type": "Transitive",
+-        "resolved": "4.5.0",
+-        "contentHash": "okurQJO6NRE/apDIP23ajJ0hpiNmJ+f0BwOlB/cSqTLQlw5upkf+5+96+iG2Jw40G1fCVCyPz/FhIABUjMR+RQ=="
+-      },
+-      "monomod.utils": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )"
+-        }
+-      }
+-    },
+-    ".NETStandard,Version=v2.0": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg==",
+-        "dependencies": {
+-          "Microsoft.Build.Tasks.Git": "10.0.402",
+-          "Microsoft.SourceLink.Common": "10.0.402",
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0",
+-          "System.Reflection.Emit.ILGeneration": "4.7.0",
+-          "System.Reflection.Emit.Lightweight": "4.7.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NETStandard.Library": {
+-        "type": "Direct",
+-        "requested": "[2.0.3, )",
+-        "resolved": "2.0.3",
+-        "contentHash": "st47PosZSHrjECdjeIzZQbzivYBJFv6P2nv4cj2ypdI204DO+vZ7l5raGMiX4eXMJ53RfOIg+/s4DHVZ54Nu2A==",
+-        "dependencies": {
+-          "Microsoft.NETCore.Platforms": "1.1.0"
+-        }
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+-        "dependencies": {
+-          "Readme": "1.2.0"
+-        }
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "System.Reflection.Emit.ILGeneration": {
+-        "type": "Direct",
+-        "requested": "[4.7.0, )",
+-        "resolved": "4.7.0",
+-        "contentHash": "AucBYo3DSI0IDxdUjKksBcQJXPHyoPyrCXYURW1WDsLI4M65Ar/goSHjdnHOAY9MiYDNKqDlIgaYm+zL2hA1KA=="
+-      },
+-      "System.Reflection.Emit.Lightweight": {
+-        "type": "Direct",
+-        "requested": "[4.7.0, )",
+-        "resolved": "4.7.0",
+-        "contentHash": "a4OLB4IITxAXJeV74MDx49Oq2+PsF6Sml54XAFv+2RyWwtDBcabzoxiiJRhdhx+gaohLh4hEGCLQyBozXoQPqA==",
+-        "dependencies": {
+-          "System.Reflection.Emit.ILGeneration": "4.7.0"
+-        }
+-      },
+-      "Microsoft.Build.Tasks.Git": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "k4TuSlseeYpFMIZP3X/MFHNKe+yNDIfVDlvu2ABiWaFWFQFwdsjqmoLTjtrD6YZ5vS2LT1TEZ9JT2kokfLdd0w==",
+-        "dependencies": {
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Microsoft.NETCore.Platforms": {
+-        "type": "Transitive",
+-        "resolved": "1.1.0",
+-        "contentHash": "kz0PEW2lhqygehI/d6XsPCQzD7ff7gUJaVGPVETX611eadGsA3A877GdSlU0LRVMCTH/+P3o2iDTak+S08V2+A=="
+-      },
+-      "Microsoft.SourceLink.Common": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "/GC+zNRas+lEu2sBUH1YJ7q/bzb5jrnCCpaQNHvMuwn3Uvq9eOZnjMH2Zd1C9e2cpbHmRwP9N/jSZK0ysdw73Q=="
+-      },
+-      "Readme": {
+-        "type": "Transitive",
+-        "resolved": "1.2.0",
+-        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+-      },
+-      "System.Buffers": {
+-        "type": "Transitive",
+-        "resolved": "4.6.1",
+-        "contentHash": "N8GXpmiLMtljq7gwvyS+1QvKT/W2J8sNAvx+HVg4NGmsG/H+2k/y9QI23auLJRterrzCiDH+IWAw4V/GPwsMlw=="
+-      },
+-      "System.IO.Hashing": {
+-        "type": "Transitive",
+-        "resolved": "10.0.13",
+-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw==",
+-        "dependencies": {
+-          "System.Buffers": "4.6.1",
+-          "System.Memory": "4.6.3"
+-        }
+-      },
+-      "System.Memory": {
+-        "type": "Transitive",
+-        "resolved": "4.6.3",
+-        "contentHash": "qdcDOgnFZY40+Q9876JUHnlHu7bosOHX8XISRoH94fwk6hgaeQGSgfZd8srWRZNt5bV9ZW2TljcegDNxsf+96A==",
+-        "dependencies": {
+-          "System.Buffers": "4.6.1",
+-          "System.Numerics.Vectors": "4.6.1",
+-          "System.Runtime.CompilerServices.Unsafe": "6.1.2"
+-        }
+-      },
+-      "System.Numerics.Vectors": {
+-        "type": "Transitive",
+-        "resolved": "4.6.1",
+-        "contentHash": "sQxefTnhagrhoq2ReR0D/6K0zJcr9Hrd6kikeXsA1I8kOCboTavcUC4r7TSfpKFeE163uMuxZcyfO1mGO3EN8Q=="
+-      },
+-      "System.Runtime.CompilerServices.Unsafe": {
+-        "type": "Transitive",
+-        "resolved": "6.1.2",
+-        "contentHash": "2hBr6zdbIBTDE3EhK7NSVNdX58uTK6iHW/P/Axmm9sl1xoGSLqDvMtpecn226TNwHByFokYwJmt/aQQNlO5CRw=="
+-      },
+-      "monomod.utils": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )",
+-          "System.Reflection.Emit.ILGeneration": "[4.7.0, )",
+-          "System.Reflection.Emit.Lightweight": "[4.7.0, )"
+-        }
+-      }
+-    },
+-    ".NETStandard,Version=v2.1": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg==",
+-        "dependencies": {
+-          "Microsoft.Build.Tasks.Git": "10.0.402",
+-          "Microsoft.SourceLink.Common": "10.0.402",
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+-        "dependencies": {
+-          "Readme": "1.2.0"
+-        }
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "System.Reflection.Emit.ILGeneration": {
+-        "type": "Direct",
+-        "requested": "[4.7.0, )",
+-        "resolved": "4.7.0",
+-        "contentHash": "AucBYo3DSI0IDxdUjKksBcQJXPHyoPyrCXYURW1WDsLI4M65Ar/goSHjdnHOAY9MiYDNKqDlIgaYm+zL2hA1KA=="
+-      },
+-      "System.Reflection.Emit.Lightweight": {
+-        "type": "Direct",
+-        "requested": "[4.7.0, )",
+-        "resolved": "4.7.0",
+-        "contentHash": "a4OLB4IITxAXJeV74MDx49Oq2+PsF6Sml54XAFv+2RyWwtDBcabzoxiiJRhdhx+gaohLh4hEGCLQyBozXoQPqA=="
+-      },
+-      "Microsoft.Build.Tasks.Git": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "k4TuSlseeYpFMIZP3X/MFHNKe+yNDIfVDlvu2ABiWaFWFQFwdsjqmoLTjtrD6YZ5vS2LT1TEZ9JT2kokfLdd0w==",
+-        "dependencies": {
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Microsoft.SourceLink.Common": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "/GC+zNRas+lEu2sBUH1YJ7q/bzb5jrnCCpaQNHvMuwn3Uvq9eOZnjMH2Zd1C9e2cpbHmRwP9N/jSZK0ysdw73Q=="
+-      },
+-      "Readme": {
+-        "type": "Transitive",
+-        "resolved": "1.2.0",
+-        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+-      },
+-      "System.IO.Hashing": {
+-        "type": "Transitive",
+-        "resolved": "10.0.13",
+-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw=="
+-      },
+-      "monomod.utils": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )"
+-        }
+-      }
+-    },
+-    "net10.0": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg==",
+-        "dependencies": {
+-          "Microsoft.Build.Tasks.Git": "10.0.402",
+-          "Microsoft.SourceLink.Common": "10.0.402",
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+-        "dependencies": {
+-          "Readme": "1.2.0"
+-        }
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "Microsoft.Build.Tasks.Git": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "k4TuSlseeYpFMIZP3X/MFHNKe+yNDIfVDlvu2ABiWaFWFQFwdsjqmoLTjtrD6YZ5vS2LT1TEZ9JT2kokfLdd0w==",
+-        "dependencies": {
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Microsoft.SourceLink.Common": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "/GC+zNRas+lEu2sBUH1YJ7q/bzb5jrnCCpaQNHvMuwn3Uvq9eOZnjMH2Zd1C9e2cpbHmRwP9N/jSZK0ysdw73Q=="
+-      },
+-      "Readme": {
+-        "type": "Transitive",
+-        "resolved": "1.2.0",
+-        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+-      },
+-      "System.IO.Hashing": {
+-        "type": "Transitive",
+-        "resolved": "10.0.13",
+-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw=="
+-      },
+-      "monomod.utils": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )"
+-        }
+-      }
+-    },
+-    "net11.0": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg==",
+-        "dependencies": {
+-          "Microsoft.Build.Tasks.Git": "10.0.402",
+-          "Microsoft.SourceLink.Common": "10.0.402",
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+-        "dependencies": {
+-          "Readme": "1.2.0"
+-        }
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "Microsoft.Build.Tasks.Git": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "k4TuSlseeYpFMIZP3X/MFHNKe+yNDIfVDlvu2ABiWaFWFQFwdsjqmoLTjtrD6YZ5vS2LT1TEZ9JT2kokfLdd0w==",
+-        "dependencies": {
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Microsoft.SourceLink.Common": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "/GC+zNRas+lEu2sBUH1YJ7q/bzb5jrnCCpaQNHvMuwn3Uvq9eOZnjMH2Zd1C9e2cpbHmRwP9N/jSZK0ysdw73Q=="
+-      },
+-      "Readme": {
+-        "type": "Transitive",
+-        "resolved": "1.2.0",
+-        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+-      },
+-      "System.IO.Hashing": {
+-        "type": "Transitive",
+-        "resolved": "10.0.13",
+-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw=="
+-      },
+-      "monomod.utils": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )"
+-        }
+-      }
+-    },
+-    ".NETCoreApp,Version=v5.0": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg==",
+-        "dependencies": {
+-          "Microsoft.Build.Tasks.Git": "10.0.402",
+-          "Microsoft.SourceLink.Common": "10.0.402",
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+-        "dependencies": {
+-          "Readme": "1.2.0"
+-        }
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "Microsoft.Build.Tasks.Git": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "k4TuSlseeYpFMIZP3X/MFHNKe+yNDIfVDlvu2ABiWaFWFQFwdsjqmoLTjtrD6YZ5vS2LT1TEZ9JT2kokfLdd0w==",
+-        "dependencies": {
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Microsoft.SourceLink.Common": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "/GC+zNRas+lEu2sBUH1YJ7q/bzb5jrnCCpaQNHvMuwn3Uvq9eOZnjMH2Zd1C9e2cpbHmRwP9N/jSZK0ysdw73Q=="
+-      },
+-      "Readme": {
+-        "type": "Transitive",
+-        "resolved": "1.2.0",
+-        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+-      },
+-      "System.IO.Hashing": {
+-        "type": "Transitive",
+-        "resolved": "10.0.13",
+-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw=="
+-      },
+-      "monomod.utils": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )"
+-        }
+-      }
+-    },
+-    "net6.0": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg==",
+-        "dependencies": {
+-          "Microsoft.Build.Tasks.Git": "10.0.402",
+-          "Microsoft.SourceLink.Common": "10.0.402",
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+-        "dependencies": {
+-          "Readme": "1.2.0"
+-        }
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "Microsoft.Build.Tasks.Git": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "k4TuSlseeYpFMIZP3X/MFHNKe+yNDIfVDlvu2ABiWaFWFQFwdsjqmoLTjtrD6YZ5vS2LT1TEZ9JT2kokfLdd0w==",
+-        "dependencies": {
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Microsoft.SourceLink.Common": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "/GC+zNRas+lEu2sBUH1YJ7q/bzb5jrnCCpaQNHvMuwn3Uvq9eOZnjMH2Zd1C9e2cpbHmRwP9N/jSZK0ysdw73Q=="
+-      },
+-      "Readme": {
+-        "type": "Transitive",
+-        "resolved": "1.2.0",
+-        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+-      },
+-      "System.IO.Hashing": {
+-        "type": "Transitive",
+-        "resolved": "10.0.13",
+-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw=="
+-      },
+-      "monomod.utils": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )"
+-        }
+-      }
+-    },
+-    "net7.0": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg==",
+-        "dependencies": {
+-          "Microsoft.Build.Tasks.Git": "10.0.402",
+-          "Microsoft.SourceLink.Common": "10.0.402",
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+-        "dependencies": {
+-          "Readme": "1.2.0"
+-        }
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "Microsoft.Build.Tasks.Git": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "k4TuSlseeYpFMIZP3X/MFHNKe+yNDIfVDlvu2ABiWaFWFQFwdsjqmoLTjtrD6YZ5vS2LT1TEZ9JT2kokfLdd0w==",
+-        "dependencies": {
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Microsoft.SourceLink.Common": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "/GC+zNRas+lEu2sBUH1YJ7q/bzb5jrnCCpaQNHvMuwn3Uvq9eOZnjMH2Zd1C9e2cpbHmRwP9N/jSZK0ysdw73Q=="
+-      },
+-      "Readme": {
+-        "type": "Transitive",
+-        "resolved": "1.2.0",
+-        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+-      },
+-      "System.IO.Hashing": {
+-        "type": "Transitive",
+-        "resolved": "10.0.13",
+-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw=="
+-      },
+-      "monomod.utils": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )"
+-        }
+-      }
+-    },
+-    "net8.0": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg==",
+-        "dependencies": {
+-          "Microsoft.Build.Tasks.Git": "10.0.402",
+-          "Microsoft.SourceLink.Common": "10.0.402",
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+-        "dependencies": {
+-          "Readme": "1.2.0"
+-        }
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "Microsoft.Build.Tasks.Git": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "k4TuSlseeYpFMIZP3X/MFHNKe+yNDIfVDlvu2ABiWaFWFQFwdsjqmoLTjtrD6YZ5vS2LT1TEZ9JT2kokfLdd0w==",
+-        "dependencies": {
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Microsoft.SourceLink.Common": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "/GC+zNRas+lEu2sBUH1YJ7q/bzb5jrnCCpaQNHvMuwn3Uvq9eOZnjMH2Zd1C9e2cpbHmRwP9N/jSZK0ysdw73Q=="
+-      },
+-      "Readme": {
+-        "type": "Transitive",
+-        "resolved": "1.2.0",
+-        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+-      },
+-      "System.IO.Hashing": {
+-        "type": "Transitive",
+-        "resolved": "10.0.13",
+-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw=="
+-      },
+-      "monomod.utils": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )"
+-        }
+-      }
+-    },
+-    "net9.0": {
++    "net11.0": {
+       "DotNet.ReproducibleBuilds": {
+         "type": "Direct",
+         "requested": "[2.0.5, )",
+diff --git a/src/MonoMod.RuntimeDetour/packages.lock.json b/src/MonoMod.RuntimeDetour/packages.lock.json
+index fdf066f..775bae8 100644
+--- a/src/MonoMod.RuntimeDetour/packages.lock.json
++++ b/src/MonoMod.RuntimeDetour/packages.lock.json
+@@ -1,1245 +1,7 @@
+ {
+   "version": 1,
+   "dependencies": {
+-    ".NETFramework,Version=v3.5": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.NETFramework.ReferenceAssemblies": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "vUc9Npcs14QsyOD01tnv/m8sQUnGTGOw1BCmKcv77LBJY7OxhJ+zJF7UD/sCL3lYNFuqmQEVlkfS4Quif6FyYg==",
+-        "dependencies": {
+-          "Microsoft.NETFramework.ReferenceAssemblies.net35": "1.0.3"
+-        }
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg=="
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.10.4, )",
+-        "resolved": "0.10.4",
+-        "contentHash": "BHukPf7zfXu+akTcFEAWvU4x3hVMMIDC+ihGAl/+8OozrY0f/ajrpuaSUf2Q3Xvgsge5NryvOkjtyhV5TNXoSg=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w=="
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "Microsoft.NETFramework.ReferenceAssemblies.net35": {
+-        "type": "Transitive",
+-        "resolved": "1.0.3",
+-        "contentHash": "Mhbr13IGgsW4AHj50uAiVNMPWdvUPWePRsI4x1NiTkhHUc4rqi9XvY5xxBC4d56bJypQbxAZ8bPuZIpz+TjBVQ=="
+-      },
+-      "monomod.core": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.10.4, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )",
+-          "MonoMod.Utils": "[25.1.0-alpha.dev, )"
+-        }
+-      },
+-      "monomod.utils": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.10.4, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )"
+-        }
+-      }
+-    },
+-    ".NETFramework,Version=v4.5.2": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.NETFramework.ReferenceAssemblies": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "vUc9Npcs14QsyOD01tnv/m8sQUnGTGOw1BCmKcv77LBJY7OxhJ+zJF7UD/sCL3lYNFuqmQEVlkfS4Quif6FyYg==",
+-        "dependencies": {
+-          "Microsoft.NETFramework.ReferenceAssemblies.net452": "1.0.3"
+-        }
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg=="
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0",
+-          "System.ValueTuple": "4.5.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w=="
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "Microsoft.NETFramework.ReferenceAssemblies.net452": {
+-        "type": "Transitive",
+-        "resolved": "1.0.3",
+-        "contentHash": "kuFOgilYbs29xENHlqQ6aJYa+t56u+OqHx85P7GYLVlo7HL3nsug9IQY2DoPgkOpZ2xb9btYV2EFK7Enll8S3A=="
+-      },
+-      "System.ValueTuple": {
+-        "type": "Transitive",
+-        "resolved": "4.5.0",
+-        "contentHash": "okurQJO6NRE/apDIP23ajJ0hpiNmJ+f0BwOlB/cSqTLQlw5upkf+5+96+iG2Jw40G1fCVCyPz/FhIABUjMR+RQ=="
+-      },
+-      "monomod.core": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )",
+-          "MonoMod.Utils": "[25.1.0-alpha.dev, )"
+-        }
+-      },
+-      "monomod.utils": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )"
+-        }
+-      }
+-    },
+-    ".NETStandard,Version=v2.0": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg==",
+-        "dependencies": {
+-          "Microsoft.Build.Tasks.Git": "10.0.402",
+-          "Microsoft.SourceLink.Common": "10.0.402",
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0",
+-          "System.Reflection.Emit.ILGeneration": "4.7.0",
+-          "System.Reflection.Emit.Lightweight": "4.7.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NETStandard.Library": {
+-        "type": "Direct",
+-        "requested": "[2.0.3, )",
+-        "resolved": "2.0.3",
+-        "contentHash": "st47PosZSHrjECdjeIzZQbzivYBJFv6P2nv4cj2ypdI204DO+vZ7l5raGMiX4eXMJ53RfOIg+/s4DHVZ54Nu2A==",
+-        "dependencies": {
+-          "Microsoft.NETCore.Platforms": "1.1.0"
+-        }
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+-        "dependencies": {
+-          "Readme": "1.2.0"
+-        }
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "System.Reflection.Emit.ILGeneration": {
+-        "type": "Direct",
+-        "requested": "[4.7.0, )",
+-        "resolved": "4.7.0",
+-        "contentHash": "AucBYo3DSI0IDxdUjKksBcQJXPHyoPyrCXYURW1WDsLI4M65Ar/goSHjdnHOAY9MiYDNKqDlIgaYm+zL2hA1KA=="
+-      },
+-      "System.Reflection.Emit.Lightweight": {
+-        "type": "Direct",
+-        "requested": "[4.7.0, )",
+-        "resolved": "4.7.0",
+-        "contentHash": "a4OLB4IITxAXJeV74MDx49Oq2+PsF6Sml54XAFv+2RyWwtDBcabzoxiiJRhdhx+gaohLh4hEGCLQyBozXoQPqA==",
+-        "dependencies": {
+-          "System.Reflection.Emit.ILGeneration": "4.7.0"
+-        }
+-      },
+-      "Microsoft.Build.Tasks.Git": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "k4TuSlseeYpFMIZP3X/MFHNKe+yNDIfVDlvu2ABiWaFWFQFwdsjqmoLTjtrD6YZ5vS2LT1TEZ9JT2kokfLdd0w==",
+-        "dependencies": {
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Microsoft.NETCore.Platforms": {
+-        "type": "Transitive",
+-        "resolved": "1.1.0",
+-        "contentHash": "kz0PEW2lhqygehI/d6XsPCQzD7ff7gUJaVGPVETX611eadGsA3A877GdSlU0LRVMCTH/+P3o2iDTak+S08V2+A=="
+-      },
+-      "Microsoft.SourceLink.Common": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "/GC+zNRas+lEu2sBUH1YJ7q/bzb5jrnCCpaQNHvMuwn3Uvq9eOZnjMH2Zd1C9e2cpbHmRwP9N/jSZK0ysdw73Q=="
+-      },
+-      "Readme": {
+-        "type": "Transitive",
+-        "resolved": "1.2.0",
+-        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+-      },
+-      "System.Buffers": {
+-        "type": "Transitive",
+-        "resolved": "4.6.1",
+-        "contentHash": "N8GXpmiLMtljq7gwvyS+1QvKT/W2J8sNAvx+HVg4NGmsG/H+2k/y9QI23auLJRterrzCiDH+IWAw4V/GPwsMlw=="
+-      },
+-      "System.IO.Hashing": {
+-        "type": "Transitive",
+-        "resolved": "10.0.13",
+-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw==",
+-        "dependencies": {
+-          "System.Buffers": "4.6.1",
+-          "System.Memory": "4.6.3"
+-        }
+-      },
+-      "System.Memory": {
+-        "type": "Transitive",
+-        "resolved": "4.6.3",
+-        "contentHash": "qdcDOgnFZY40+Q9876JUHnlHu7bosOHX8XISRoH94fwk6hgaeQGSgfZd8srWRZNt5bV9ZW2TljcegDNxsf+96A==",
+-        "dependencies": {
+-          "System.Buffers": "4.6.1",
+-          "System.Numerics.Vectors": "4.6.1",
+-          "System.Runtime.CompilerServices.Unsafe": "6.1.2"
+-        }
+-      },
+-      "System.Numerics.Vectors": {
+-        "type": "Transitive",
+-        "resolved": "4.6.1",
+-        "contentHash": "sQxefTnhagrhoq2ReR0D/6K0zJcr9Hrd6kikeXsA1I8kOCboTavcUC4r7TSfpKFeE163uMuxZcyfO1mGO3EN8Q=="
+-      },
+-      "System.Runtime.CompilerServices.Unsafe": {
+-        "type": "Transitive",
+-        "resolved": "6.1.2",
+-        "contentHash": "2hBr6zdbIBTDE3EhK7NSVNdX58uTK6iHW/P/Axmm9sl1xoGSLqDvMtpecn226TNwHByFokYwJmt/aQQNlO5CRw=="
+-      },
+-      "monomod.core": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )",
+-          "MonoMod.Utils": "[25.1.0-alpha.dev, )",
+-          "System.Reflection.Emit.ILGeneration": "[4.7.0, )",
+-          "System.Reflection.Emit.Lightweight": "[4.7.0, )"
+-        }
+-      },
+-      "monomod.utils": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )",
+-          "System.Reflection.Emit.ILGeneration": "[4.7.0, )",
+-          "System.Reflection.Emit.Lightweight": "[4.7.0, )"
+-        }
+-      }
+-    },
+-    ".NETStandard,Version=v2.1": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg==",
+-        "dependencies": {
+-          "Microsoft.Build.Tasks.Git": "10.0.402",
+-          "Microsoft.SourceLink.Common": "10.0.402",
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+-        "dependencies": {
+-          "Readme": "1.2.0"
+-        }
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "System.Reflection.Emit.ILGeneration": {
+-        "type": "Direct",
+-        "requested": "[4.7.0, )",
+-        "resolved": "4.7.0",
+-        "contentHash": "AucBYo3DSI0IDxdUjKksBcQJXPHyoPyrCXYURW1WDsLI4M65Ar/goSHjdnHOAY9MiYDNKqDlIgaYm+zL2hA1KA=="
+-      },
+-      "System.Reflection.Emit.Lightweight": {
+-        "type": "Direct",
+-        "requested": "[4.7.0, )",
+-        "resolved": "4.7.0",
+-        "contentHash": "a4OLB4IITxAXJeV74MDx49Oq2+PsF6Sml54XAFv+2RyWwtDBcabzoxiiJRhdhx+gaohLh4hEGCLQyBozXoQPqA=="
+-      },
+-      "Microsoft.Build.Tasks.Git": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "k4TuSlseeYpFMIZP3X/MFHNKe+yNDIfVDlvu2ABiWaFWFQFwdsjqmoLTjtrD6YZ5vS2LT1TEZ9JT2kokfLdd0w==",
+-        "dependencies": {
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Microsoft.SourceLink.Common": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "/GC+zNRas+lEu2sBUH1YJ7q/bzb5jrnCCpaQNHvMuwn3Uvq9eOZnjMH2Zd1C9e2cpbHmRwP9N/jSZK0ysdw73Q=="
+-      },
+-      "Readme": {
+-        "type": "Transitive",
+-        "resolved": "1.2.0",
+-        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+-      },
+-      "System.IO.Hashing": {
+-        "type": "Transitive",
+-        "resolved": "10.0.13",
+-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw=="
+-      },
+-      "monomod.core": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )",
+-          "MonoMod.Utils": "[25.1.0-alpha.dev, )"
+-        }
+-      },
+-      "monomod.utils": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )"
+-        }
+-      }
+-    },
+-    "net10.0": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg==",
+-        "dependencies": {
+-          "Microsoft.Build.Tasks.Git": "10.0.402",
+-          "Microsoft.SourceLink.Common": "10.0.402",
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+-        "dependencies": {
+-          "Readme": "1.2.0"
+-        }
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "Microsoft.Build.Tasks.Git": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "k4TuSlseeYpFMIZP3X/MFHNKe+yNDIfVDlvu2ABiWaFWFQFwdsjqmoLTjtrD6YZ5vS2LT1TEZ9JT2kokfLdd0w==",
+-        "dependencies": {
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Microsoft.SourceLink.Common": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "/GC+zNRas+lEu2sBUH1YJ7q/bzb5jrnCCpaQNHvMuwn3Uvq9eOZnjMH2Zd1C9e2cpbHmRwP9N/jSZK0ysdw73Q=="
+-      },
+-      "Readme": {
+-        "type": "Transitive",
+-        "resolved": "1.2.0",
+-        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+-      },
+-      "System.IO.Hashing": {
+-        "type": "Transitive",
+-        "resolved": "10.0.13",
+-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw=="
+-      },
+-      "monomod.core": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )",
+-          "MonoMod.Utils": "[25.1.0-alpha.dev, )"
+-        }
+-      },
+-      "monomod.utils": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )"
+-        }
+-      }
+-    },
+-    "net11.0": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg==",
+-        "dependencies": {
+-          "Microsoft.Build.Tasks.Git": "10.0.402",
+-          "Microsoft.SourceLink.Common": "10.0.402",
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+-        "dependencies": {
+-          "Readme": "1.2.0"
+-        }
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "Microsoft.Build.Tasks.Git": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "k4TuSlseeYpFMIZP3X/MFHNKe+yNDIfVDlvu2ABiWaFWFQFwdsjqmoLTjtrD6YZ5vS2LT1TEZ9JT2kokfLdd0w==",
+-        "dependencies": {
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Microsoft.SourceLink.Common": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "/GC+zNRas+lEu2sBUH1YJ7q/bzb5jrnCCpaQNHvMuwn3Uvq9eOZnjMH2Zd1C9e2cpbHmRwP9N/jSZK0ysdw73Q=="
+-      },
+-      "Readme": {
+-        "type": "Transitive",
+-        "resolved": "1.2.0",
+-        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+-      },
+-      "System.IO.Hashing": {
+-        "type": "Transitive",
+-        "resolved": "10.0.13",
+-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw=="
+-      },
+-      "monomod.core": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )",
+-          "MonoMod.Utils": "[25.1.0-alpha.dev, )"
+-        }
+-      },
+-      "monomod.utils": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )"
+-        }
+-      }
+-    },
+-    ".NETCoreApp,Version=v5.0": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg==",
+-        "dependencies": {
+-          "Microsoft.Build.Tasks.Git": "10.0.402",
+-          "Microsoft.SourceLink.Common": "10.0.402",
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+-        "dependencies": {
+-          "Readme": "1.2.0"
+-        }
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "Microsoft.Build.Tasks.Git": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "k4TuSlseeYpFMIZP3X/MFHNKe+yNDIfVDlvu2ABiWaFWFQFwdsjqmoLTjtrD6YZ5vS2LT1TEZ9JT2kokfLdd0w==",
+-        "dependencies": {
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Microsoft.SourceLink.Common": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "/GC+zNRas+lEu2sBUH1YJ7q/bzb5jrnCCpaQNHvMuwn3Uvq9eOZnjMH2Zd1C9e2cpbHmRwP9N/jSZK0ysdw73Q=="
+-      },
+-      "Readme": {
+-        "type": "Transitive",
+-        "resolved": "1.2.0",
+-        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+-      },
+-      "System.IO.Hashing": {
+-        "type": "Transitive",
+-        "resolved": "10.0.13",
+-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw=="
+-      },
+-      "monomod.core": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )",
+-          "MonoMod.Utils": "[25.1.0-alpha.dev, )"
+-        }
+-      },
+-      "monomod.utils": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )"
+-        }
+-      }
+-    },
+-    "net6.0": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg==",
+-        "dependencies": {
+-          "Microsoft.Build.Tasks.Git": "10.0.402",
+-          "Microsoft.SourceLink.Common": "10.0.402",
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+-        "dependencies": {
+-          "Readme": "1.2.0"
+-        }
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "Microsoft.Build.Tasks.Git": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "k4TuSlseeYpFMIZP3X/MFHNKe+yNDIfVDlvu2ABiWaFWFQFwdsjqmoLTjtrD6YZ5vS2LT1TEZ9JT2kokfLdd0w==",
+-        "dependencies": {
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Microsoft.SourceLink.Common": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "/GC+zNRas+lEu2sBUH1YJ7q/bzb5jrnCCpaQNHvMuwn3Uvq9eOZnjMH2Zd1C9e2cpbHmRwP9N/jSZK0ysdw73Q=="
+-      },
+-      "Readme": {
+-        "type": "Transitive",
+-        "resolved": "1.2.0",
+-        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+-      },
+-      "System.IO.Hashing": {
+-        "type": "Transitive",
+-        "resolved": "10.0.13",
+-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw=="
+-      },
+-      "monomod.core": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )",
+-          "MonoMod.Utils": "[25.1.0-alpha.dev, )"
+-        }
+-      },
+-      "monomod.utils": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )"
+-        }
+-      }
+-    },
+-    "net7.0": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg==",
+-        "dependencies": {
+-          "Microsoft.Build.Tasks.Git": "10.0.402",
+-          "Microsoft.SourceLink.Common": "10.0.402",
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+-        "dependencies": {
+-          "Readme": "1.2.0"
+-        }
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "Microsoft.Build.Tasks.Git": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "k4TuSlseeYpFMIZP3X/MFHNKe+yNDIfVDlvu2ABiWaFWFQFwdsjqmoLTjtrD6YZ5vS2LT1TEZ9JT2kokfLdd0w==",
+-        "dependencies": {
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Microsoft.SourceLink.Common": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "/GC+zNRas+lEu2sBUH1YJ7q/bzb5jrnCCpaQNHvMuwn3Uvq9eOZnjMH2Zd1C9e2cpbHmRwP9N/jSZK0ysdw73Q=="
+-      },
+-      "Readme": {
+-        "type": "Transitive",
+-        "resolved": "1.2.0",
+-        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+-      },
+-      "System.IO.Hashing": {
+-        "type": "Transitive",
+-        "resolved": "10.0.13",
+-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw=="
+-      },
+-      "monomod.core": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )",
+-          "MonoMod.Utils": "[25.1.0-alpha.dev, )"
+-        }
+-      },
+-      "monomod.utils": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )"
+-        }
+-      }
+-    },
+-    "net8.0": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg==",
+-        "dependencies": {
+-          "Microsoft.Build.Tasks.Git": "10.0.402",
+-          "Microsoft.SourceLink.Common": "10.0.402",
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+-        "dependencies": {
+-          "Readme": "1.2.0"
+-        }
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "Microsoft.Build.Tasks.Git": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "k4TuSlseeYpFMIZP3X/MFHNKe+yNDIfVDlvu2ABiWaFWFQFwdsjqmoLTjtrD6YZ5vS2LT1TEZ9JT2kokfLdd0w==",
+-        "dependencies": {
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Microsoft.SourceLink.Common": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "/GC+zNRas+lEu2sBUH1YJ7q/bzb5jrnCCpaQNHvMuwn3Uvq9eOZnjMH2Zd1C9e2cpbHmRwP9N/jSZK0ysdw73Q=="
+-      },
+-      "Readme": {
+-        "type": "Transitive",
+-        "resolved": "1.2.0",
+-        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+-      },
+-      "System.IO.Hashing": {
+-        "type": "Transitive",
+-        "resolved": "10.0.13",
+-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw=="
+-      },
+-      "monomod.core": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )",
+-          "MonoMod.Utils": "[25.1.0-alpha.dev, )"
+-        }
+-      },
+-      "monomod.utils": {
+-        "type": "Project",
+-        "dependencies": {
+-          "Mono.Cecil": "[0.11.6, )",
+-          "MonoMod.Backports": "[1.1.2, )",
+-          "MonoMod.ILHelpers": "[1.1.0, )"
+-        }
+-      }
+-    },
+-    "net9.0": {
++    "net11.0": {
+       "DotNet.ReproducibleBuilds": {
+         "type": "Direct",
+         "requested": "[2.0.5, )",
+diff --git a/src/MonoMod.Utils/PlatformDetection.cs b/src/MonoMod.Utils/PlatformDetection.cs
+index 3089b5d..071d0b4 100644
+--- a/src/MonoMod.Utils/PlatformDetection.cs
++++ b/src/MonoMod.Utils/PlatformDetection.cs
+@@ -1,4 +1,4 @@
+-﻿using System;
++using System;
+ using System.ComponentModel;
+ using System.Diagnostics.CodeAnalysis;
+ using System.IO;
+@@ -84,6 +84,10 @@ namespace MonoMod.Utils
+ 
+         private static (OSKind OS, ArchitectureKind Arch) DetectPlatformInfo()
+         {
++#if NET5_0_OR_GREATER
++            if (OperatingSystem.IsAndroid() && RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm)
++                return (OSKind.Android, ArchitectureKind.Arm);
++#endif
+             var os = OSKind.Unknown;
+             var arch = ArchitectureKind.Unknown;
+ 
+diff --git a/src/MonoMod.Utils/packages.lock.json b/src/MonoMod.Utils/packages.lock.json
+index c8472c1..5ed3d75 100644
+--- a/src/MonoMod.Utils/packages.lock.json
++++ b/src/MonoMod.Utils/packages.lock.json
+@@ -1,1071 +1,7 @@
+ {
+   "version": 1,
+   "dependencies": {
+-    ".NETFramework,Version=v3.5": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.NETFramework.ReferenceAssemblies": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "vUc9Npcs14QsyOD01tnv/m8sQUnGTGOw1BCmKcv77LBJY7OxhJ+zJF7UD/sCL3lYNFuqmQEVlkfS4Quif6FyYg==",
+-        "dependencies": {
+-          "Microsoft.NETFramework.ReferenceAssemblies.net35": "1.0.3"
+-        }
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg=="
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.10.4, )",
+-        "resolved": "0.10.4",
+-        "contentHash": "BHukPf7zfXu+akTcFEAWvU4x3hVMMIDC+ihGAl/+8OozrY0f/ajrpuaSUf2Q3Xvgsge5NryvOkjtyhV5TNXoSg=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w=="
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "Microsoft.NETFramework.ReferenceAssemblies.net35": {
+-        "type": "Transitive",
+-        "resolved": "1.0.3",
+-        "contentHash": "Mhbr13IGgsW4AHj50uAiVNMPWdvUPWePRsI4x1NiTkhHUc4rqi9XvY5xxBC4d56bJypQbxAZ8bPuZIpz+TjBVQ=="
+-      }
+-    },
+-    ".NETFramework,Version=v4.5.2": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.NETFramework.ReferenceAssemblies": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "vUc9Npcs14QsyOD01tnv/m8sQUnGTGOw1BCmKcv77LBJY7OxhJ+zJF7UD/sCL3lYNFuqmQEVlkfS4Quif6FyYg==",
+-        "dependencies": {
+-          "Microsoft.NETFramework.ReferenceAssemblies.net452": "1.0.3"
+-        }
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg=="
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0",
+-          "System.ValueTuple": "4.5.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w=="
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "Microsoft.NETFramework.ReferenceAssemblies.net452": {
+-        "type": "Transitive",
+-        "resolved": "1.0.3",
+-        "contentHash": "kuFOgilYbs29xENHlqQ6aJYa+t56u+OqHx85P7GYLVlo7HL3nsug9IQY2DoPgkOpZ2xb9btYV2EFK7Enll8S3A=="
+-      },
+-      "System.ValueTuple": {
+-        "type": "Transitive",
+-        "resolved": "4.5.0",
+-        "contentHash": "okurQJO6NRE/apDIP23ajJ0hpiNmJ+f0BwOlB/cSqTLQlw5upkf+5+96+iG2Jw40G1fCVCyPz/FhIABUjMR+RQ=="
+-      }
+-    },
+-    ".NETStandard,Version=v2.0": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg==",
+-        "dependencies": {
+-          "Microsoft.Build.Tasks.Git": "10.0.402",
+-          "Microsoft.SourceLink.Common": "10.0.402",
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0",
+-          "System.Reflection.Emit.ILGeneration": "4.7.0",
+-          "System.Reflection.Emit.Lightweight": "4.7.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NETStandard.Library": {
+-        "type": "Direct",
+-        "requested": "[2.0.3, )",
+-        "resolved": "2.0.3",
+-        "contentHash": "st47PosZSHrjECdjeIzZQbzivYBJFv6P2nv4cj2ypdI204DO+vZ7l5raGMiX4eXMJ53RfOIg+/s4DHVZ54Nu2A==",
+-        "dependencies": {
+-          "Microsoft.NETCore.Platforms": "1.1.0"
+-        }
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+-        "dependencies": {
+-          "Readme": "1.2.0"
+-        }
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "System.Reflection.Emit.ILGeneration": {
+-        "type": "Direct",
+-        "requested": "[4.7.0, )",
+-        "resolved": "4.7.0",
+-        "contentHash": "AucBYo3DSI0IDxdUjKksBcQJXPHyoPyrCXYURW1WDsLI4M65Ar/goSHjdnHOAY9MiYDNKqDlIgaYm+zL2hA1KA=="
+-      },
+-      "System.Reflection.Emit.Lightweight": {
+-        "type": "Direct",
+-        "requested": "[4.7.0, )",
+-        "resolved": "4.7.0",
+-        "contentHash": "a4OLB4IITxAXJeV74MDx49Oq2+PsF6Sml54XAFv+2RyWwtDBcabzoxiiJRhdhx+gaohLh4hEGCLQyBozXoQPqA==",
+-        "dependencies": {
+-          "System.Reflection.Emit.ILGeneration": "4.7.0"
+-        }
+-      },
+-      "Microsoft.Build.Tasks.Git": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "k4TuSlseeYpFMIZP3X/MFHNKe+yNDIfVDlvu2ABiWaFWFQFwdsjqmoLTjtrD6YZ5vS2LT1TEZ9JT2kokfLdd0w==",
+-        "dependencies": {
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Microsoft.NETCore.Platforms": {
+-        "type": "Transitive",
+-        "resolved": "1.1.0",
+-        "contentHash": "kz0PEW2lhqygehI/d6XsPCQzD7ff7gUJaVGPVETX611eadGsA3A877GdSlU0LRVMCTH/+P3o2iDTak+S08V2+A=="
+-      },
+-      "Microsoft.SourceLink.Common": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "/GC+zNRas+lEu2sBUH1YJ7q/bzb5jrnCCpaQNHvMuwn3Uvq9eOZnjMH2Zd1C9e2cpbHmRwP9N/jSZK0ysdw73Q=="
+-      },
+-      "Readme": {
+-        "type": "Transitive",
+-        "resolved": "1.2.0",
+-        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+-      },
+-      "System.Buffers": {
+-        "type": "Transitive",
+-        "resolved": "4.6.1",
+-        "contentHash": "N8GXpmiLMtljq7gwvyS+1QvKT/W2J8sNAvx+HVg4NGmsG/H+2k/y9QI23auLJRterrzCiDH+IWAw4V/GPwsMlw=="
+-      },
+-      "System.IO.Hashing": {
+-        "type": "Transitive",
+-        "resolved": "10.0.13",
+-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw==",
+-        "dependencies": {
+-          "System.Buffers": "4.6.1",
+-          "System.Memory": "4.6.3"
+-        }
+-      },
+-      "System.Memory": {
+-        "type": "Transitive",
+-        "resolved": "4.6.3",
+-        "contentHash": "qdcDOgnFZY40+Q9876JUHnlHu7bosOHX8XISRoH94fwk6hgaeQGSgfZd8srWRZNt5bV9ZW2TljcegDNxsf+96A==",
+-        "dependencies": {
+-          "System.Buffers": "4.6.1",
+-          "System.Numerics.Vectors": "4.6.1",
+-          "System.Runtime.CompilerServices.Unsafe": "6.1.2"
+-        }
+-      },
+-      "System.Numerics.Vectors": {
+-        "type": "Transitive",
+-        "resolved": "4.6.1",
+-        "contentHash": "sQxefTnhagrhoq2ReR0D/6K0zJcr9Hrd6kikeXsA1I8kOCboTavcUC4r7TSfpKFeE163uMuxZcyfO1mGO3EN8Q=="
+-      },
+-      "System.Runtime.CompilerServices.Unsafe": {
+-        "type": "Transitive",
+-        "resolved": "6.1.2",
+-        "contentHash": "2hBr6zdbIBTDE3EhK7NSVNdX58uTK6iHW/P/Axmm9sl1xoGSLqDvMtpecn226TNwHByFokYwJmt/aQQNlO5CRw=="
+-      }
+-    },
+-    ".NETStandard,Version=v2.1": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg==",
+-        "dependencies": {
+-          "Microsoft.Build.Tasks.Git": "10.0.402",
+-          "Microsoft.SourceLink.Common": "10.0.402",
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+-        "dependencies": {
+-          "Readme": "1.2.0"
+-        }
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "System.Reflection.Emit.ILGeneration": {
+-        "type": "Direct",
+-        "requested": "[4.7.0, )",
+-        "resolved": "4.7.0",
+-        "contentHash": "AucBYo3DSI0IDxdUjKksBcQJXPHyoPyrCXYURW1WDsLI4M65Ar/goSHjdnHOAY9MiYDNKqDlIgaYm+zL2hA1KA=="
+-      },
+-      "System.Reflection.Emit.Lightweight": {
+-        "type": "Direct",
+-        "requested": "[4.7.0, )",
+-        "resolved": "4.7.0",
+-        "contentHash": "a4OLB4IITxAXJeV74MDx49Oq2+PsF6Sml54XAFv+2RyWwtDBcabzoxiiJRhdhx+gaohLh4hEGCLQyBozXoQPqA=="
+-      },
+-      "Microsoft.Build.Tasks.Git": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "k4TuSlseeYpFMIZP3X/MFHNKe+yNDIfVDlvu2ABiWaFWFQFwdsjqmoLTjtrD6YZ5vS2LT1TEZ9JT2kokfLdd0w==",
+-        "dependencies": {
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Microsoft.SourceLink.Common": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "/GC+zNRas+lEu2sBUH1YJ7q/bzb5jrnCCpaQNHvMuwn3Uvq9eOZnjMH2Zd1C9e2cpbHmRwP9N/jSZK0ysdw73Q=="
+-      },
+-      "Readme": {
+-        "type": "Transitive",
+-        "resolved": "1.2.0",
+-        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+-      },
+-      "System.IO.Hashing": {
+-        "type": "Transitive",
+-        "resolved": "10.0.13",
+-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw=="
+-      }
+-    },
+-    "net10.0": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg==",
+-        "dependencies": {
+-          "Microsoft.Build.Tasks.Git": "10.0.402",
+-          "Microsoft.SourceLink.Common": "10.0.402",
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+-        "dependencies": {
+-          "Readme": "1.2.0"
+-        }
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "Microsoft.Build.Tasks.Git": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "k4TuSlseeYpFMIZP3X/MFHNKe+yNDIfVDlvu2ABiWaFWFQFwdsjqmoLTjtrD6YZ5vS2LT1TEZ9JT2kokfLdd0w==",
+-        "dependencies": {
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Microsoft.SourceLink.Common": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "/GC+zNRas+lEu2sBUH1YJ7q/bzb5jrnCCpaQNHvMuwn3Uvq9eOZnjMH2Zd1C9e2cpbHmRwP9N/jSZK0ysdw73Q=="
+-      },
+-      "Readme": {
+-        "type": "Transitive",
+-        "resolved": "1.2.0",
+-        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+-      },
+-      "System.IO.Hashing": {
+-        "type": "Transitive",
+-        "resolved": "10.0.13",
+-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw=="
+-      }
+-    },
+-    "net11.0": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg==",
+-        "dependencies": {
+-          "Microsoft.Build.Tasks.Git": "10.0.402",
+-          "Microsoft.SourceLink.Common": "10.0.402",
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+-        "dependencies": {
+-          "Readme": "1.2.0"
+-        }
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "Microsoft.Build.Tasks.Git": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "k4TuSlseeYpFMIZP3X/MFHNKe+yNDIfVDlvu2ABiWaFWFQFwdsjqmoLTjtrD6YZ5vS2LT1TEZ9JT2kokfLdd0w==",
+-        "dependencies": {
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Microsoft.SourceLink.Common": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "/GC+zNRas+lEu2sBUH1YJ7q/bzb5jrnCCpaQNHvMuwn3Uvq9eOZnjMH2Zd1C9e2cpbHmRwP9N/jSZK0ysdw73Q=="
+-      },
+-      "Readme": {
+-        "type": "Transitive",
+-        "resolved": "1.2.0",
+-        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+-      },
+-      "System.IO.Hashing": {
+-        "type": "Transitive",
+-        "resolved": "10.0.13",
+-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw=="
+-      }
+-    },
+-    ".NETCoreApp,Version=v5.0": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg==",
+-        "dependencies": {
+-          "Microsoft.Build.Tasks.Git": "10.0.402",
+-          "Microsoft.SourceLink.Common": "10.0.402",
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+-        "dependencies": {
+-          "Readme": "1.2.0"
+-        }
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "Microsoft.Build.Tasks.Git": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "k4TuSlseeYpFMIZP3X/MFHNKe+yNDIfVDlvu2ABiWaFWFQFwdsjqmoLTjtrD6YZ5vS2LT1TEZ9JT2kokfLdd0w==",
+-        "dependencies": {
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Microsoft.SourceLink.Common": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "/GC+zNRas+lEu2sBUH1YJ7q/bzb5jrnCCpaQNHvMuwn3Uvq9eOZnjMH2Zd1C9e2cpbHmRwP9N/jSZK0ysdw73Q=="
+-      },
+-      "Readme": {
+-        "type": "Transitive",
+-        "resolved": "1.2.0",
+-        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+-      },
+-      "System.IO.Hashing": {
+-        "type": "Transitive",
+-        "resolved": "10.0.13",
+-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw=="
+-      }
+-    },
+-    "net6.0": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg==",
+-        "dependencies": {
+-          "Microsoft.Build.Tasks.Git": "10.0.402",
+-          "Microsoft.SourceLink.Common": "10.0.402",
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+-        "dependencies": {
+-          "Readme": "1.2.0"
+-        }
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "Microsoft.Build.Tasks.Git": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "k4TuSlseeYpFMIZP3X/MFHNKe+yNDIfVDlvu2ABiWaFWFQFwdsjqmoLTjtrD6YZ5vS2LT1TEZ9JT2kokfLdd0w==",
+-        "dependencies": {
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Microsoft.SourceLink.Common": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "/GC+zNRas+lEu2sBUH1YJ7q/bzb5jrnCCpaQNHvMuwn3Uvq9eOZnjMH2Zd1C9e2cpbHmRwP9N/jSZK0ysdw73Q=="
+-      },
+-      "Readme": {
+-        "type": "Transitive",
+-        "resolved": "1.2.0",
+-        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+-      },
+-      "System.IO.Hashing": {
+-        "type": "Transitive",
+-        "resolved": "10.0.13",
+-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw=="
+-      }
+-    },
+-    "net7.0": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg==",
+-        "dependencies": {
+-          "Microsoft.Build.Tasks.Git": "10.0.402",
+-          "Microsoft.SourceLink.Common": "10.0.402",
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+-        "dependencies": {
+-          "Readme": "1.2.0"
+-        }
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "Microsoft.Build.Tasks.Git": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "k4TuSlseeYpFMIZP3X/MFHNKe+yNDIfVDlvu2ABiWaFWFQFwdsjqmoLTjtrD6YZ5vS2LT1TEZ9JT2kokfLdd0w==",
+-        "dependencies": {
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Microsoft.SourceLink.Common": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "/GC+zNRas+lEu2sBUH1YJ7q/bzb5jrnCCpaQNHvMuwn3Uvq9eOZnjMH2Zd1C9e2cpbHmRwP9N/jSZK0ysdw73Q=="
+-      },
+-      "Readme": {
+-        "type": "Transitive",
+-        "resolved": "1.2.0",
+-        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+-      },
+-      "System.IO.Hashing": {
+-        "type": "Transitive",
+-        "resolved": "10.0.13",
+-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw=="
+-      }
+-    },
+-    "net8.0": {
+-      "DotNet.ReproducibleBuilds": {
+-        "type": "Direct",
+-        "requested": "[2.0.5, )",
+-        "resolved": "2.0.5",
+-        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+-      },
+-      "IsExternalInit": {
+-        "type": "Direct",
+-        "requested": "[1.0.3, )",
+-        "resolved": "1.0.3",
+-        "contentHash": "jcdN7vpDwjnV7U9KGCv/oNIWHJ/RIbyrpVsLQL2qbj6Cbi5U3iafKsaMn1rP+qCbkLbkB0v6oAwbVEkqrUnlyg=="
+-      },
+-      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+-        "type": "Direct",
+-        "requested": "[5.6.0, )",
+-        "resolved": "5.6.0",
+-        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+-      },
+-      "Microsoft.CodeAnalysis.CSharp.CodeStyle": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "VM6uR0nReUDiK3+Ku9DTFTcF9ZmlnpUDKs1UEme+MtcRYJntkLfxWCn4mp/UXJsRBp3izuu8YBPtRzGR1GV/mA=="
+-      },
+-      "Microsoft.Net.Compilers.Toolset": {
+-        "type": "Direct",
+-        "requested": "[5.3.0, )",
+-        "resolved": "5.3.0",
+-        "contentHash": "7TEP2rSGCvP7Y1H/Koktzt5xCkf/PWzbTmiDVxztkLTvTeZbj99LgpSjogWEZRpgOTAHlVJK9VfOAxrVKcR5pw=="
+-      },
+-      "Microsoft.SourceLink.GitHub": {
+-        "type": "Direct",
+-        "requested": "[10.0.402, )",
+-        "resolved": "10.0.402",
+-        "contentHash": "YXtBgnbTAhNng4PcEaolRL59UdRg77eYdAHilt9jljp8EuBOubDuHDkmH8Qa9pR2pBGte/FwJgHXQQVi24GOzg==",
+-        "dependencies": {
+-          "Microsoft.Build.Tasks.Git": "10.0.402",
+-          "Microsoft.SourceLink.Common": "10.0.402",
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Mono.Cecil": {
+-        "type": "Direct",
+-        "requested": "[0.11.6, )",
+-        "resolved": "0.11.6",
+-        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+-      },
+-      "MonoMod.Backports": {
+-        "type": "Direct",
+-        "requested": "[1.1.2, )",
+-        "resolved": "1.1.2",
+-        "contentHash": "baYlNy8n8kmaNhNvqmZ/dIPOeO1r9//dG1i2WbunMWtWZ2EKtIgmXaS+ZzphzTsikkGnoD4Jwr5g0TVdpDjgpw==",
+-        "dependencies": {
+-          "MonoMod.ILHelpers": "1.1.0"
+-        }
+-      },
+-      "MonoMod.ILHelpers": {
+-        "type": "Direct",
+-        "requested": "[1.1.0, )",
+-        "resolved": "1.1.0",
+-        "contentHash": "L2FWjhTrv7tcIxshfZ+M3OcaNr4cNw0IwiVZEgwqRnZ5QAN3+RrNJ8ZwCzwXUWyPDqooJxMcjjg8PsSYUiNBjQ=="
+-      },
+-      "NuGetizer": {
+-        "type": "Direct",
+-        "requested": "[1.5.1, )",
+-        "resolved": "1.5.1",
+-        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+-        "dependencies": {
+-          "Readme": "1.2.0"
+-        }
+-      },
+-      "Nullable": {
+-        "type": "Direct",
+-        "requested": "[1.3.1, )",
+-        "resolved": "1.3.1",
+-        "contentHash": "Mk4ZVDfAORTjvckQprCSehi1XgOAAlk5ez06Va/acRYEloN9t6d6zpzJRn5MEq7+RnagyFIq9r+kbWzLGd+6QA=="
+-      },
+-      "Microsoft.Build.Tasks.Git": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "k4TuSlseeYpFMIZP3X/MFHNKe+yNDIfVDlvu2ABiWaFWFQFwdsjqmoLTjtrD6YZ5vS2LT1TEZ9JT2kokfLdd0w==",
+-        "dependencies": {
+-          "System.IO.Hashing": "10.0.13"
+-        }
+-      },
+-      "Microsoft.SourceLink.Common": {
+-        "type": "Transitive",
+-        "resolved": "10.0.402",
+-        "contentHash": "/GC+zNRas+lEu2sBUH1YJ7q/bzb5jrnCCpaQNHvMuwn3Uvq9eOZnjMH2Zd1C9e2cpbHmRwP9N/jSZK0ysdw73Q=="
+-      },
+-      "Readme": {
+-        "type": "Transitive",
+-        "resolved": "1.2.0",
+-        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+-      },
+-      "System.IO.Hashing": {
+-        "type": "Transitive",
+-        "resolved": "10.0.13",
+-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw=="
+-      }
+-    },
+-    "net9.0": {
++    "net11.0": {
+       "DotNet.ReproducibleBuilds": {
+         "type": "Direct",
+         "requested": "[2.0.5, )",
+diff --git a/tools/Common.props b/tools/Common.props
+index 2224c8b..cdb8776 100644
+--- a/tools/Common.props
++++ b/tools/Common.props
+@@ -17,7 +17,8 @@
+ 
+     <!-- All MonoMod projects (by default) target these frameworks -->
+     <!-- Put .NET 6.0 as the first framework so that OmniSharp uses it for VS Code Intelisense -->
+-    <TargetFrameworks>net6.0;net5.0;net7.0;net8.0;net9.0;net10.0;net11.0;netstandard2.0;netstandard2.1;net35;net452</TargetFrameworks>
++    <TargetFrameworks Condition="'$(AndroidArmBuild)' != 'true'">net6.0;net5.0;net7.0;net8.0;net9.0;net10.0;net11.0;netstandard2.0;netstandard2.1;net35;net452</TargetFrameworks>
++    <TargetFrameworks Condition="'$(AndroidArmBuild)' == 'true'">net11.0</TargetFrameworks>
+     <BackportsTargetFrameworks>$(TargetFrameworks);netstandard2.1;netcoreapp2.1;netcoreapp3.0;netcoreapp3.1</BackportsTargetFrameworks>
+     <!-- If a project wants to target some subset or other set, then they can just reassign TargetFrameworks in their project file -->
+ 
