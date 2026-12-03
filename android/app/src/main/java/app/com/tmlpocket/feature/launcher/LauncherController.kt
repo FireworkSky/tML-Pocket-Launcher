@@ -1,5 +1,6 @@
 package app.com.tmlpocket.feature.launcher
 
+import android.app.ActivityManager
 import android.content.Context
 import app.com.tmlpocket.core.runtime.DotnetRuntime
 import android.content.pm.PackageInfo
@@ -108,6 +109,14 @@ internal class LauncherController(private val context: Context) {
     private var lastProgressNanos = 0L
     private var storeState = JSONObject()
     @Volatile private var rendererOptions = emptyList<RendererPluginOption>()
+    private val deviceTotalRamMiB: Long by lazy {
+        runCatching {
+            val am = context.getSystemService(ActivityManager::class.java) ?: return@runCatching 0L
+            val info = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(info)
+            info.totalMem / (1024L * 1024L)
+        }.getOrDefault(0L)
+    }
 
     fun snapshot(): JSONObject =
         JSONObject(data.toString())
@@ -127,6 +136,7 @@ internal class LauncherController(private val context: Context) {
             .put("preferences", settings.read())
             .put("dotnetRuntimes", JSONArray(DotnetRuntime.supported.map { it.major }))
             .put("renderers", rendererOptionsJson())
+            .put("deviceTotalRamMiB", deviceTotalRamMiB)
             .put("protocol", 1)
 
     fun gameHandedOff() {

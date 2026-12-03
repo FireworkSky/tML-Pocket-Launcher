@@ -96,6 +96,17 @@ const english: Record<string, string> = {
     'Steam could not verify Terraria ownership. Sign in with an account that owns the game and try again.',
   '关闭启动器会取消当前操作，请在下载与任务中先完成或取消。':
     'Closing the launcher will cancel the current operation. Let it finish or cancel it in Downloads and tasks.',
+  低内存设备启动提醒: 'Low-RAM Launch Warning',
+  '检测到约 {ramGb} GB 内存并启用了大型模组':
+    'Detected ~{ramGb} GB RAM with heavy mods enabled',
+  '当前设备内存约 {ramGb} GB，且已启用 {mods} 等大型模组，但尚未开启 ASTC 纹理压缩，加载过程容易被系统因内存不足终止。':
+    'This device has ~{ramGb} GB RAM with heavy mods ({mods}) enabled while ASTC texture compression is OFF. Android may close the game mid-load due to low memory.',
+  '当前设备内存约 {ramGb} GB，且已启用 {count} 个模组，但尚未开启 ASTC 纹理压缩，加载过程容易被系统因内存不足终止。':
+    'This device has ~{ramGb} GB RAM with {count} mods enabled while ASTC texture compression is OFF. Android may close the game mid-load due to low memory.',
+  一键优化并启动: 'Optimize & Launch',
+  仍然直接启动: 'Launch Anyway',
+  '已开启低内存优化，正在启动…': 'Low-RAM optimization enabled, launching…',
+  '低内存设置保存失败，将继续启动': 'Could not save low-RAM settings; launching anyway',
 };
 
 export default english;

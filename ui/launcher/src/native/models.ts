@@ -119,6 +119,7 @@ export interface NativeSnapshot {
   packs: NativePack[];
   patches: NativePatch[];
   renderers?: NativeRenderer[];
+  deviceTotalRamMiB?: number;
   preferences: NativePreferences;
   appVersion: string;
   discordPresenceAvailable?: boolean;

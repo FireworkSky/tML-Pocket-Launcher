@@ -5,6 +5,7 @@ import { Dialog } from 'radix-ui';
 import { Button, Icon } from '../../components/ui';
 import { nativeRequest, onNativeSnapshot } from '../../native/bridge';
 import { useLauncher } from '../../state/launcher';
+import { evaluateLowRamGuard } from './low-ram-guard';
 
 type Phase = 'checking' | 'handoff' | 'failed';
 export type EditorLaunch = {
@@ -36,6 +37,7 @@ export function LaunchTransitionProvider({ children }: { children: ReactNode }) 
   const [launch, setLaunch] = useState<LaunchState | null>(null);
   const [logs, setLogs] = useState<string | null>(null);
   const locked = useRef(false);
+  const lowRamDismissed = useRef(false);
   const phase = useRef<Phase | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
   const surface = useRef<HTMLDivElement | null>(null);
@@ -50,7 +52,7 @@ export function LaunchTransitionProvider({ children }: { children: ReactNode }) 
     setLaunch(null);
     setLogs(null);
   };
-  const start = (element: HTMLElement, editor?: EditorLaunch) => {
+  const startImmediate = (element: HTMLElement, editor?: EditorLaunch) => {
     if (locked.current || (launcher.nativeState?.launchBlocked ?? launcher.nativeState?.busy)) return false;
     if (editor && !launcher.nativeState?.ready) {
       if (!launcher.nativeState?.tml) launcher.openWorkspace('resource-versions');
@@ -103,6 +105,67 @@ export function LaunchTransitionProvider({ children }: { children: ReactNode }) 
         history.current.push(error.message);
       });
     return true;
+  };
+  const start = (element: HTMLElement, editor?: EditorLaunch) => {
+    if (locked.current || (launcher.nativeState?.launchBlocked ?? launcher.nativeState?.busy)) return false;
+    const warning = !editor && !lowRamDismissed.current ? evaluateLowRamGuard(launcher.nativeState) : null;
+    if (warning) {
+      const modSummary =
+        warning.heavyMods.length > 0
+          ? warning.heavyMods.slice(0, 3).join('、')
+          : `${warning.enabledCount}`;
+      launcher.openDialog({
+        title: t('低内存设备启动提醒'),
+        description: t('检测到约 {ramGb} GB 内存并启用了大型模组', { ramGb: warning.ramGb }),
+        body: (
+          <p style={{ margin: 0, lineHeight: 1.55, fontSize: 13 }}>
+            {warning.heavyMods.length > 0
+              ? t(
+                  '当前设备内存约 {ramGb} GB，且已启用 {mods} 等大型模组，但尚未开启 ASTC 纹理压缩，加载过程容易被系统因内存不足终止。',
+                  { ramGb: warning.ramGb, mods: modSummary },
+                )
+              : t(
+                  '当前设备内存约 {ramGb} GB，且已启用 {count} 个模组，但尚未开启 ASTC 纹理压缩，加载过程容易被系统因内存不足终止。',
+                  { ramGb: warning.ramGb, count: warning.enabledCount },
+                )}
+          </p>
+        ),
+        actions: (
+          <>
+            <Button onClick={() => launcher.closeDialog()}>{t('取消')}</Button>
+            <Button
+              onClick={() => {
+                lowRamDismissed.current = true;
+                launcher.closeDialog(false);
+                startImmediate(element, editor);
+              }}
+            >
+              {t('仍然直接启动')}
+            </Button>
+            <Button
+              variant="primary"
+              onClick={async () => {
+                try {
+                  await nativeRequest('settings.save', {
+                    preferences: { textureMemorySaving: true, managedMemoryMode: 'aggressive' },
+                  });
+                  launcher.notify(t('已开启低内存优化，正在启动…'));
+                } catch {
+                  launcher.notify(t('低内存设置保存失败，将继续启动'));
+                }
+                lowRamDismissed.current = true;
+                launcher.closeDialog(false);
+                startImmediate(element, editor);
+              }}
+            >
+              {t('一键优化并启动')}
+            </Button>
+          </>
+        ),
+      });
+      return true;
+    }
+    return startImmediate(element, editor);
   };
   useEffect(
     () =>
