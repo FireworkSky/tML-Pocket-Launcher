@@ -50,6 +50,7 @@ class GameActivity : SDLActivity() {
     private var crashSession: String? = null
     @Volatile private var failed = false
     private var bridgeAttached = false
+    private var activityResumed = false
     private val editorRejoin = object : BroadcastReceiver() {
         override fun onReceive(context: Context, request: Intent) {
             if (isFinishing || failed || !bridgeAttached) return
@@ -175,6 +176,11 @@ class GameActivity : SDLActivity() {
     // SDL enables text events during window creation, before a game text field is focused.
     override fun shouldShowTextInput(): Boolean = AndroidBridge.isImeRequestedVisible() && overlay?.showingTextPrompt != true
 
+    // Floating keyboards and IME toolbars/popups can steal window focus while the activity stays resumed.
+    override fun shouldKeepFocusForTextInput(): Boolean =
+        activityResumed && !startupVisible && !failed && overlay?.interactive != true &&
+            (mScreenKeyboardShown || shouldShowTextInput())
+
     internal fun setTouchMouseEnabled(enabled: Boolean) {
         mSurface.setTouchMouseEnabled(enabled)
         NativeCoreClr.nativeSetTouchMouseEnabled(enabled)
@@ -259,8 +265,14 @@ class GameActivity : SDLActivity() {
     }
 
     override fun onPause() {
+        activityResumed = false
         mSurface?.releaseTouchMouse()
         overlay?.onPause()
+        if (!mBrokenLibraries && mHasFocus && !hasWindowFocus()) {
+            mHasFocus = false
+            nativeFocusChanged(false)
+            if (bridgeAttached) AndroidBridge.postFocus(false)
+        }
         if (bridgeAttached) {
             AndroidBridge.onActivityPaused(this)
             AndroidBridge.postLifecycle(true)
@@ -269,6 +281,7 @@ class GameActivity : SDLActivity() {
     }
 
     override fun onResume() {
+        activityResumed = true
         super.onResume()
         enterImmersiveMode()
         overlay?.onResume()
@@ -279,7 +292,8 @@ class GameActivity : SDLActivity() {
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
-        if (!hasFocus) mSurface?.releaseTouchMouse()
+        val keepFocusForIme = !hasFocus && shouldKeepFocusForTextInput()
+        if (!hasFocus && !keepFocusForIme) mSurface?.releaseTouchMouse()
         super.onWindowFocusChanged(hasFocus)
         if (startupVisible) Log.i(TAG, "Startup window focus=$hasFocus alpha=${window.attributes.alpha} flags=0x${window.attributes.flags.toString(16)}")
         if (hasFocus) {
@@ -288,7 +302,7 @@ class GameActivity : SDLActivity() {
             if (mSurface != null && LauncherSettings(this).read().optBoolean("highRefreshRate", true)) requestHighRefresh()
             overlay?.takeIf { it.interactive }?.requestFocus()
         }
-        if (bridgeAttached) AndroidBridge.postFocus(hasFocus)
+        if (bridgeAttached && !keepFocusForIme) AndroidBridge.postFocus(hasFocus)
     }
 
     @Suppress("DEPRECATION")
