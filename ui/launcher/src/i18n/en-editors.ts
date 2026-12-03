@@ -518,6 +518,39 @@ const english: Record<string, string> = {
   模组包名称: 'Mod pack name',
   保存当前启用清单: 'Save the current enabled mod list',
   保存模组包: 'Save mod pack',
+  分享当前模组: 'Share active mods',
+  输入分享码: 'Import share code',
+  分享码: 'Share code',
+  '分享模组包 · {name}': 'Share mod pack · {name}',
+  好友粘贴分享码或扫码即可一键下载并同步相同模组清单:
+    'Friends can paste this code or scan the QR to auto-download and enable the exact same mod list.',
+  模组包分享二维码: 'Mod pack share QR code',
+  '模组数量较多，二维码容量不足，请直接复制下方分享码发送给好友。':
+    'Too many mods for a compact QR code — copy the share code below and send it to your friends.',
+  复制分享码: 'Copy share code',
+  已复制模组包分享码: 'Mod pack share code copied',
+  '无法复制到剪贴板，请手动选中复制': 'Could not copy to clipboard — please copy manually',
+  无法生成分享码: 'Could not generate share code',
+  输入联机模组包分享码: 'Import multiplayer mod pack code',
+  '粘贴好友发送的 TMLP1: 分享码，自动保存预设并下载缺失的工坊模组':
+    'Paste a TMLP1: share code from a friend to save the preset and auto-download any missing Workshop mods.',
+  '分享码或 JSON': 'Share code or JSON',
+  '粘贴 TMLP1:... 分享码': 'Paste TMLP1:... share code',
+  请输入有效的模组包分享码: 'Please enter a valid mod pack share code',
+  分享码格式无效或已损坏: 'Invalid or corrupted share code',
+  '分享码应以 TMLP1: 开头或为模组 JSON 清单':
+    'Share code must start with TMLP1: or be a JSON mod list',
+  分享码缺少模组清单: 'Share code is missing its mod list',
+  '{count} 个模组': '{count} mods',
+  '缺少 {count} 个模组，导入后将自动加入工坊下载队列：':
+    '{count} missing mod(s) will be queued from Workshop automatically: ',
+  '全部模组已安装，导入后将立即启用该联机清单。':
+    'All mods are already installed — importing will enable this multiplayer list immediately.',
+  保存并下载缺失模组: 'Save & download missing',
+  导入并立即启用: 'Import & enable now',
+  '已导入并启用模组包 {name}': 'Imported and enabled mod pack {name}',
+  '已保存 {name}，正在下载 {count} 个缺失模组，完成后点击应用即可':
+    'Saved {name} and queued {count} missing mod(s). Tap Apply once downloads finish.',
   '导入 JSON': 'Import JSON',
   没有匹配的模组包: 'No matching mod packs',
   还没有模组包: 'No mod packs yet',
