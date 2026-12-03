@@ -344,9 +344,24 @@ public partial class MobileJoystickSystem : MobileSystem
 
 			if (slot.Contains(Main.mouseX, Main.mouseY)) {
 				player.mouseInterface = true;
-				if (!item.IsAir && !MobileTouchInput.UsingTouch) {
-					Main.HoverItem = item.Clone();
-					Main.hoverItemName = item.Name;
+				if (!MobileTouchInput.UsingTouch && !MobileMenuSystem.DrawingEditorHud) {
+					if (!item.IsAir) {
+						Main.HoverItem = item.Clone();
+						Main.hoverItemName = item.Name;
+						if (Main.mouseRight && Main.mouseRightRelease) {
+							ItemSlot.RightClick(player.inventory, ItemSlot.Context.InventoryItem, i);
+							Recipe.FindRecipes();
+							Main.mouseRightRelease = false;
+						}
+					}
+					if (Main.mouseLeft && Main.mouseLeftRelease) {
+						if (Main.mouseItem.IsAir) player.selectedItem = i;
+						else {
+							ItemSlot.LeftClick(player.inventory, ItemSlot.Context.InventoryItem, i);
+							Recipe.FindRecipes();
+						}
+						Main.mouseLeftRelease = false;
+					}
 				}
 			}
 		}

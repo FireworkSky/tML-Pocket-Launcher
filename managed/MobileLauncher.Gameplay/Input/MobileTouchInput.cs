@@ -37,6 +37,7 @@ internal static class MobileTouchInput
     private static int nextContactId;
     internal static bool UsingTouch { get; private set; }
     private static Point lastMousePosition;
+    private static int lastScrollWheel;
     private static bool suppressMouseUntilRelease;
     private static int? hudFingerThisSample;
     private static readonly HashSet<int> keyboardFingers = new(), capturedKeyboardSample = new();
@@ -252,9 +253,14 @@ internal static class MobileTouchInput
         }
         var mouse = PlayerInput.MouseInfo;
         Point mousePosition = new(mouse.X, mouse.Y);
+        bool hardwareMouseEvent = mousePosition != lastMousePosition
+            || mouse.RightButton == ButtonState.Pressed
+            || mouse.MiddleButton == ButtonState.Pressed
+            || mouse.ScrollWheelValue != lastScrollWheel;
         if (scratchResult.Count > 0) UsingTouch = true;
-        else if (mousePosition != lastMousePosition) UsingTouch = false;
+        else if (hardwareMouseEvent) UsingTouch = false;
         lastMousePosition = mousePosition;
+        lastScrollWheel = mouse.ScrollWheelValue;
         return scratchResult.Count == 0 ? emptyTouches : new TouchCollection(scratchResult.ToArray());
     }
 

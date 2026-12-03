@@ -7,6 +7,7 @@ export type GameTab = 'installed' | 'sources' | 'accounts';
 export type SettingsTab =
   | 'appearance'
   | 'runtime'
+  | 'rendering'
   | 'controls'
   | 'patches'
   | 'storage'

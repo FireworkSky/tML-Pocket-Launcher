@@ -13,9 +13,10 @@ set(fna_overlay "${CMAKE_CURRENT_BINARY_DIR}/fna3d-android")
 set(fna_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-android-vulkan.patch")
 set(fna_perf_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-android-vulkan-perf.patch")
 set(fna_texture_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-vulkan-texture-lifetime.patch")
+set(fna_vulkan_astc_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-vulkan-astc.patch")
 set(gles_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-android-gles.patch")
 set(astc_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-astc.patch")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${fna_patch}" "${fna_perf_patch}" "${fna_texture_patch}" "${gles_patch}" "${astc_patch}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${fna_patch}" "${fna_perf_patch}" "${fna_texture_patch}" "${fna_vulkan_astc_patch}" "${gles_patch}" "${astc_patch}")
 get_target_property(fna_sources FNA3D SOURCES)
 foreach(source src/FNA3D.c src/FNA3D_Driver_SDL.c src/FNA3D_Driver_OpenGL.c)
     configure_file("${LIBS_DIR}/FNA3D/${source}" "${fna_overlay}/${source}" COPYONLY)
@@ -40,15 +41,20 @@ execute_process(
 )
 set_property(TARGET FNA3D PROPERTY SOURCES "${fna_sources}")
 execute_process(
-    COMMAND "${GIT_EXECUTABLE}" --git-dir=.unused-git-dir apply --ignore-space-change "${fna_texture_patch}"
+    COMMAND "${GIT_EXECUTABLE}" --git-dir=.unused-git-dir apply --ignore-space-change "${fna_texture_patch}" "${fna_vulkan_astc_patch}"
     WORKING_DIRECTORY "${fna_overlay}"
     COMMAND_ERROR_IS_FATAL ANY
 )
 
+if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.24")
+    set(_astc_extract_ts DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+else()
+    set(_astc_extract_ts)
+endif()
 FetchContent_Declare(arm_astcenc
     URL https://codeload.github.com/ARM-software/astc-encoder/tar.gz/0affb51aaf0e0de3a8b038fa32487d59754a1eed
     URL_HASH SHA256=2dab18a2d89609d45b83b0395b5b0865358edcf65dba440ff7ebb2c74909a682
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    ${_astc_extract_ts}
 )
 set(ASTCENC_CLI OFF CACHE BOOL "" FORCE)
 set(ASTCENC_ISA_NEON ON CACHE BOOL "" FORCE)

@@ -128,7 +128,7 @@ export function NativeRenderingSettings() {
                 .catch((error: Error) => notify(t(error.message)))} />
           </SettingRow>
         )}
-        {rendererSelection === 'native' && (
+        {(rendererSelection === 'native' || rendererSelection === 'vulkan') && (
           <SettingRow title={t('节省纹理内存（实验）')} description={t('支持 ASTC 的设备可压缩游戏和模组纹理。首次启动可能较慢，贴图细节可能略有变化。重启游戏后生效。')}>
             <Switch label={t('节省纹理内存（实验）')} checked={nativeState?.preferences.textureMemorySaving === true}
               onChange={(textureMemorySaving) => void nativeRequest('settings.save', { preferences: { textureMemorySaving } })
@@ -171,16 +171,16 @@ export function NativeRenderingSettings() {
           />
         </SettingRow>
       </div>
-      <h2>{t('低配性能设置')}</h2>
-      <div className="panel">
+      <div className="panel settings-glass-group">
+        <h2>{t('低配性能设置')}</h2>
         <SettingRow title={t('.NET 内存回收')} description={t('提高内存回收频率，减少游戏和模组的内存占用。回收更频繁时可能出现短暂停顿。')}>
           <Select label={t('.NET 内存回收')} value={preferences?.managedMemoryMode ?? 'default'}
             options={[[ 'default', t('系统默认') ], [ 'balanced', t('均衡') ], [ 'aggressive', t('更省内存') ]]}
             onChange={(value) => save({ managedMemoryMode: value as NativePreferences['managedMemoryMode'] })} />
         </SettingRow>
-        {rendererSelection === 'native' && preferences?.textureMemorySaving === true && (
+        {(rendererSelection === 'native' || rendererSelection === 'vulkan') && (
           <SettingRow title={t('纹理备份存到磁盘（实验）')} description={t('将原版及模组纹理的无损备份写入临时缓存，减少常驻内存。读取原像素时会产生额外磁盘访问。')}>
-            <Switch label={t('纹理备份存到磁盘（实验）')} checked={preferences?.textureOriginalsOnDisk === true}
+            <Switch label={t('纹理备份存到磁盘（实验）')} checked={preferences?.textureOriginalsOnDisk !== false}
               onChange={(textureOriginalsOnDisk) => save({ textureOriginalsOnDisk })} />
           </SettingRow>
         )}

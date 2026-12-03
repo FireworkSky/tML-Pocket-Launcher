@@ -135,7 +135,8 @@ class LauncherSettings(private val context: Context) {
 
     companion object {
         private fun legacyManagedMemoryMode(preferences: JSONObject) =
-            if (preferences.optBoolean("textureMemorySaving") && preferences.optString("rendererPlugin", "native") == "native")
+            if (preferences.optBoolean("textureMemorySaving") &&
+                preferences.optString("rendererPlugin", "native") in setOf("native", "vulkan"))
                 "aggressive" else "default"
 
         val INSTANCE_FIELDS = setOf(

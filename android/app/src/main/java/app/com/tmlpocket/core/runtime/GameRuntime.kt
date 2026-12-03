@@ -80,10 +80,11 @@ object GameRuntime {
         setEnvironment("FNA3D_FORCE_DRIVER", "OpenGL")
         setEnvironment("FNA3D_MOJOSHADER_PROFILE", "glsles3")
         applyRendererSelection(context, preferences)
+        val rendererPlugin = preferences.optString("rendererPlugin", "native")
         val textureMemorySaving = preferences.optBoolean("textureMemorySaving") &&
-            preferences.optString("rendererPlugin", "native") == "native"
+            (rendererPlugin == "native" || rendererPlugin == "vulkan")
         setEnvironment("TML_TEXTURE_MEMORY_SAVING", if (textureMemorySaving) "1" else "0")
-        setEnvironment("TML_ASTC_ORIGINALS_ON_DISK", if (textureMemorySaving && preferences.optBoolean("textureOriginalsOnDisk")) "1" else "0")
+        setEnvironment("TML_ASTC_ORIGINALS_ON_DISK", if (textureMemorySaving && preferences.optBoolean("textureOriginalsOnDisk", true)) "1" else "0")
         if (textureMemorySaving) {
             val textureCache = File(context.cacheDir, "astc-6x6-v1")
             setEnvironment("TML_ASTC_CACHE", if (textureCache.isDirectory || textureCache.mkdirs()) textureCache.absolutePath else "")

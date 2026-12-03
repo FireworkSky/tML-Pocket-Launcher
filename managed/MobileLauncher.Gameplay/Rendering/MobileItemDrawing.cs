@@ -15,8 +15,10 @@ internal readonly struct MobileItemDrawing : IDisposable
 	private readonly record struct Pass(SpriteBatch Batch, Matrix Transform, Matrix Desktop, RasterizerState Rasterizer,
 		Rectangle Clip, RenderTargetBinding Target, int TargetCount);
 	[ThreadStatic] private static Pass current;
+	[ThreadStatic] private static bool passIntercepted;
 	[ThreadStatic] private static RenderTargetBinding[] targetBuffer;
 	private readonly Pass previous;
+	private readonly bool previousIntercepted;
 	private readonly SpriteBatch batch;
 	private readonly Matrix savedUiMatrix, transform;
 	private readonly SpriteSortMode sort;
@@ -26,8 +28,11 @@ internal readonly struct MobileItemDrawing : IDisposable
 	private readonly RasterizerState rasterizer;
 	private readonly Effect effect;
 	private readonly Rectangle clip;
-	private readonly Texture secondaryTexture;
-	private readonly float inventoryScale;
+	private readonly Texture tex0, tex1, tex2, tex3;
+	private readonly RenderTargetBinding savedTarget;
+	private readonly int savedTargetCount;
+	private readonly float inventoryScale, savedUiScale;
+	private readonly int savedScreenWidth, savedScreenHeight;
 	private readonly Viewport viewport;
 
 	private delegate void Begin(SpriteBatch batch, SpriteSortMode sort, BlendState blend, SamplerState sampler,
@@ -54,17 +59,22 @@ internal readonly struct MobileItemDrawing : IDisposable
 	private static void BeginItemPass(Begin next, SpriteBatch batch, SpriteSortMode sort, BlendState blend,
 		SamplerState sampler, DepthStencilState depth, RasterizerState rasterizer, Effect effect, Matrix transform)
 	{
-		if (current.Batch == batch && current.TargetCount <= 1) {
-			var device = batch.GraphicsDevice;
-			int count = device.GetRenderTargetsNoAllocEXT(null);
-			var target = Target(device, count);
-			if (count == current.TargetCount && target.RenderTarget == current.Target.RenderTarget
-				&& target.CubeMapFace == current.Target.CubeMapFace) {
-				if (transform == current.Desktop || transform == Matrix.Identity) transform = current.Transform;
-				if (current.Rasterizer.ScissorTestEnable) {
-					if (rasterizer?.ScissorTestEnable != true) rasterizer = current.Rasterizer;
-					var clip = Rectangle.Intersect(current.Clip, device.ScissorRectangle);
-					if (device.ScissorRectangle != clip) device.ScissorRectangle = clip;
+		if (current.Batch == batch) {
+			passIntercepted = true;
+			if (current.TargetCount <= 1) {
+				var device = batch.GraphicsDevice;
+				int count = device.GetRenderTargetsNoAllocEXT(null);
+				var target = Target(device, count);
+				if (count == current.TargetCount && target.RenderTarget == current.Target.RenderTarget
+					&& target.CubeMapFace == current.Target.CubeMapFace) {
+					if (transform == current.Desktop || transform == Matrix.Identity
+						|| transform == Matrix.CreateScale(Main.UIScale, Main.UIScale, 1f)
+						|| transform == Matrix.CreateScale(Main.UIScale)) transform = current.Transform;
+					if (current.Rasterizer.ScissorTestEnable) {
+						if (rasterizer?.ScissorTestEnable != true) rasterizer = current.Rasterizer;
+						var clip = Rectangle.Intersect(current.Clip, device.ScissorRectangle);
+						if (device.ScissorRectangle != clip) device.ScissorRectangle = clip;
+					}
 				}
 			}
 		}
@@ -81,35 +91,63 @@ internal readonly struct MobileItemDrawing : IDisposable
 		depth = Depth(batch);
 		rasterizer = Rasterizer(batch);
 		effect = BatchEffect(batch);
-		clip = batch.GraphicsDevice.ScissorRectangle;
-		secondaryTexture = batch.GraphicsDevice.Textures[1];
-		viewport = batch.GraphicsDevice.Viewport;
+		GraphicsDevice device = batch.GraphicsDevice;
+		clip = device.ScissorRectangle;
+		tex0 = device.Textures[0];
+		tex1 = device.Textures[1];
+		tex2 = device.Textures[2];
+		tex3 = device.Textures[3];
+		viewport = device.Viewport;
 		inventoryScale = Main.inventoryScale;
+		savedUiScale = Main.UIScale;
+		savedScreenWidth = Main.screenWidth;
+		savedScreenHeight = Main.screenHeight;
 		savedUiMatrix = Main.UIScaleMatrix;
 		previous = current;
-		int count = batch.GraphicsDevice.GetRenderTargetsNoAllocEXT(null);
+		previousIntercepted = passIntercepted;
+		passIntercepted = false;
+		savedTargetCount = device.GetRenderTargetsNoAllocEXT(null);
+		savedTarget = Target(device, savedTargetCount);
 		current = new Pass(batch, transform, previous.Batch == batch ? previous.Desktop : savedUiMatrix,
-			rasterizer, clip, Target(batch.GraphicsDevice, count), count);
+			rasterizer, clip, savedTarget, savedTargetCount);
 		UiMatrix(null) = transform;
 	}
 
 	public void Dispose()
 	{
+		bool intercepted = passIntercepted;
 		current = previous;
+		passIntercepted = previousIntercepted || intercepted;
+		Main.screenWidth = savedScreenWidth;
+		Main.screenHeight = savedScreenHeight;
+		Main.UIScale = savedUiScale;
 		UiMatrix(null) = savedUiMatrix;
 		Main.inventoryScale = inventoryScale;
 		GraphicsDevice device = batch.GraphicsDevice;
+		int activeTargetCount = device.GetRenderTargetsNoAllocEXT(null);
+		var activeTarget = Target(device, activeTargetCount);
+		bool targetChanged = savedTargetCount <= 1 && (activeTargetCount != savedTargetCount
+			|| activeTarget.RenderTarget != savedTarget.RenderTarget || activeTarget.CubeMapFace != savedTarget.CubeMapFace);
 		var activeViewport = device.Viewport;
 		bool sameViewport = activeViewport.Bounds == viewport.Bounds && activeViewport.MinDepth == viewport.MinDepth
 			&& activeViewport.MaxDepth == viewport.MaxDepth;
+		bool texturesChanged = device.Textures[0] != tex0 || device.Textures[1] != tex1
+			|| device.Textures[2] != tex2 || device.Textures[3] != tex3;
 		bool active = Begun(batch);
-		if (active && Sort(batch) == sort && Blend(batch) == blend && Sampler(batch) == sampler
+		if (active && !intercepted && !targetChanged && !texturesChanged
+			&& Sort(batch) == sort && Blend(batch) == blend && Sampler(batch) == sampler
 			&& Depth(batch) == depth && Rasterizer(batch) == rasterizer && BatchEffect(batch) == effect
-			&& Transform(batch) == transform && sameViewport && device.ScissorRectangle == clip && device.Textures[1] == secondaryTexture) return;
+			&& Transform(batch) == transform && sameViewport && device.ScissorRectangle == clip) return;
 		if (active) batch.End();
-		if (!sameViewport) device.Viewport = viewport;
+		if (targetChanged) device.SetRenderTarget(savedTargetCount == 1 ? savedTarget.RenderTarget as RenderTarget2D : null);
+		if (!sameViewport || targetChanged) device.Viewport = viewport;
 		device.ScissorRectangle = clip;
-		device.Textures[1] = secondaryTexture;
+		device.Textures[0] = tex0;
+		device.Textures[1] = tex1;
+		device.Textures[2] = tex2;
+		device.Textures[3] = tex3;
+		// Custom item shaders can leave SpriteBatchFastPathPatch's cached effect/transform stale.
+		(AppContext.GetData("MobileLauncher.InvalidateSpriteBatchCache") as Action)?.Invoke();
 		batch.Begin(sort, blend, sampler, depth, rasterizer, effect, transform);
 	}
 

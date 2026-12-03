@@ -96,6 +96,8 @@ const settings: Record<string, string> = {
   '请选择图片文件。': 'Select an image file.',
   '请选择 10 MB 以内的图片。': 'Select an image up to 10 MB.',
   '无法读取图片，请重新选择。': 'Could not read the image. Select another image.',
+  '视频操作失败，请重新选择本地视频。': 'Video operation failed. Please select a local video again.',
+  移除视频: 'Remove Video',
   '背景已用于本次原型预览。': 'Background applied to this prototype preview.',
   '{channel} 通道': '{channel} channel',
   取消: 'Cancel',
@@ -103,6 +105,7 @@ const settings: Record<string, string> = {
   '已更新原型中的设置状态。': 'Prototype setting updated.',
   启动前校验: 'Pre-launch Validation',
   '检查游戏资源、运行时与启动器补丁。': 'Check game assets, the runtime, and launcher patches.',
+  游戏渲染: 'Game Rendering',
   渲染模式: 'Rendering Mode',
   '节省纹理内存（实验）': 'Save texture memory (Experimental)',
   '支持 ASTC 的设备可压缩游戏和模组纹理。首次启动可能较慢，贴图细节可能略有变化。重启游戏后生效。':
