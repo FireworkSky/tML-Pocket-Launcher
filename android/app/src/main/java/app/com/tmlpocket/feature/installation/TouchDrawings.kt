@@ -48,10 +48,18 @@ internal class TouchDrawings private constructor(val recipes: JSONObject, privat
         try {
             val bitmap = render(name)
             try {
-                val data = ByteBuffer.allocate(12 + bitmap.byteCount).order(ByteOrder.LITTLE_ENDIAN)
-                data.putInt(1).putInt(bitmap.width).putInt(bitmap.height)
-                bitmap.copyPixelsToBuffer(data) // Android stores premultiplied RGBA in native memory.
-                temp.writeBytes(data.array())
+                val header = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN)
+                    .putInt(1).putInt(bitmap.width).putInt(bitmap.height)
+                header.flip()
+                // Use a zero-position direct buffer: Android 9's Bitmap_copyPixelsToBuffer passes
+                // (base + position) to ReleasePrimitiveArrayCritical for heap buffers, aborting in free().
+                val pixels = ByteBuffer.allocateDirect(bitmap.byteCount)
+                bitmap.copyPixelsToBuffer(pixels) // Android stores premultiplied RGBA in native memory.
+                pixels.clear()
+                temp.outputStream().channel.use { channel ->
+                    while (header.hasRemaining()) channel.write(header)
+                    while (pixels.hasRemaining()) channel.write(pixels)
+                }
             } finally {
                 bitmap.recycle()
             }

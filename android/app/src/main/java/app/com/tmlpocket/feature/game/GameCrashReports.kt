@@ -68,9 +68,13 @@ internal object GameCrashReports {
 
     private fun startCapture(context: Context, session: String, folder: File) {
         runCatching {
-            val process = ProcessBuilder("logcat", "-b", "main", "-b", "crash", "-v", "threadtime",
-                "--uid=${context.applicationInfo.uid}", "-T", "1")
-                .redirectErrorStream(true).start()
+            val command = buildList {
+                addAll(listOf("logcat", "-b", "main", "-b", "crash", "-v", "threadtime"))
+                // --uid was added in Android 10 (API 29); unprivileged logcat is already scoped to this app's UID.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) add("--uid=${context.applicationInfo.uid}")
+                addAll(listOf("-T", "1"))
+            }
+            val process = ProcessBuilder(command).redirectErrorStream(true).start()
             capture = process
             capturedSession = session
             Thread({
