@@ -10,7 +10,15 @@ namespace MobileJoystick;
 // Reuse the current NPC frame and profile so movement and animation keep their outline.
 public sealed class MobileInteractionHighlight
 {
-	private static readonly Dictionary<Texture2D, Texture2D> silhouettes = new();
+	private const int MaxCachedSilhouettes = 32;
+	private sealed class CachedSilhouette
+	{
+		internal Texture2D Texture;
+		internal long LastUsed;
+	}
+	private static readonly Dictionary<Texture2D, CachedSilhouette> silhouettes = new();
+	private static long silhouetteUseCounter;
+	private static Color[] pixelScratch;
 	internal static bool IsTarget(NPC npc) => MobileJoystickConfig.Instance?.EnableMobileControls == true
 		&& !Main.gameMenu && !Main.playerInventory && !Main.mapFullscreen
 		&& (MobileInteractionTarget.HasAim || MobileNpcDialogSystem.IsTalking)
@@ -28,18 +36,37 @@ public sealed class MobileInteractionHighlight
 		Rectangle frame = npc.frame;
 		if (frame.Width <= 0 || frame.Height <= 0 || !source.Bounds.Contains(frame)
 			|| (long)source.Width * source.Height > 4_000_000) return;
-		if (!silhouettes.TryGetValue(source, out Texture2D mask)) {
-			if (silhouettes.Count >= 8) Clear();
-			Color[] pixels = new Color[source.Width * source.Height];
-			source.GetData(pixels);
-			for (int i = 0; i < pixels.Length; i++) {
-				byte alpha = pixels[i].A;
-				pixels[i] = new Color(alpha, alpha, alpha, alpha);
+		if (!silhouettes.TryGetValue(source, out CachedSilhouette entry)) {
+			if (silhouettes.Count >= MaxCachedSilhouettes) {
+				Texture2D oldestKey = null;
+				long oldestUse = long.MaxValue;
+				foreach (var pair in silhouettes) {
+					if (pair.Value.LastUsed < oldestUse) {
+						oldestUse = pair.Value.LastUsed;
+						oldestKey = pair.Key;
+					}
+				}
+				if (oldestKey != null) {
+					silhouettes[oldestKey].Texture.Dispose();
+					silhouettes.Remove(oldestKey);
+				}
 			}
-			mask = new Texture2D(source.GraphicsDevice, source.Width, source.Height);
-			mask.SetData(pixels);
-			silhouettes[source] = mask;
+			int count = source.Width * source.Height;
+			if (pixelScratch == null || pixelScratch.Length < count) pixelScratch = new Color[count];
+			source.GetData(0, null, pixelScratch, 0, count);
+			for (int i = 0; i < count; i++) {
+				byte alpha = pixelScratch[i].A;
+				pixelScratch[i] = new Color(alpha, alpha, alpha, alpha);
+			}
+			Texture2D created = new Texture2D(source.GraphicsDevice, source.Width, source.Height);
+			created.SetData(0, null, pixelScratch, 0, count);
+			entry = new CachedSilhouette { Texture = created, LastUsed = ++silhouetteUseCounter };
+			silhouettes[source] = entry;
 		}
+		else {
+			entry.LastUsed = ++silhouetteUseCounter;
+		}
+		Texture2D mask = entry.Texture;
 		Vector2 origin = frame.Size() * .5f;
 		float extraY = npc.type is 108 or 124 or 625 ? 2f : 0f;
 		Vector2 position = npc.Bottom - screenPos + new Vector2(0,
@@ -60,7 +87,8 @@ public sealed class MobileInteractionHighlight
 			Main.QueueMainThreadAction(Clear);
 			return;
 		}
-		foreach (Texture2D texture in silhouettes.Values) texture.Dispose();
+		foreach (CachedSilhouette entry in silhouettes.Values) entry.Texture.Dispose();
 		silhouettes.Clear();
+		pixelScratch = null;
 	}
 }

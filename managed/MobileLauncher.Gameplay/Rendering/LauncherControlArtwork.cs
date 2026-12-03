@@ -11,8 +11,9 @@ namespace MobileJoystick;
 
 internal static class LauncherControlArtwork
 {
+	private readonly record struct SurfaceKey(long RenderId, Point Size, Vector2 Dimensions, int Sector, int Count, bool Pressed);
 	private sealed record Surface(Texture2D Texture, int PixelCount) { internal long LastUsed; }
-	private static readonly Dictionary<string, Surface> surfaces = new(StringComparer.Ordinal);
+	private static readonly Dictionary<SurfaceKey, Surface> surfaces = new();
 	private static long useCounter;
 	private static int cachedPixels;
 	internal static void Unload() { foreach (var surface in surfaces.Values) surface.Texture.Dispose(); surfaces.Clear(); cachedPixels = 0; }
@@ -20,20 +21,6 @@ internal static class LauncherControlArtwork
 	{
 		uint value = unchecked((uint)(data.Value<long?>(key) ?? fallback));
 		return new Color((byte)(value >> 16), (byte)(value >> 8), (byte)value, (byte)(value >> 24));
-	}
-	private static Surface Cached(string key, int width, int height, Func<int, int, Color> pixel)
-	{
-		if (surfaces.TryGetValue(key, out Surface surface)) { surface.LastUsed = ++useCounter; return surface; }
-		// Editor drags change dimensions repeatedly. Bound GPU memory for generated masks.
-		while (surfaces.Count > 0 && (surfaces.Count >= 256 || cachedPixels + width * height > 16_000_000)) {
-			var oldest = surfaces.MinBy(pair => pair.Value.LastUsed);
-			cachedPixels -= oldest.Value.PixelCount; oldest.Value.Texture.Dispose(); surfaces.Remove(oldest.Key);
-		}
-		var pixels = new Color[width * height];
-		for (int y = 0; y < height; y++) for (int x = 0; x < width; x++) pixels[y * width + x] = pixel(x, y);
-		var texture = new Texture2D(Main.instance.GraphicsDevice, width, height); texture.SetData(pixels);
-		cachedPixels += pixels.Length;
-		return surfaces[key] = new Surface(texture, pixels.Length) { LastUsed = ++useCounter };
 	}
 	private static Point RasterSize(Vector2 dimensions)
 	{
@@ -46,14 +33,29 @@ internal static class LauncherControlArtwork
 	private static Surface SurfaceFor(MobileLauncherControl control, Vector2 dimensions, int sector = -1, int count = 8, bool pressed = false)
 	{
 		Point size = RasterSize(dimensions);
-		string key = $"{control.RenderId}|{size}|{dimensions}|{sector}/{count}/{pressed}";
-		float footprint = Math.Max(dimensions.X / size.X, dimensions.Y / size.Y);
-		return Cached(key, size.X, size.Y, (x, y) => {
-			Vector2 uv = new((x + .5f) / size.X, (y + .5f) / size.Y);
-			if (sector < 0) return RalControlStyle.Sample(control.Data, uv, dimensions, footprint, pressed);
-			if (LauncherControlBindings.Sector(uv - new Vector2(.5f), count) != sector) return Color.Transparent;
-			return Color.White * RalControlStyle.Coverage(RalControlStyle.Distance(control.Data, uv, dimensions), footprint);
-		});
+		var key = new SurfaceKey(control.RenderId, size, dimensions, sector, count, pressed);
+		if (surfaces.TryGetValue(key, out Surface surface)) { surface.LastUsed = ++useCounter; return surface; }
+		int width = size.X, height = size.Y;
+		// Editor drags change dimensions repeatedly. Bound GPU memory for generated masks.
+		while (surfaces.Count > 0 && (surfaces.Count >= 256 || cachedPixels + width * height > 16_000_000)) {
+			var oldest = surfaces.MinBy(pair => pair.Value.LastUsed);
+			cachedPixels -= oldest.Value.PixelCount; oldest.Value.Texture.Dispose(); surfaces.Remove(oldest.Key);
+		}
+		float footprint = Math.Max(dimensions.X / width, dimensions.Y / height);
+		var pixels = new Color[width * height];
+		for (int y = 0; y < height; y++) {
+			float v = (y + .5f) / height;
+			int row = y * width;
+			for (int x = 0; x < width; x++) {
+				Vector2 uv = new((x + .5f) / width, v);
+				if (sector < 0) pixels[row + x] = RalControlStyle.Sample(control.Data, uv, dimensions, footprint, pressed);
+				else if (LauncherControlBindings.Sector(uv - new Vector2(.5f), count) != sector) pixels[row + x] = Color.Transparent;
+				else pixels[row + x] = Color.White * RalControlStyle.Coverage(RalControlStyle.Distance(control.Data, uv, dimensions), footprint);
+			}
+		}
+		var texture = new Texture2D(Main.instance.GraphicsDevice, width, height); texture.SetData(pixels);
+		cachedPixels += pixels.Length;
+		return surfaces[key] = new Surface(texture, pixels.Length) { LastUsed = ++useCounter };
 	}
 	internal static void DrawSurface(SpriteBatch batch, MobileLauncherControl style, Vector2 center, float radius, Color color, bool pressed)
 	{

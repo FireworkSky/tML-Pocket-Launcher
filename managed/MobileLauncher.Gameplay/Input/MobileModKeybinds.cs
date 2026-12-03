@@ -36,17 +36,23 @@ internal static class MobileModKeybinds
     // Runs before Player.Update/ProcessTriggers, with native keyboard input intact.
     internal static void Apply()
     {
-        foreach (string key in current.Concat(previous).Distinct()) {
-            var triggers = PlayerInput.Triggers;
-            if (!triggers.Current.KeyStatus.TryGetValue(key, out bool physical)) continue;
-            bool down = physical || current.Contains(key);
-            bool old = triggers.Old.KeyStatus.TryGetValue(key, out bool value) && value;
-            if (current.Contains(key) && !previous.Contains(key))
-                ImproveGameKeybinds.OnTouchPress(key);
-            triggers.Current.KeyStatus[key] = down;
-            triggers.JustPressed.KeyStatus[key] = down && !old;
-            triggers.JustReleased.KeyStatus[key] = !down && old;
-        }
+        if (current.Count == 0 && previous.Count == 0) return;
+        var triggers = PlayerInput.Triggers;
+        foreach (string key in current) ApplyKey(triggers, key, heldNow: true);
+        foreach (string key in previous)
+            if (!current.Contains(key)) ApplyKey(triggers, key, heldNow: false);
+    }
+
+    private static void ApplyKey(TriggersPack triggers, string key, bool heldNow)
+    {
+        if (!triggers.Current.KeyStatus.TryGetValue(key, out bool physical)) return;
+        bool down = physical || heldNow;
+        bool old = triggers.Old.KeyStatus.TryGetValue(key, out bool value) && value;
+        if (heldNow && !previous.Contains(key))
+            ImproveGameKeybinds.OnTouchPress(key);
+        triggers.Current.KeyStatus[key] = down;
+        triggers.JustPressed.KeyStatus[key] = down && !old;
+        triggers.JustReleased.KeyStatus[key] = !down && old;
     }
 
     internal static void Reset() { current.Clear(); previous.Clear(); }

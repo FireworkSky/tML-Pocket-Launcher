@@ -25,9 +25,20 @@ internal static partial class MobileJoystickInput
 	private static readonly HashSet<string> launcherHeld = new(StringComparer.Ordinal);
 	private static readonly HashSet<string> launcherTriggers = new(StringComparer.Ordinal);
 	private static readonly HashSet<string> previousLauncherTriggers = new(StringComparer.Ordinal);
+	private static readonly Dictionary<string, MobileControlButton> launcherButtonScratch = new(StringComparer.Ordinal);
+	private static readonly List<MobileControlButton> launcherButtonOrderScratch = new();
+	private static readonly List<int> staleGestureIdsScratch = new();
+	private static readonly List<string> staleToggleIdsScratch = new();
+	private static readonly HashSet<int> consumedLauncherContactsScratch = new();
 	internal static bool LauncherHeld(string id) => id != null && launcherHeld.Contains(id);
 	internal static bool LauncherToggled(string id) => id != null && launcherToggles.Contains(id);
-	internal static LauncherGesture LauncherState(string id) => launcherGestures.Values.FirstOrDefault(state => state.ControlId == id);
+	internal static LauncherGesture LauncherState(string id)
+	{
+		if (launcherGestures.Count == 0) return null;
+		foreach (LauncherGesture state in launcherGestures.Values)
+			if (state.ControlId == id) return state;
+		return null;
+	}
 	private static void ResetLauncherControls()
 	{
 		launcherGestures.Clear();
@@ -41,22 +52,56 @@ internal static partial class MobileJoystickInput
 	private static void UpdateLauncherControls()
 	{
 		launcherHeld.Clear();
-		previousLauncherTriggers.Clear(); previousLauncherTriggers.UnionWith(launcherTriggers); launcherTriggers.Clear();
+		previousLauncherTriggers.Clear();
+		if (launcherTriggers.Count > 0) {
+			previousLauncherTriggers.UnionWith(launcherTriggers);
+			launcherTriggers.Clear();
+		}
 		launcherCursorActive = false;
-		var buttons = Layout.Buttons.Where(button => button.Action == MobileControlAction.LauncherControl && button.Launcher != null && IsButtonAvailable(button)).ToDictionary(button => button.Id);
-		foreach (int id in launcherGestures.Keys.ToArray())
-			if (!buttons.ContainsKey(launcherGestures[id].ControlId) || !Contacts.Any(contact => contact.Id == id)) launcherGestures.Remove(id);
-		launcherToggles.RemoveWhere(id => !buttons.ContainsKey(id));
-		var consumed = new HashSet<int>();
-		foreach (MobileTouchContact contact in Contacts) {
+
+		launcherButtonScratch.Clear();
+		launcherButtonOrderScratch.Clear();
+		foreach (MobileControlButton button in Layout.Buttons) {
+			if (button.Action == MobileControlAction.LauncherControl && button.Launcher != null && IsButtonAvailable(button)) {
+				launcherButtonScratch[button.Id] = button;
+				launcherButtonOrderScratch.Add(button);
+			}
+		}
+
+		if (launcherButtonScratch.Count == 0) {
+			if (launcherGestures.Count > 0) launcherGestures.Clear();
+			if (launcherToggles.Count > 0) launcherToggles.Clear();
+			return;
+		}
+
+		if (launcherGestures.Count > 0) {
+			staleGestureIdsScratch.Clear();
+			foreach (var pair in launcherGestures) {
+				if (!launcherButtonScratch.ContainsKey(pair.Value.ControlId) || !HasContactId(pair.Key))
+					staleGestureIdsScratch.Add(pair.Key);
+			}
+			for (int i = 0; i < staleGestureIdsScratch.Count; i++) launcherGestures.Remove(staleGestureIdsScratch[i]);
+		}
+
+		if (launcherToggles.Count > 0) {
+			staleToggleIdsScratch.Clear();
+			foreach (string id in launcherToggles)
+				if (!launcherButtonScratch.ContainsKey(id)) staleToggleIdsScratch.Add(id);
+			for (int i = 0; i < staleToggleIdsScratch.Count; i++) launcherToggles.Remove(staleToggleIdsScratch[i]);
+		}
+
+		consumedLauncherContactsScratch.Clear();
+		for (int c = 0; c < Contacts.Count; c++) {
+			MobileTouchContact contact = Contacts[c];
 			bool began = false;
 			if (!launcherGestures.TryGetValue(contact.Id, out LauncherGesture state)) {
 				if (contact.State != TouchLocationState.Pressed || MobileInventorySystem.BlocksControl(contact.Position) || MobileInventorySystem.OwnsContact(contact.Id)) continue;
 				// Last painted control has priority.
 				MobileControlButton? hit = null;
-				foreach (MobileControlButton candidate in buttons.Values.Reverse()) {
+				for (int i = launcherButtonOrderScratch.Count - 1; i >= 0; i--) {
+					MobileControlButton candidate = launcherButtonOrderScratch[i];
 					if (!candidate.Contains(contact.Position) || !CanActivateCustomButton(candidate, contact)) continue;
-					if (launcherGestures.Values.Any(g => g.ControlId == candidate.Id)) continue;
+					if (HasLauncherGestureForControl(candidate.Id)) continue;
 					hit = candidate; break;
 				}
 				if (!hit.HasValue) continue;
@@ -64,9 +109,9 @@ internal static partial class MobileJoystickInput
 				launcherGestures[contact.Id] = state;
 				began = true;
 			}
-			MobileControlButton button = buttons[state.ControlId];
+			MobileControlButton button = launcherButtonScratch[state.ControlId];
 			MobileLauncherControl data = button.Launcher;
-			consumed.Add(contact.Id); HasAnyControlTouch = true;
+			consumedLauncherContactsScratch.Add(contact.Id); HasAnyControlTouch = true;
 			Vector2 local = data.Local(contact.Position, button.Center);
 			Vector2 offset = local / (button.Dimensions * .5f);
 			if (offset.LengthSquared() > 1) offset.Normalize();
@@ -95,7 +140,7 @@ internal static partial class MobileJoystickInput
 						MoveLauncherCursor(step);
 						if (Enum.TryParse(data.String("holdAction"), out MobileControlAction holdAction) && holdAction != MobileControlAction.Unbound) CurrentActions.Add(holdAction);
 					}
-					else HoldLauncherDirections(offset, ((JArray)data.Data["joystickKeys"]).Values<string>().ToArray(), MobileJoystickConfig.Instance.JoystickDeadzone);
+					else HoldLauncherDirections(offset, (JArray)data.Data["joystickKeys"], MobileJoystickConfig.Instance.JoystickDeadzone);
 					break;
 				case "radialmenu":
 					int count = (int)data.Number("sectorCount", 8);
@@ -107,9 +152,22 @@ internal static partial class MobileJoystickInput
 			}
 			if (contact.IsReleased) launcherGestures.Remove(contact.Id);
 		}
-		foreach (string id in launcherToggles) { HoldLauncherKey(buttons[id].Launcher.String("keycode")); launcherHeld.Add(id); }
+		foreach (string id in launcherToggles) { HoldLauncherKey(launcherButtonScratch[id].Launcher.String("keycode")); launcherHeld.Add(id); }
 		// Captured contacts cannot also activate the hotbar, native sticks, or world use.
-		Contacts.RemoveAll(contact => consumed.Contains(contact.Id));
+		if (consumedLauncherContactsScratch.Count > 0) {
+			for (int i = Contacts.Count - 1; i >= 0; i--)
+				if (consumedLauncherContactsScratch.Contains(Contacts[i].Id)) Contacts.RemoveAt(i);
+		}
+	}
+	private static bool HasContactId(int id)
+	{
+		for (int i = 0; i < Contacts.Count; i++) if (Contacts[i].Id == id) return true;
+		return false;
+	}
+	private static bool HasLauncherGestureForControl(string controlId)
+	{
+		foreach (LauncherGesture gesture in launcherGestures.Values) if (gesture.ControlId == controlId) return true;
+		return false;
 	}
 	private static void MoveLauncherCursor(Vector2 delta)
 	{
@@ -119,10 +177,13 @@ internal static partial class MobileJoystickInput
 		previousAimOrigin = MobileWorldInteraction.ToScreen(Main.LocalPlayer.MountedCenter);
 		touchAimPosition = Vector2.Clamp(touchAimPosition, Vector2.Zero, new Vector2(PlayerInput.RealScreenWidth - 1, PlayerInput.RealScreenHeight - 1));
 	}
-	private static void HoldLauncherDirections(Vector2 offset, string[] keys, float deadzone)
+	private static void HoldLauncherDirections(Vector2 offset, JArray keys, float deadzone)
 	{
-		bool[] directions = { offset.Y < -deadzone, offset.X > deadzone, offset.Y > deadzone, offset.X < -deadzone };
-		for (int i = 0; i < 4; i++) if (directions[i]) HoldLauncherKey(keys[i]);
+		if (keys == null || keys.Count < 4) return;
+		if (offset.Y < -deadzone) HoldLauncherKey(keys[0]?.Value<string>());
+		if (offset.X > deadzone) HoldLauncherKey(keys[1]?.Value<string>());
+		if (offset.Y > deadzone) HoldLauncherKey(keys[2]?.Value<string>());
+		if (offset.X < -deadzone) HoldLauncherKey(keys[3]?.Value<string>());
 	}
 	private static void HoldLauncherKey(string key)
 	{

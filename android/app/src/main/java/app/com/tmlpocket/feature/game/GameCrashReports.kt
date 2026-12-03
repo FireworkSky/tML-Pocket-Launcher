@@ -21,6 +21,9 @@ import org.json.JSONObject
 internal object GameCrashReports {
     private const val TAG = "tMLPocketLauncher"
     private const val LIMIT = 512 * 1024
+    private const val LOGCAT_FLUSH_BYTES = 4096
+    private const val LOGCAT_FLUSH_INTERVAL_MS = 1000L
+    private val SESSION_REGEX = Regex("[a-f0-9-]{36}")
     private var capture: java.lang.Process? = null
     private var capturedSession: String? = null
 
@@ -28,7 +31,7 @@ internal object GameCrashReports {
 
     private fun root(context: Context) = File(context.filesDir, "userdata/Logs/game-crashes")
     private fun directory(context: Context, session: String): File {
-        require(session.matches(Regex("[a-f0-9-]{36}")))
+        require(session.matches(SESSION_REGEX))
         return File(root(context), session)
     }
 
@@ -81,24 +84,39 @@ internal object GameCrashReports {
                 try {
                     process.inputStream.bufferedReader().use { input ->
                         var file = File(folder, "logcat.log")
-                        var output = file.outputStream()
+                        var output = file.outputStream().buffered(8192)
                         var size = 0
+                        var pendingFlushBytes = 0
+                        var lastFlushMs = System.currentTimeMillis()
                         try {
                             input.forEachLine { line ->
                                 val bytes = (line.take(16000) + "\n").toByteArray(Charsets.UTF_8)
                                 if (size + bytes.size > LIMIT) {
+                                    output.flush()
                                     output.close()
                                     val previous = File(folder, "logcat-previous.log")
                                     previous.delete()
                                     check(file.renameTo(previous))
-                                    output = file.outputStream()
+                                    output = file.outputStream().buffered(8192)
                                     size = 0
+                                    pendingFlushBytes = 0
+                                    lastFlushMs = System.currentTimeMillis()
                                 }
                                 output.write(bytes)
-                                output.flush()
                                 size += bytes.size
+                                pendingFlushBytes += bytes.size
+                                val now = System.currentTimeMillis()
+                                val urgent = line.contains("FATAL") || line.contains(" E ") || line.contains(" F ")
+                                if (urgent || pendingFlushBytes >= LOGCAT_FLUSH_BYTES || now - lastFlushMs >= LOGCAT_FLUSH_INTERVAL_MS) {
+                                    output.flush()
+                                    pendingFlushBytes = 0
+                                    lastFlushMs = now
+                                }
                             }
-                        } finally { output.close() }
+                        } finally {
+                            runCatching { output.flush() }
+                            output.close()
+                        }
                     }
                 } catch (failure: Exception) {
                     Log.w(TAG, "Game log capture ended: ${failure.javaClass.simpleName}")

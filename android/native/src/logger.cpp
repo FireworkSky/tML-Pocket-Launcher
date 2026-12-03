@@ -1,7 +1,9 @@
 #include "logger.hpp"
 
 #include <cerrno>
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <jni.h>
 #include <SDL3/SDL_log.h>
@@ -16,6 +18,8 @@ namespace {
 std::mutex game_log_mutex;
 std::string game_log_path;
 FILE* game_log = nullptr;
+long game_log_bytes = 0;
+int64_t game_log_last_flush_ms = 0;
 SDL_LogOutputFunction previous_sdl_log = nullptr;
 void* previous_sdl_data = nullptr;
 
@@ -93,17 +97,26 @@ void redirect_stream(FILE* stream, int target, int priority) {
 void mobile_launcher::append_game_log(const char* source, const char* message) {
     std::lock_guard lock(game_log_mutex);
     if (!game_log || !message) return;
-    if (ftell(game_log) >= 512 * 1024) {
+    if (game_log_bytes >= 512 * 1024) {
         fclose(game_log);
         rename(game_log_path.c_str(), (game_log_path + ".1").c_str());
         game_log = fopen(game_log_path.c_str(), "we");
         if (!game_log) return;
+        game_log_bytes = 0;
+        game_log_last_flush_ms = 0;
     }
     timespec now{};
     clock_gettime(CLOCK_REALTIME, &now);
-    fprintf(game_log, "%lld.%03ld [%s] %.8192s\n", static_cast<long long>(now.tv_sec),
+    const int written = fprintf(game_log, "%lld.%03ld [%s] %.8192s\n", static_cast<long long>(now.tv_sec),
         now.tv_nsec / 1000000, source, message);
-    fflush(game_log);
+    if (written > 0) game_log_bytes += written;
+    const int64_t now_ms = static_cast<int64_t>(now.tv_sec) * 1000 + (now.tv_nsec / 1000000);
+    const bool urgent = source && (std::strcmp(source, "stderr") == 0 || std::strcmp(source, "crash") == 0 ||
+        std::strcmp(source, "startup") == 0 || std::strstr(source, "error") != nullptr || std::strstr(source, "warn") != nullptr);
+    if (urgent || now_ms - game_log_last_flush_ms >= 250 || now_ms < game_log_last_flush_ms) {
+        fflush(game_log);
+        game_log_last_flush_ms = now_ms;
+    }
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -115,6 +128,9 @@ Java_app_com_tmlpocket_core_platform_NativeCoreClr_nativeStartGameLog(JNIEnv* en
         if (game_log) fclose(game_log);
         game_log_path = chars;
         game_log = fopen(chars, "ae");
+        game_log_bytes = game_log ? ftell(game_log) : 0;
+        if (game_log_bytes < 0) game_log_bytes = 0;
+        game_log_last_flush_ms = 0;
         env->ReleaseStringUTFChars(path, chars);
         if (!game_log) return JNI_FALSE;
     }

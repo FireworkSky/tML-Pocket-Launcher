@@ -14,9 +14,10 @@ set(fna_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-android-vulkan.patch")
 set(fna_perf_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-android-vulkan-perf.patch")
 set(fna_texture_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-vulkan-texture-lifetime.patch")
 set(fna_vulkan_astc_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-vulkan-astc.patch")
+set(fna_perf_wave2_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-android-perf-wave2.patch")
 set(gles_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-android-gles.patch")
 set(astc_patch "${CMAKE_CURRENT_LIST_DIR}/fna3d-astc.patch")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${fna_patch}" "${fna_perf_patch}" "${fna_texture_patch}" "${fna_vulkan_astc_patch}" "${gles_patch}" "${astc_patch}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${fna_patch}" "${fna_perf_patch}" "${fna_texture_patch}" "${fna_vulkan_astc_patch}" "${fna_perf_wave2_patch}" "${gles_patch}" "${astc_patch}")
 get_target_property(fna_sources FNA3D SOURCES)
 foreach(source src/FNA3D.c src/FNA3D_Driver_SDL.c src/FNA3D_Driver_OpenGL.c)
     configure_file("${LIBS_DIR}/FNA3D/${source}" "${fna_overlay}/${source}" COPYONLY)
@@ -41,7 +42,7 @@ execute_process(
 )
 set_property(TARGET FNA3D PROPERTY SOURCES "${fna_sources}")
 execute_process(
-    COMMAND "${GIT_EXECUTABLE}" --git-dir=.unused-git-dir apply --ignore-space-change "${fna_texture_patch}" "${fna_vulkan_astc_patch}"
+    COMMAND "${GIT_EXECUTABLE}" --git-dir=.unused-git-dir apply --ignore-space-change "${fna_texture_patch}" "${fna_vulkan_astc_patch}" "${fna_perf_wave2_patch}"
     WORKING_DIRECTORY "${fna_overlay}"
     COMMAND_ERROR_IS_FATAL ANY
 )
@@ -58,6 +59,7 @@ FetchContent_Declare(arm_astcenc
 )
 set(ASTCENC_CLI OFF CACHE BOOL "" FORCE)
 set(ASTCENC_ISA_NEON ON CACHE BOOL "" FORCE)
+set(ASTCENC_INVARIANCE OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(arm_astcenc)
 target_compile_options(astcenc-neon-static PRIVATE "$<$<CONFIG:Debug>:-O2>")
 add_library(tml_astc_texture STATIC "${CMAKE_CURRENT_LIST_DIR}/astc_texture.cpp")

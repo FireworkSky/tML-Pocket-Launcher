@@ -103,10 +103,10 @@ internal static class DefaultControlTextures
 		int cx = Math.Min(corner, source.Width / 2), cy = Math.Min(corner, source.Height / 2);
 		int ex = Math.Min(Math.Max(1, (int)(cx * scale)), bounds.Width / 2);
 		int ey = Math.Min(Math.Max(1, (int)(cy * scale)), bounds.Height / 2);
-		int[] sx = { source.Left, source.Left + cx, source.Right - cx, source.Right };
-		int[] sy = { source.Top, source.Top + cy, source.Bottom - cy, source.Bottom };
-		int[] dx = { bounds.Left, bounds.Left + ex, bounds.Right - ex, bounds.Right };
-		int[] dy = { bounds.Top, bounds.Top + ey, bounds.Bottom - ey, bounds.Bottom };
+		Span<int> sx = stackalloc int[4] { source.Left, source.Left + cx, source.Right - cx, source.Right };
+		Span<int> sy = stackalloc int[4] { source.Top, source.Top + cy, source.Bottom - cy, source.Bottom };
+		Span<int> dx = stackalloc int[4] { bounds.Left, bounds.Left + ex, bounds.Right - ex, bounds.Right };
+		Span<int> dy = stackalloc int[4] { bounds.Top, bounds.Top + ey, bounds.Bottom - ey, bounds.Bottom };
 		for (int y = 0; y < 3; y++) for (int x = 0; x < 3; x++) {
 			if (frameOnly && x == 1 && y == 1) continue;
 			if (dx[x + 1] <= dx[x] || dy[y + 1] <= dy[y] || sx[x + 1] <= sx[x] || sy[y + 1] <= sy[y]) continue;

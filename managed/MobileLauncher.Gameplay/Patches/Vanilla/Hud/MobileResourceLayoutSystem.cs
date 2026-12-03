@@ -138,17 +138,27 @@ public class MobileResourceLayoutSystem : MobileSystem
 		Main.mouseY = mouse.Y;
 	}
 
-	private static void DrawPlaced(Action draw, Placement placement, bool force = false)
+	private readonly ref struct PlacementScope
 	{
-		if (!force && placement.Scale == 1f && placement.Offset == Vector2.Zero) {
-			draw();
-			return;
+		private readonly SpriteBatch batch;
+		private readonly int mouseX, mouseY;
+		private readonly bool active;
+
+		internal PlacementScope(Placement placement, bool force = false)
+		{
+			if (!force && placement.Scale == 1f && placement.Offset == Vector2.Zero) {
+				batch = null; mouseX = 0; mouseY = 0; active = false;
+				return;
+			}
+			batch = Main.spriteBatch;
+			mouseX = Main.mouseX; mouseY = Main.mouseY;
+			active = true;
+			BeginPlacement(placement, mouseX, mouseY);
 		}
-		SpriteBatch batch = Main.spriteBatch;
-		int mouseX = Main.mouseX, mouseY = Main.mouseY;
-		BeginPlacement(placement, mouseX, mouseY);
-		try { draw(); }
-		finally {
+
+		public void Dispose()
+		{
+			if (!active) return;
 			Main.mouseX = mouseX;
 			Main.mouseY = mouseY;
 			batch.End();
@@ -170,17 +180,29 @@ public class MobileResourceLayoutSystem : MobileSystem
 
 	private static void DrawFancyLife(On_FancyClassicPlayerResourcesDisplaySet.orig_DrawLifeBar orig,
 		FancyClassicPlayerResourcesDisplaySet self, SpriteBatch spriteBatch)
-		=> DrawPlaced(() => orig(self, spriteBatch), ResourcePlacement(MobileInterfaceRegion.Life));
+	{
+		using var _ = new PlacementScope(ResourcePlacement(MobileInterfaceRegion.Life));
+		orig(self, spriteBatch);
+	}
 
 	private static void DrawFancyMana(On_FancyClassicPlayerResourcesDisplaySet.orig_DrawManaBar orig,
 		FancyClassicPlayerResourcesDisplaySet self, SpriteBatch spriteBatch)
-		=> DrawPlaced(() => orig(self, spriteBatch), ResourcePlacement(MobileInterfaceRegion.Mana, 22f));
+	{
+		using var _ = new PlacementScope(ResourcePlacement(MobileInterfaceRegion.Mana, 22f));
+		orig(self, spriteBatch);
+	}
 
 	private static void DrawClassicLife(On_ClassicPlayerResourcesDisplaySet.orig_DrawLife orig, ClassicPlayerResourcesDisplaySet self)
-		=> DrawPlaced(() => orig(self), ResourcePlacement(MobileInterfaceRegion.Life));
+	{
+		using var _ = new PlacementScope(ResourcePlacement(MobileInterfaceRegion.Life));
+		orig(self);
+	}
 
 	private static void DrawClassicMana(On_ClassicPlayerResourcesDisplaySet.orig_DrawMana orig, ClassicPlayerResourcesDisplaySet self)
-		=> DrawPlaced(() => orig(self), ResourcePlacement(MobileInterfaceRegion.Mana, 30f));
+	{
+		using var _ = new PlacementScope(ResourcePlacement(MobileInterfaceRegion.Mana, 30f));
+		orig(self);
+	}
 
 	private static bool horizontalHookAvailable, placingHorizontalBars;
 	private static Placement horizontalLife, horizontalMana;
@@ -216,7 +238,8 @@ public class MobileResourceLayoutSystem : MobileSystem
 		var profile = MobileMenuSystem.InterfaceLayoutDraft ?? MobileJoystickConfig.Instance?.InterfaceLayout;
 		if (!horizontalHookAvailable || !ReserveToolbar || profile == null
 			|| !profile.Has(MobileInterfaceRegion.Life) && !profile.Has(MobileInterfaceRegion.Mana)) {
-			DrawPlaced(() => orig(self), life);
+			using var _ = new PlacementScope(life);
+			orig(self);
 			return;
 		}
 		int width = PlayerInput.RealScreenWidth;
@@ -225,13 +248,16 @@ public class MobileResourceLayoutSystem : MobileSystem
 		horizontalMana = Place(MobileInterfaceRegion.Mana, new(x, 0));
 		horizontalMouse = new(Main.mouseX, Main.mouseY);
 		placingHorizontalBars = true;
-		try { DrawPlaced(() => orig(self), life, force: true); }
+		try {
+			using var _ = new PlacementScope(life, force: true);
+			orig(self);
+		}
 		finally { placingHorizontalBars = false; }
 	}
 
 	private static void DrawInfoAccs(On_Main.orig_DrawInterface_28_InfoAccs orig, Main self)
 	{
-		if (!Main.mapEnabled || !HudLayoutEnabled || !ReserveToolbar) {
+		if (!Main.mapEnabled || !HudLayoutEnabled || !ReserveToolbar || (!Main.CanShowInfoAccs && !MobileMenuSystem.DrawingEditorHud)) {
 			orig(self);
 			return;
 		}
@@ -242,7 +268,8 @@ public class MobileResourceLayoutSystem : MobileSystem
 			PlayerInput.RealScreenWidth, PlayerInput.RealScreenHeight);
 		float sourceY = Main.mapStyle == 1 ? 355f : 94f;
 		Vector2 offset = new((Main.screenWidth - 280f) * (1f - scale), minimap.Bottom / Main.UIScale + 6f - sourceY * scale);
-		DrawPlaced(() => orig(self), Place(MobileInterfaceRegion.InfoDisplays, offset, scale));
+		using var _ = new PlacementScope(Place(MobileInterfaceRegion.InfoDisplays, offset, scale));
+		orig(self);
 	}
 
 	private static void HoverClassic(On_ClassicPlayerResourcesDisplaySet.orig_TryToHover orig, ClassicPlayerResourcesDisplaySet self)
@@ -269,7 +296,8 @@ public class MobileResourceLayoutSystem : MobileSystem
 		drawingHudBuffs = true;
 		try {
 			currentBuffGrid = BuffGrid(PlayerInput.RealScreenWidth, PlayerInput.RealScreenHeight);
-			DrawPlaced(() => orig(self), Place(MobileInterfaceRegion.Buffs, Vector2.Zero));
+			using var _ = new PlacementScope(Place(MobileInterfaceRegion.Buffs, Vector2.Zero));
+			orig(self);
 		}
 		finally { drawingHudBuffs = false; }
 	}

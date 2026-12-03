@@ -51,6 +51,7 @@ class GameActivity : SDLActivity() {
     @Volatile private var failed = false
     private var bridgeAttached = false
     private var activityResumed = false
+    private var highRefreshRateEnabled: Boolean? = null
     private val editorRejoin = object : BroadcastReceiver() {
         override fun onReceive(context: Context, request: Intent) {
             if (isFinishing || failed || !bridgeAttached) return
@@ -198,8 +199,10 @@ class GameActivity : SDLActivity() {
     }
 
     fun updateStartupStatus(detail: String, progressPercent: Int) {
-        latestDetail = detail
-        crashSession?.let { GameCrashReports.stage(this, it, detail) }
+        if (latestDetail != detail) {
+            latestDetail = detail
+            crashSession?.let { GameCrashReports.stage(this, it, detail) }
+        }
         if (isFinishing || isDestroyed || !startupVisible) return
         recordStartupDetail(detail)
         overlay?.recordDetail(detail)
@@ -299,7 +302,10 @@ class GameActivity : SDLActivity() {
         if (hasFocus) {
             if (!mBrokenLibraries && mSurface != null) mSurface.visibility = View.VISIBLE
             enterImmersiveMode()
-            if (mSurface != null && LauncherSettings(this).read().optBoolean("highRefreshRate", true)) requestHighRefresh()
+            val wantHighRefresh = highRefreshRateEnabled ?: LauncherSettings(this).read().optBoolean("highRefreshRate", true).also {
+                highRefreshRateEnabled = it
+            }
+            if (mSurface != null && wantHighRefresh) requestHighRefresh()
             overlay?.takeIf { it.interactive }?.requestFocus()
         }
         if (bridgeAttached && !keepFocusForIme) AndroidBridge.postFocus(hasFocus)

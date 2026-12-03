@@ -33,6 +33,7 @@ public sealed class MobileChatSystem : MobileSystem
 		internal List<TextSnippet[]> Lines;
 	}
 	private readonly List<Message> messages = new();
+	private readonly List<TextSnippet[]> historyLines = new();
 	private static MobileChatSystem instance;
 	private bool open, emotes, pointerWasDown, waitForRelease, escapeWasDown;
 	private int pointerId = -1, offset, category, emoteRow;
@@ -217,6 +218,8 @@ public sealed class MobileChatSystem : MobileSystem
 	private void DrawChat(On_Main.orig_DrawPlayerChat orig, Main self)
 	{
 		if (!Enabled || Main.ingameOptionsWindow && !MobileMenuSystem.DrawingEditorHud || Main.inFancyUI) { orig(self); return; }
+		bool hasVisibleHistory = open || (messages.Count > 0 && Now - messages[0].Time <= 10);
+		if (!open && !emotes && !hasVisibleHistory && !Main.drawingPlayerChat) return;
 		layout = new(PlayerInput.RealScreenWidth, PlayerInput.RealScreenHeight);
 		Begin();
 		try {
@@ -269,11 +272,17 @@ public sealed class MobileChatSystem : MobileSystem
 	{
 		float scale = .85f * layout.Scale;
 		int limit = Math.Max(1, (int)(layout.History.Width / scale));
-		var lines = new List<TextSnippet[]>();
+		List<TextSnippet[]> lines = historyLines;
+		lines.Clear();
+		double now = Now;
 		foreach (Message message in messages) {
-			if (!open && Now - message.Time > 10) break;
+			if (!open && now - message.Time > 10) break;
 			if (message.Lines == null || message.Width != limit) { message.Width = limit; message.Lines = Wrap(message.Text, message.Color, limit); }
 			for (int i = message.Lines.Count - 1; i >= 0; i--) lines.Add(message.Lines[i]);
+		}
+		if (lines.Count == 0) {
+			offset = 0;
+			return;
 		}
 		float lineHeight = 21 * layout.Scale;
 		int visible = Math.Max(1, (int)(layout.History.Height / lineHeight));
