@@ -270,6 +270,11 @@ public sealed class ImportedGameCompatibility : IDisposable
             {
                 _ime.GetType().GetMethod("Disable", Flags)?.Invoke(_ime, null);
                 _game.GetType("Terraria.GameInput.PlayerInput")?.GetField("WritingText", Flags)?.SetValue(null, false);
+                var mainType = _game.GetType("Terraria.Main");
+                if (mainType?.GetField("drawingPlayerChat", Flags)?.GetValue(null) is true)
+                {
+                    mainType.GetMethod("ClosePlayerChat", Flags, Type.EmptyTypes)?.Invoke(null, null);
+                }
             }
         }
     }
