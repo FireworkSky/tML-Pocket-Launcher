@@ -112,6 +112,16 @@ function NewsPanel({ locale }: { locale: LauncherLocale }) {
   return (
     <section className="panel launcher-news">
       <div className="launcher-news-body">
+        <article className="local-update-note">
+          <h3>{english ? 'Frosted controls' : '轻磨砂控件更新'}</h3>
+          <p>{english ? 'Update date' : '更新日期'} · <time dateTime="2026-12-03">2026-12-03</time></p>
+          <h4>{english ? 'What changed' : '更新内容'}</h4>
+          <ul>
+            <li>{english ? 'Standard controls use a lightly blurred surface with 10% transparency.' : '普通控件使用轻磨砂底色，默认透明度为 10%。'}</li>
+            <li>{english ? 'Control blur follows 35% of the background blur setting, up to 8 px.' : '控件模糊跟随背景模糊滑杆，取其数值的 35%，上限为 8px。'}</li>
+            <li>{english ? 'The sidebar retains its glass selection. Switches use solid tracks and thumbs.' : '侧栏保留玻璃选中效果，开关采用纯色轨道和滑块。'}</li>
+          </ul>
+        </article>
         <Button className="quiet-action" onClick={retry}>
           {t('刷新公告')}
         </Button>

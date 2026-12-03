@@ -132,12 +132,14 @@ export function WorkspaceTabs<T extends string>({
   value,
   onChange,
   items,
+  action,
   label,
   className = '',
 }: {
   value: T;
   onChange: (value: T) => void;
   items: TabItem<T>[];
+  action?: { label: string; run: () => void };
   label: string;
   className?: string;
 }) {
@@ -166,6 +168,7 @@ export function WorkspaceTabs<T extends string>({
     >
       {slot &&
         createPortal(
+          <>
           <TabsPrimitive.List
             ref={list}
             className={`tabbar ${className}`}
@@ -192,7 +195,9 @@ export function WorkspaceTabs<T extends string>({
                 {item.count !== undefined && <span className="tab-count">{item.count}</span>}
               </TabsPrimitive.Trigger>
             ))}
-          </TabsPrimitive.List>,
+          </TabsPrimitive.List>
+          {action && <button type="button" className="tab home-news-action" aria-haspopup="dialog" onClick={action.run}>{action.label}</button>}
+          </>,
           slot,
         )}
       {items.map((item) => (
