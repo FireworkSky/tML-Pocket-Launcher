@@ -991,3 +991,26 @@
 .dialog.animate-modal.gog-dialog { display: flex; flex-direction: column; overflow: hidden; }
 .gog-dialog .dialog-header { flex: none; }
 .gog-dialog .modal-body { min-height: 0; flex: 1; overflow-y: auto; }
+
+.download-card { container-type: inline-size; }
+.download-task-list .download-card.is-complete {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+}
+.download-card-actions[data-history-actions='true'] {
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: minmax(0,.85fr) repeat(2,minmax(0,1.2fr));
+  gap: clamp(2px, 1cqi, 8px);
+}
+.download-card-actions[data-history-actions='true'] .button {
+  min-width: 0;
+  padding-inline: clamp(2px, 1cqi, 8px);
+  font-size: clamp(10px, 3.4cqi, 13px);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+@container (max-width: 390px) {
+  .download-card-actions[data-history-actions='true'] .button svg { display: none; }
+}

@@ -320,9 +320,9 @@ export function LaunchTransitionProvider({ children }: { children: ReactNode }) 
                 </button>
               </footer>
               {logs !== null && (
-                <aside className="game-launch-log" aria-label="启动日志">
+                <aside className="game-launch-log" aria-label={t('启动日志')}>
                   <div>
-                    <strong>启动日志</strong>
+                    <strong>{t('启动日志')}</strong>
                     <button
                       aria-label={t('关闭日志')}
                       onClick={() => {

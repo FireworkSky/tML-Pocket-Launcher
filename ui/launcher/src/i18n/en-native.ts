@@ -177,6 +177,24 @@ const nativeMessages: Record<string, string> = {
   '请求内容过大': 'Request too large.',
   '请先阅读并同意启动器声明': 'Read and accept the launcher notice first.',
   'GOG 授权页面已经打开': 'The GOG authorization page is already open.',
+  '材质目录是符号链接': 'The resource pack folder is a symbolic link.',
+  '无法读取材质目录': 'Could not read the resource pack folder.',
+  '材质包条目数量无效': 'Invalid number of entries in the resource pack.',
+  '材质包内路径无效': 'Invalid path in the resource pack.',
+  '材质包内容过大': 'The resource pack exceeds the size limit.',
+  'ZIP 根目录缺少 pack.json': 'The ZIP is missing pack.json at its root.',
+  '材质包清单大小无效': 'Invalid resource pack manifest size.',
+  '已有同名材质包': 'A resource pack with this name already exists.',
+  '无效的材质文件名': 'Invalid resource pack file name.',
+  '未找到材质包，请刷新列表': 'Resource pack not found. Refresh the list.',
+  '材质状态已改变': 'The resource pack status has changed.',
+  '目标目录已有同名材质包': 'The destination folder already contains a resource pack with this name.',
+  '不支持的材质操作': 'Unsupported resource pack action.',
+  '实例已切换，请刷新列表': 'The active instance changed. Refresh the list.',
+  'Gitee 发行网页没有可用的 tModLoader ZIP': 'The Gitee releases page lists no downloadable tModLoader ZIPs.',
+  '正在从 {provider} 下载 {version}…': 'Downloading {version} from {provider}…',
+  '发行包地址与所选下载源不一致，请刷新版本列表': 'The release URL does not match the selected download source. Refresh the version list.',
+  '工坊文件下载失败：网络连接失败。请检查网络后重试。': 'Workshop download failed. Check your connection and try again.',
   '游戏启动正在进行': 'Game launch in progress.',
   '无法返回游戏': 'Could not return to the game.',
   '游戏已退出，请重试': 'The game has exited. Try again.',
@@ -424,6 +442,11 @@ export default nativeMessages;
 
 // Native services return formatted messages, including the original file name, mod ID or error code.
 const detailMessages = [
+  ['无法清理 {detail}', 'Could not remove {detail}.'],
+  ['未知启动器操作：{detail}', 'Unknown launcher action: {detail}'],
+  ['操作失败（{detail}）', 'Operation failed ({detail}).'],
+  ['下载响应状态无效（HTTP {detail}）', 'Invalid download response (HTTP {detail}).'],
+  ['下载源请求失败（HTTP {detail}），请重试', 'Download source request failed (HTTP {detail}). Try again.'],
   ['模组存在循环依赖：{detail}', 'Circular mod dependency: {detail}'],
   ['缺少依赖模组：{detail}', 'Missing required mods: {detail}'],
   ['发现多份同名模组 {detail}，请保留一份后重新导入', 'Multiple copies of {detail} were found. Keep one copy and import again.'],
@@ -459,6 +482,21 @@ const detailMessages = [
 
 export function translateNativeDetail(message: string, overrides?: Record<string, string>): string {
   if (!/[\u3400-\u9fff]/.test(message)) return message;
+  // The sidebar, alerts and history can receive the fully formatted native string directly.
+  const source = /^(GitHub|Gitee) 请求失败（HTTP (\d{3})），请重试$/.exec(message);
+  if (source) return `${source[1]} request failed (HTTP ${source[2]}). Try again.`;
+  const depot = /^Steam 无权下载资源库 (\d+)：(.+)$/.exec(message);
+  if (depot) return `Steam denied access to depot ${depot[1]} (${depot[2]}).`;
+  const releaseStart = /^正在从 (Gitee|GitHub) 下载 (.+)…$/.exec(message);
+  if (releaseStart) return `Downloading ${releaseStart[2]} from ${releaseStart[1]}…`;
+  const workshop = /^正在下载工坊内容 · (\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?)? MB)$/.exec(message);
+  if (workshop) return `Downloading Workshop content · ${workshop[1]}`;
+  const release = /^正在下载 (.+) · (\d+(?:\.\d+)? MB)$/.exec(message);
+  if (release) return `Downloading ${release[1]} · ${release[2]}`;
+  const file = /^正在读取文件 (\d+) \/ (\d+)…$/.exec(message);
+  if (file) return `Reading file ${file[1]} of ${file[2]}…`;
+  const conversion = /^正在转换(贴图、字体和音效|音乐)（(\d+)\/(\d+)）…$/.exec(message);
+  if (conversion) return `Converting ${conversion[1] === '音乐' ? 'music' : 'textures, fonts and sound effects'} (${conversion[2]}/${conversion[3]})…`;
   for (const { source, prefix, suffix, translation } of detailMessages) {
     if (message.startsWith(prefix) && message.endsWith(suffix) && message.length > prefix.length + suffix.length) {
       const detail = message.slice(prefix.length, message.length - suffix.length);

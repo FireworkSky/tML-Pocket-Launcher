@@ -73,7 +73,7 @@ function LocalMods() {
     .filter(
       (mod) =>
         (state.localFilter === 'all' || mod.enabled === (state.localFilter === 'enabled')) &&
-        `${mod.title} ${mod.id} ${mod.author} ${mod.kind}`.toLocaleLowerCase().includes(query),
+        `${t(mod.title)} ${mod.id} ${t(mod.author)} ${t(mod.kind)}`.toLocaleLowerCase().includes(query),
     )
     .sort(compareInstalledMods(state.localSort, locale));
   const menu = () =>
@@ -198,7 +198,7 @@ function LocalMods() {
                 <ModArt mod={mod} />
                 <div className="row-main">
                   <h3>
-                    {mod.title}
+                    {t(mod.title)}
                     {mod.channel !== state.profile ? (
                       <Badge>{t('版本不兼容')}</Badge>
                     ) : needsUpdate(mod) ? (
@@ -206,22 +206,22 @@ function LocalMods() {
                     ) : null}
                   </h3>
                   <p>
-                    v{mod.version} · {mod.author}
+                    v{mod.version} · {t(mod.author)}
                   </p>
                   <small>
-                    {mod.kind}
+                    {t(mod.kind)}
                     {mod.deps.length > 0 && t(' · {count} 项依赖', { count: mod.deps.length })}
                   </small>
                 </div>
                 <Switch
-                  label={t('启用{mod}', { mod: mod.title })}
+                  label={t('启用{mod}', { mod: t(mod.title) })}
                   checked={mod.enabled}
                   action={`mod-${mod.id}`}
                   onChange={() => toggle(mod)}
                 />
                 <IconButton
                   symbol="chevron"
-                  label={t('查看{mod}详情', { mod: mod.title })}
+                  label={t('查看{mod}详情', { mod: t(mod.title) })}
                   data-action={`mod-detail-${mod.id}`}
                   onClick={() => details(mod)}
                 />
@@ -237,7 +237,7 @@ function Catalog() {
   const { t } = useTranslation();
   const { state, installed, update, openDialog, notice, details, plan, instances, updateAll } =
     useModActions();
-  const filtered = filterCatalog(state.filters, installed, state.profile);
+  const filtered = filterCatalog(state.filters, installed, state.profile, t);
   const filters = state.filters;
   const hasFilter =
     filters.status !== 'all' ||
@@ -303,12 +303,12 @@ function Catalog() {
                       data-action={`mw-detail-${mod.id}`}
                       onClick={() => details(mod, true)}
                     >
-                      <strong>{mod.title}</strong>
+                      <strong>{t(mod.title)}</strong>
                       <span>
-                        {mod.author} · v{mod.version}
+                        {t(mod.author)} · v{mod.version}
                       </span>
                       <small>
-                        {mod.kind} · {mod.size} MB
+                        {t(mod.kind)} · {mod.size} MB
                         {mod.deps.length > 0 && t(' · 含依赖')}
                         {t(' · 示例')}
                       </small>
@@ -324,7 +324,7 @@ function Catalog() {
                               ? '更新{mod}'
                               : '查看{mod}'
                             : '下载{mod}',
-                        { mod: mod.title },
+                        { mod: t(mod.title) },
                       )}
                       onClick={() =>
                         compatible
@@ -332,7 +332,7 @@ function Catalog() {
                           : notice(
                               t('需要匹配的 tML 版本'),
                               t('{mod} 需要预览配置。请先选择匹配版本，再检查其依赖。', {
-                                mod: mod.title,
+                                mod: t(mod.title),
                               }),
                               <Button variant="soft" onClick={instances}>
                                 {t('选择游戏配置')}

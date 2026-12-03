@@ -77,7 +77,7 @@ function usePackActions() {
             {pack.mods.length ? (
               pack.mods.map((id) => (
                 <div key={id}>
-                  <strong>{modTitle(id)}</strong>
+                  <strong>{t(modTitle(id))}</strong>
                   <span>{installed.some((mod) => mod.id === id) ? t('已安装') : t('未安装')}</span>
                 </div>
               ))

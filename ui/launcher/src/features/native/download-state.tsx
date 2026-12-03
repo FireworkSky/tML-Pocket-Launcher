@@ -26,6 +26,9 @@ export function translateDownloadProgress(
   const workshop = /^正在下载工坊内容 · (?<size>\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?)? MB)$/.exec(message);
   if (workshop?.groups) return t('正在下载工坊内容 · {size}', workshop.groups);
 
+  const source = /^正在从 (?<provider>Gitee|GitHub) 下载 (?<version>.+)…$/.exec(message);
+  if (source?.groups) return t('正在从 {provider} 下载 {version}…', source.groups);
+
   const release = /^正在下载 (?<version>.+) · (?<size>\d+ MB)$/.exec(message);
   if (release?.groups) return t('正在下载 {version} · {size}', release.groups);
 
