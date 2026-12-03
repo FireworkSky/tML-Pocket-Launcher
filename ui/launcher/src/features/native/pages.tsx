@@ -233,6 +233,7 @@ export function NativePatchesPage() {
   );
   return (
     <WorkspaceTabs
+      inline
       value={state.patchTab}
       onChange={(patchTab) => update((current) => ({ ...current, patchTab }))}
       label={t('补丁分类')}

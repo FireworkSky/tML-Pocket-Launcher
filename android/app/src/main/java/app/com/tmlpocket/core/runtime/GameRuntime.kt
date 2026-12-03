@@ -57,11 +57,18 @@ object GameRuntime {
         setEnvironment("TML_LAYOUT_CONTROL_ART", prepared.layoutArtDirectory)
         setEnvironment("TML_DRAWN_CONTROL_ART", TouchDrawings.load(context).prepareGame(context, prepared.controlArtDirectory).absolutePath)
         setEnvironment("TML_ANDROID_CACHE", context.cacheDir.absolutePath)
-        setEnvironment("TML_CPU_SCHEDULING", preferences.optString("cpuScheduling", "system"))
-        val gcConserveMemory = when (preferences.optString("managedMemoryMode")) {
+        val performanceProfile = preferences.optString("performanceProfile")
+            .takeIf { it in LauncherSettings.PERFORMANCE_PROFILES }
+            ?: if (preferences.optString("cpuScheduling") == "performance") "high" else "balanced"
+        val cpuScheduling = if (performanceProfile == "high" || performanceProfile == "max") "performance" else "system"
+        setEnvironment("TML_PERFORMANCE_PROFILE", performanceProfile)
+        setEnvironment("TML_CPU_SCHEDULING", cpuScheduling)
+        AndroidBridge.setPerformanceProfile(performanceProfile)
+        val managedMemoryMode = preferences.optString("managedMemoryMode", "default")
+        val gcConserveMemory = when (managedMemoryMode) {
             "balanced" -> "5"
             "aggressive" -> "7"
-            else -> "0"
+            else -> if (performanceProfile == "power-saving") "3" else "0"
         }
         setEnvironment("DOTNET_GCConserveMemory", gcConserveMemory)
         // CoreCLR parses this setting as a hexadecimal byte count before creating managed threads.
@@ -70,7 +77,7 @@ object GameRuntime {
         setEnvironment("DOTNET_GCDynamicAdaptationMode", "0")
         setEnvironment("DOTNET_gcServer", "0")
         setEnvironment("DOTNET_gcConcurrent", "1")
-        configureManagedGcLimits(context, gcConserveMemory)
+        configureManagedGcLimits(context, gcConserveMemory, performanceProfile)
         // Recompiling a hooked method on ARMv7 can leave its Thumb entry invalid.
         val tiering = if (android.os.Process.is64Bit()) "1" else "0"
         setEnvironment("DOTNET_TieredCompilation", tiering)
@@ -122,7 +129,11 @@ object GameRuntime {
 
     // Android's Linux page-cache/zram accounting makes CoreCLR read ~95% system memory pressure
     // even with gigabytes available, shrinking Gen0 to ~500 KB and forcing panic Gen2 GCs.
-    private fun configureManagedGcLimits(context: Context, gcConserveMemory: String) {
+    private fun configureManagedGcLimits(
+        context: Context,
+        gcConserveMemory: String,
+        performanceProfile: String,
+    ) {
         val activityManager = context.getSystemService(ActivityManager::class.java) ?: return
         val memInfo = ActivityManager.MemoryInfo()
         activityManager.getMemoryInfo(memInfo)
@@ -139,24 +150,36 @@ object GameRuntime {
         val hardLimitHex = hardLimitBytes.toString(16)
         setEnvironment("DOTNET_GCHeapHardLimit", hardLimitHex)
 
-        // Respect explicit managed memory conservation modes ("balanced"/"aggressive") so tight-RAM
-        // users who opt in do not raise the GC high-memory threshold or Gen0 floor.
+        // Respect explicit managed memory conservation modes ("balanced"/"aggressive") and power-saving
+        // so tight-RAM or battery-focused runs do not raise the GC high-memory threshold or Gen0 floor.
         var highMemHex = "default"
         var gen0Hex = "default"
         if (gcConserveMemory == "0") {
             highMemHex = "62" // 0x62 = 98%
             setEnvironment("DOTNET_GCHighMemPercent", highMemHex)
-            val gen0 = when {
-                totalMem >= 6L * gib -> "800000" // 8 MiB Gen0 floor
-                totalMem >= 4L * gib -> "400000" // 4 MiB Gen0 floor
-                else -> null
+            val gen0 = when (performanceProfile) {
+                "max" -> when {
+                    totalMem >= 6L * gib -> "1000000" // 16 MiB Gen0 floor
+                    totalMem >= 4L * gib -> "800000"  // 8 MiB Gen0 floor
+                    else -> null
+                }
+                "high" -> when {
+                    totalMem >= 6L * gib -> "c00000"  // 12 MiB Gen0 floor
+                    totalMem >= 4L * gib -> "600000"  // 6 MiB Gen0 floor
+                    else -> null
+                }
+                else -> when {
+                    totalMem >= 6L * gib -> "800000"  // 8 MiB Gen0 floor
+                    totalMem >= 4L * gib -> "400000"  // 4 MiB Gen0 floor
+                    else -> null
+                }
             }
             if (gen0 != null) {
                 gen0Hex = gen0
                 setEnvironment("DOTNET_GCgen0size", gen0)
             }
         }
-        Log.i(TAG, "CoreCLR GC limits: conserve=$gcConserveMemory hardLimit=0x$hardLimitHex highMemPct=$highMemHex gen0Size=$gen0Hex")
+        Log.i(TAG, "CoreCLR GC limits: profile=$performanceProfile conserve=$gcConserveMemory hardLimit=0x$hardLimitHex highMemPct=$highMemHex gen0Size=$gen0Hex")
     }
 
     internal fun loadAndroidCryptoProvider(runtimeRoot: String, runtime: DotnetRuntime) {

@@ -101,6 +101,12 @@ object AndroidBridge {
     private var lastAppliedLoading: Boolean? = null
     private var lastAppliedMode: Int? = null
 
+    @Volatile private var performanceProfile = "balanced"
+
+    fun setPerformanceProfile(profile: String) {
+        performanceProfile = profile.ifBlank { "balanced" }
+    }
+
     private val thermalLock = Any()
     private var thermalPollingActive = false
     private var lastThermalPollElapsedMs = 0L
@@ -242,21 +248,52 @@ object AndroidBridge {
         }
     }
 
-    internal fun classifyThermalPressure(headroom: Float, thermalStatus: Int): Int {
+    internal fun classifyThermalPressure(
+        headroom: Float,
+        thermalStatus: Int,
+        profile: String = performanceProfile,
+    ): Int {
+        if (profile == "max") {
+            return if (thermalStatus >= PowerManager.THERMAL_STATUS_EMERGENCY) {
+                THERMAL_PRESSURE_THROTTLING
+            } else {
+                THERMAL_PRESSURE_NORMAL
+            }
+        }
+        val warmHeadroom = when (profile) {
+            "power-saving" -> 0.60f
+            "high" -> 0.85f
+            else -> 0.75f
+        }
+        val throttleHeadroom = when (profile) {
+            "power-saving" -> 0.78f
+            "high" -> 0.95f
+            else -> 0.90f
+        }
         val headroomLevel =
             if (headroom.isFinite() && headroom >= 0f) {
                 when {
-                    headroom >= 0.90f -> THERMAL_PRESSURE_THROTTLING
-                    headroom >= 0.75f -> THERMAL_PRESSURE_WARM
+                    headroom >= throttleHeadroom -> THERMAL_PRESSURE_THROTTLING
+                    headroom >= warmHeadroom -> THERMAL_PRESSURE_WARM
                     else -> THERMAL_PRESSURE_NORMAL
                 }
             } else {
                 THERMAL_PRESSURE_NORMAL
             }
+        val warmStatus = when (profile) {
+            "power-saving" -> PowerManager.THERMAL_STATUS_LIGHT
+            "high" -> PowerManager.THERMAL_STATUS_SEVERE
+            else -> PowerManager.THERMAL_STATUS_MODERATE
+        }
+        val throttleStatus = when (profile) {
+            "power-saving" -> PowerManager.THERMAL_STATUS_MODERATE
+            "high" -> PowerManager.THERMAL_STATUS_CRITICAL
+            else -> PowerManager.THERMAL_STATUS_SEVERE
+        }
         val statusLevel =
             when {
-                thermalStatus >= PowerManager.THERMAL_STATUS_SEVERE -> THERMAL_PRESSURE_THROTTLING
-                thermalStatus >= PowerManager.THERMAL_STATUS_MODERATE -> THERMAL_PRESSURE_WARM
+                thermalStatus >= throttleStatus -> THERMAL_PRESSURE_THROTTLING
+                thermalStatus >= warmStatus -> THERMAL_PRESSURE_WARM
                 else -> THERMAL_PRESSURE_NORMAL
             }
         return maxOf(headroomLevel, statusLevel)

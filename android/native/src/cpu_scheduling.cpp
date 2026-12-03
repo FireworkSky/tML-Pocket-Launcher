@@ -1,6 +1,7 @@
 #include "cpu_scheduling.hpp"
 
 #include <sched.h>
+#include <sys/resource.h>
 #include <unistd.h>
 
 #include <array>
@@ -32,8 +33,21 @@ bool read_core_scores(const cpu_set_t& allowed, const char* attribute, std::arra
 }
 
 void mobile_launcher::configure_game_thread_scheduling() {
-    const char* mode = std::getenv("TML_CPU_SCHEDULING");
-    if (!mode || std::strcmp(mode, "performance") != 0) return;
+    const char* profile = std::getenv("TML_PERFORMANCE_PROFILE");
+    const char* legacy_mode = std::getenv("TML_CPU_SCHEDULING");
+    const bool pin_performance =
+        (profile && (std::strcmp(profile, "high") == 0 || std::strcmp(profile, "max") == 0)) ||
+        (!profile && legacy_mode && std::strcmp(legacy_mode, "performance") == 0);
+    if (!pin_performance) return;
+    const bool boost_priority = profile && std::strcmp(profile, "max") == 0;
+
+    if (boost_priority) {
+        if (setpriority(PRIO_PROCESS, 0, -4) == 0) {
+            __android_log_print(ANDROID_LOG_INFO, "tMLPocketCoreClr", "CPU scheduling: game thread %d priority boosted (nice=-4)", gettid());
+        } else {
+            __android_log_print(ANDROID_LOG_INFO, "tMLPocketCoreClr", "CPU scheduling: game thread priority boost unavailable (%s)", std::strerror(errno));
+        }
+    }
 
     cpu_set_t allowed;
     CPU_ZERO(&allowed);
