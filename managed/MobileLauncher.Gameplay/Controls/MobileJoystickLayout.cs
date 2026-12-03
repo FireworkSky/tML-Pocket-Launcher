@@ -148,7 +148,7 @@ internal static class MobileJoystickLayout
 	private readonly record struct ControlsLayoutKey(MobileJoystickConfig Config, int Width, int Height, MobileCustomPreset Preset,
 		List<MobileCustomControl> PresetControls, bool PresetUsesMobilePositions, int PresetControlCount, float ControlScale, int EdgePadding,
 		float LeftOffsetX, float LeftOffsetY, float RightOffsetX, float RightOffsetY, MobileControlLayoutMode Mode, bool ShowTopButtons,
-		MobileHotbarOrientation Orientation, float UiScaleWanted, float UiScaleAdjustment,
+		bool ShowModHotkeyWheel, int ModWheelCount, MobileHotbarOrientation Orientation, float UiScaleWanted, float UiScaleAdjustment,
 		MobileInterfaceLayoutProfile Profile, int ProfileVersion);
 
 	private static bool hasCachedControlsLayout;
@@ -170,7 +170,8 @@ internal static class MobileJoystickLayout
 		var key = new ControlsLayoutKey(active, width, height, preset, preset?.Controls, preset?.UseMobileLayoutPositions ?? false, preset?.Controls?.Count ?? 0,
 			config?.ControlScale ?? 1.8f, config?.EdgePadding ?? 18,
 			active?.LeftStickOffsetX ?? 0f, active?.LeftStickOffsetY ?? 0f, active?.RightStickOffsetX ?? 0f, active?.RightStickOffsetY ?? 0f,
-			config?.ControlLayout ?? default, config?.ShowTopButtons ?? false, config?.HotbarOrientation ?? MobileHotbarOrientation.Vertical,
+			config?.ControlLayout ?? default, config?.ShowTopButtons ?? false, config?.ShowModHotkeyWheel ?? false, MobileModKeybinds.WheelSignature,
+			config?.HotbarOrientation ?? MobileHotbarOrientation.Vertical,
 			Main.UIScaleWanted, MobileUiScale.Adjustment, profile, profile?.Version ?? 0);
 		if (hasCachedControlsLayout && key.Equals(cachedControlsLayoutKey)) return cachedControlsLayout;
 
@@ -228,6 +229,35 @@ internal static class MobileJoystickLayout
 			buttons.Add(new(MobileControlAction.Buff, "Buff", move + new Vector2(106f, 80f) * scale, small));
 			buttons.Add(new(MobileControlAction.ZoomOut, "ZoomOut", move + new Vector2(176f, 80f) * scale, 16f * scale));
 			buttons.Add(new(MobileControlAction.ZoomIn, "ZoomIn", attack + new Vector2(-176f, 80f) * scale, 16f * scale));
+		}
+
+		if (config.ShowModHotkeyWheel) {
+			IReadOnlyList<string> wheelKeys = MobileModKeybinds.WheelSlots;
+			if (wheelKeys.Count > 0) {
+				var radialActions = new MobileControlAction[4];
+				var radialKeys = new string[4];
+				for (int i = 0; i < 4; i++) {
+					if (i < wheelKeys.Count) {
+						radialActions[i] = MobileControlAction.ModKeybind;
+						radialKeys[i] = wheelKeys[i];
+					}
+					else {
+						radialActions[i] = MobileControlAction.Unbound;
+						radialKeys[i] = string.Empty;
+					}
+				}
+				Vector2 wheelCenter = (customPreset != null || config.ControlLayout == MobileControlLayoutMode.Advanced)
+					? move + new Vector2(128f, 7f) * scale
+					: attack + new Vector2(-176f, -64f) * scale;
+				buttons.Add(new MobileControlButton(
+					MobileControlAction.RadialMenu,
+					"DirectionalArrowsOriginal",
+					wheelCenter,
+					small,
+					id: "builtin-mod-hotkey-wheel",
+					radialActions: radialActions,
+					radialModKeybinds: radialKeys));
+			}
 		}
 
 		buttons.Add(CreatePerformanceButton(config, width, height));

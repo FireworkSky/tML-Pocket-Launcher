@@ -20,7 +20,7 @@ internal static partial class MobileWorldInteraction
 	private static int aimOnlyFinger = NoContact;
 	private static bool aimOnlyTouchHeld;
 	private static bool DirectRight => rightOnlyContact && OwnsWorldPress || MobileInventorySystem.WorldRightUseHeld;
-	private static bool GuardLeft => DirectRight || suppressTouchMouseTail || suppressStickLeft || machinePressHandled;
+	private static bool GuardLeft => DirectRight || suppressTouchMouseTail || suppressStickLeft || machinePressHandled || MobileExternalUiSystem.BlocksWorldClickThrough;
 
 	private static void SuppressLeftTrigger()
 	{

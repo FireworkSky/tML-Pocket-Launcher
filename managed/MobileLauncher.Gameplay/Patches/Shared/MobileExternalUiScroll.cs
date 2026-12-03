@@ -1,0 +1,185 @@
+using System;
+using System.Reflection;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Input.Touch;
+using Terraria;
+using Terraria.GameContent.UI.Elements;
+using Terraria.GameInput;
+using Terraria.UI;
+
+namespace MobileJoystick;
+
+public sealed partial class MobileExternalUiSystem
+{
+	private static int foreignScrollFinger = -1;
+	private static UIScrollbar foreignScrollBar;
+	private static float foreignScrollScale = 1f;
+	private static float foreignScrollDragOffset;
+	private static bool foreignPanelTouchActive;
+
+	private static readonly FieldInfo uiScrollbarViewSizeField =
+		typeof(UIScrollbar).GetField("_viewSize", Flags);
+	private static readonly FieldInfo uiScrollbarMaxViewSizeField =
+		typeof(UIScrollbar).GetField("_maxViewSize", Flags);
+	private static readonly MethodInfo uiScrollbarHandleRectMethod =
+		typeof(UIScrollbar).GetMethod("GetHandleRectangle", Flags, null, Type.EmptyTypes, null);
+
+	internal static bool OwnsForeignScrollContact(int id) => foreignScrollFinger >= 0 && foreignScrollFinger == id;
+	internal static bool BlocksWorldClickThrough => foreignScrollFinger >= 0 || foreignPanelTouchActive;
+
+	internal static void ResetForeignTouchScroll()
+	{
+		foreignScrollFinger = -1;
+		foreignScrollBar = null;
+		foreignScrollDragOffset = 0f;
+		foreignPanelTouchActive = false;
+	}
+
+	private static void UpdateForeignTouchScroll()
+	{
+		foreignPanelTouchActive = false;
+		if (Main.dedServ || Main.gameMenu || Main.mapFullscreen || !Main.hasFocus
+			|| MobileJoystickConfig.Instance?.EnableMobileControls != true
+			|| MobileTrackpad.Enabled) {
+			ResetForeignTouchScroll();
+			return;
+		}
+
+		TouchCollection touches = MobileTouchInput.GetState();
+
+		if (foreignScrollFinger >= 0) {
+			bool found = false;
+			foreach (var touch in touches) {
+				if (touch.Id != foreignScrollFinger) continue;
+				found = true;
+				Vector2 pos = MobileJoystickInput.ScaleTouchPosition(touch.Position);
+				if (touch.State is TouchLocationState.Pressed or TouchLocationState.Moved && foreignScrollBar?.Parent != null) {
+					ApplyForeignScrollbarDrag(pos);
+					SuppressWorldClickThrough();
+				}
+				else {
+					foreignScrollFinger = -1;
+					foreignScrollBar = null;
+				}
+				break;
+			}
+			if (!found) {
+				foreignScrollFinger = -1;
+				foreignScrollBar = null;
+			}
+		}
+
+		if (foreignScrollFinger < 0) {
+			foreach (var touch in touches) {
+				if (touch.State != TouchLocationState.Pressed) continue;
+				Vector2 pos = MobileJoystickInput.ScaleTouchPosition(touch.Position);
+				if (!TryFindForeignScrollbar(pos, out UIScrollbar bar, out float scale)) continue;
+				if (!TryReadUiScrollbarMetrics(bar, out float viewPos, out float viewSize, out float maxViewSize, out Rectangle handleRect))
+					continue;
+				foreignScrollFinger = touch.Id;
+				foreignScrollBar = bar;
+				foreignScrollScale = scale;
+				Vector2 uiPos = pos / scale;
+				CalculatedStyle inner = bar.GetInnerDimensions();
+				bool hitHandle = handleRect.Width > 0 && handleRect.Height > 0
+					&& uiPos.Y >= handleRect.Y - 12f && uiPos.Y <= handleRect.Bottom + 12f;
+				foreignScrollDragOffset = hitHandle
+					? uiPos.Y - handleRect.Y
+					: (viewSize / Math.Max(1f, maxViewSize) * inner.Height) * 0.5f;
+				if (!hitHandle) ApplyForeignScrollbarDrag(pos);
+				SuppressWorldClickThrough();
+				break;
+			}
+		}
+
+		// Protect Recipe Browser, Boss Checklist, Calamity, and other foreign mod UI panels
+		// from leaking touch taps into world weapon swings / item uses.
+		foreach (var touch in touches) {
+			if (touch.State == TouchLocationState.Invalid) continue;
+			Vector2 pos = MobileJoystickInput.ScaleTouchPosition(touch.Position);
+			if (BlocksInventory(pos)) {
+				foreignPanelTouchActive = true;
+				if (Main.myPlayer >= 0 && Main.myPlayer < Main.maxPlayers) {
+					Main.LocalPlayer.mouseInterface = true;
+				}
+				break;
+			}
+		}
+	}
+
+	private static void SuppressWorldClickThrough()
+	{
+		if (Main.myPlayer >= 0 && Main.myPlayer < Main.maxPlayers) {
+			Main.LocalPlayer.mouseInterface = true;
+		}
+		Main.mouseLeft = false;
+		PlayerInput.Triggers.Current.MouseLeft = false;
+		PlayerInput.Triggers.JustPressed.MouseLeft = false;
+	}
+
+	private static void ApplyForeignScrollbarDrag(Vector2 screenPos)
+	{
+		if (foreignScrollBar == null) return;
+		if (!TryReadUiScrollbarMetrics(foreignScrollBar, out _, out float viewSize, out float maxViewSize, out _)) return;
+		CalculatedStyle inner = foreignScrollBar.GetInnerDimensions();
+		if (inner.Height <= 1f) return;
+		Vector2 uiPos = screenPos / foreignScrollScale;
+		float coord = (uiPos.Y - inner.Y) - foreignScrollDragOffset;
+		foreignScrollBar.ViewPosition = MathHelper.Clamp(coord / inner.Height * maxViewSize, 0f, maxViewSize - viewSize);
+	}
+
+	private static bool TryReadUiScrollbarMetrics(UIScrollbar bar, out float viewPos, out float viewSize, out float maxViewSize, out Rectangle handleRect)
+	{
+		viewPos = bar.ViewPosition;
+		viewSize = uiScrollbarViewSizeField?.GetValue(bar) is float vs ? vs : 0f;
+		maxViewSize = uiScrollbarMaxViewSizeField?.GetValue(bar) is float mvs ? mvs : 0f;
+		handleRect = uiScrollbarHandleRectMethod?.Invoke(bar, null) is Rectangle r ? r : Rectangle.Empty;
+		return maxViewSize > viewSize + 0.001f;
+	}
+
+	private static bool TryFindForeignScrollbar(Vector2 screenPoint, out UIScrollbar scrollbar, out float scale)
+	{
+		scrollbar = null;
+		scale = 1f;
+		for (int pass = 0; pass < 2; pass++) {
+			var panels = pass == 0 ? drawingInterfaces : visibleInterfaces;
+			for (int i = panels.Count - 1; i >= 0; i--) {
+				var panel = panels[i];
+				if (!ReferenceEquals(panel.Interface.CurrentState, panel.State)) continue;
+				string stateName = panel.State.GetType().FullName;
+				// Magic Storage has dedicated NewUIScrollbar handling in MobileInventorySystem.
+				if (stateName == MagicStorageStateName || stateName == MagicCraftingStateName) continue;
+
+				Vector2 uiPoint = screenPoint / panel.Scale;
+				UIScrollbar found = FindHitUiScrollbar(panel.State, uiPoint);
+				if (found == null) continue;
+				scrollbar = found;
+				scale = panel.Scale;
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static UIScrollbar FindHitUiScrollbar(UIElement parent, Vector2 uiPoint)
+	{
+		foreach (UIElement child in parent.Children) {
+			if (child is UIScrollbar bar) {
+				CalculatedStyle dims = bar.GetDimensions();
+				if (dims.Width > 1f && dims.Height > 1f) {
+					// Generous touch hitbox around thin desktop UIScrollbars (Recipe Browser, Boss Checklist, Calamity, etc.).
+					const float padX = 24f;
+					const float padY = 8f;
+					if (uiPoint.X >= dims.X - padX && uiPoint.X <= dims.X + dims.Width + padX
+						&& uiPoint.Y >= dims.Y - padY && uiPoint.Y <= dims.Y + dims.Height + padY
+						&& TryReadUiScrollbarMetrics(bar, out _, out _, out _, out _)) {
+						return bar;
+					}
+				}
+			}
+			UIScrollbar nested = FindHitUiScrollbar(child, uiPoint);
+			if (nested != null) return nested;
+		}
+		return null;
+	}
+}

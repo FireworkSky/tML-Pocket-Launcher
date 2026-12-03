@@ -171,6 +171,7 @@ internal static class MobileSettingsCatalog
 				Action("ModConfigurationAllMods", modConfigs);
 				if (MobileCalamityUiSystem.Available) Toggle("LockCalamityMeters", () => MobileCalamityUiSystem.Locked, v => MobileCalamityUiSystem.Locked = v);
 				Toggle("TopShortcuts", () => c.ShowTopButtons, v => c.ShowTopButtons=v, true);
+				Toggle("ModHotkeyWheel", () => c.ShowModHotkeyWheel, v => c.ShowModHotkeyWheel=v, true);
 				Slider("ControlSize", () => c.ControlScale, v => c.ControlScale=MathF.Round(v*20)/20, .6f, 1.8f, true);
 				Slider("Opacity", () => c.Opacity, v => c.Opacity=v, .35f, 1, true);
 				break;

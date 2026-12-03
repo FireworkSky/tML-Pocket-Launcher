@@ -37,6 +37,8 @@ public partial class MobileJoystickSystem
 				MobileControlAction bound = action ?? MobileControlAction.Unbound;
 				if (bound == MobileControlAction.KeyboardKey && radial.Button.RadialKeyboardKeys?.Count > i)
 					MobileKeyboardBindings.DrawLabel(spriteBatch, radial.Button.RadialKeyboardKeys[i], iconPosition, radial.Button.Radius * 1.5f, radial.Button.Radius / 48f, color);
+				else if (bound == MobileControlAction.ModKeybind && radial.Button.RadialModKeybinds?.Count > i && !string.IsNullOrEmpty(radial.Button.RadialModKeybinds[i]))
+					MobileModKeybinds.DrawLabel(spriteBatch, radial.Button.RadialModKeybinds[i], iconPosition, radial.Button.Radius * 1.6f, radial.Button.Radius / 44f, color);
 				else if (bound is MobileControlAction.Heal or MobileControlAction.Mana or MobileControlAction.Buff)
 					MobileControlArtwork.DrawPotionItemIcon(spriteBatch, bound, iconPosition, radial.Button.Radius, color);
 				else if (!MobileControlArtwork.DrawActionIcon(spriteBatch, bound, iconPosition, radial.Button.Radius, color))

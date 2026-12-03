@@ -32,6 +32,7 @@ public sealed partial class MobileExternalUiSystem
 
     public override void PostUpdateInput()
     {
+        if (!Main.dedServ) UpdateForeignTouchScroll();
         if (heroField != null || heroRoot == null || Main.gameMenu || heroRetry++ % 15 != 0) return;
         var field = FindHeroSearch(heroRoot.GetValue(null));
         if (field == null) return;
