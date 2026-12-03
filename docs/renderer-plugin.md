@@ -65,3 +65,16 @@ src/main/assets/tml-renderer/arm64-v8a/libEGL_gl4es.so
 ```
 
 The service can be an empty `Service` implementation because it is not invoked. Install the built APK separately from the launcher. The launcher settings list displays the plugin package and version alongside its renderer name.
+
+## MobileGlues plugin notes
+
+When `backend` is `mobileglues`, the launcher stages `libmobileglues.so` into `filesDir/renderers/` and configures:
+- `FNA3D_OPENGL_DRIVER=mobileglues` and `FNA3D_OPENGL_LIBRARY=<staged>/libmobileglues.so`
+- `FNA3D_OPENGL_FORCE_ES3=0` and `FNA3D_MOJOSHADER_PROFILE=glsl120` (MobileGlues translates Desktop OpenGL & GLSL onto the host OpenGL ES 3.2 driver)
+- `MG_DIR_PATH=<staged>/mg-data` (writable app-private directory for MobileGlues shader caches and logs)
+
+You can generate a valid `assets/tml-renderer/manifest.json` with SHA-256 hashes from your plugin module's `src/main/assets` directory:
+
+```powershell
+pwsh -File scripts/build/package-renderer-manifest.ps1 -Backend mobileglues -AssetsRoot path/to/plugin/src/main/assets
+```
