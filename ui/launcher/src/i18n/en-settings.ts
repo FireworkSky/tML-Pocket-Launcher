@@ -61,6 +61,12 @@ const settings: Record<string, string> = {
   默认: 'Default',
   泰拉风: 'Terraria Style',
   玻璃风: 'Glass Style',
+  液态玻璃: 'Liquid Glass',
+  调整液态玻璃: 'Adjust Liquid Glass',
+  背景模糊: 'Background blur',
+  高光强度: 'Highlight intensity',
+  折射强度: 'Refraction strength',
+  边缘色散: 'Edge dispersion',
   启动器方向: 'Launcher Orientation',
   '默认横屏，切换后保留当前页面。':
     'Defaults to landscape. Changing the orientation keeps the current page open.',
@@ -100,6 +106,18 @@ const settings: Record<string, string> = {
   启动前校验: 'Pre-launch Validation',
   '检查游戏资源、运行时与启动器补丁。': 'Check game assets, the runtime, and launcher patches.',
   渲染模式: 'Rendering Mode',
+  '节省纹理内存（实验）': 'Save texture memory (Experimental)',
+  '支持 ASTC 的设备可压缩游戏和模组纹理。首次启动可能较慢，贴图细节可能略有变化。重启游戏后生效。':
+    'Compresses game and mod textures on devices that support ASTC. First launch may be slower and some texture detail may change. Applies after restarting the game.',
+  '低配性能设置': 'Performance settings for low-end devices',
+  '.NET 内存回收': '.NET memory reclamation',
+  '提高内存回收频率，减少游戏和模组的内存占用。回收更频繁时可能出现短暂停顿。': 'Reclaims game and mod memory more often. More frequent collections may cause brief pauses.',
+  '均衡': 'Balanced',
+  '更省内存': 'Save more memory',
+  '按实例保存，重启游戏后生效。': 'Saved per instance and applied after restarting the game.',
+  '纹理备份存到磁盘（实验）': 'Store texture backups on disk (Experimental)',
+  '将原版及模组纹理的无损备份写入临时缓存，减少常驻内存。读取原像素时会产生额外磁盘访问。':
+    'Stores lossless game and mod texture backups in a temporary cache to reduce resident memory. Reading the original pixels requires disk access.',
   内部渲染分辨率: 'Internal Rendering Resolution',
   '降低分辨率可减轻绘制负担，画面会变软，视野也可能缩小。下次启动生效。':
     'Lower resolution reduces rendering load, softens the image and may narrow the view. Applies on next launch.',
@@ -236,6 +254,9 @@ const settings: Record<string, string> = {
   '随启动器加载的游戏补丁，提供双摇杆、触屏背包、菜单与地图。':
     'The launcher loads this game patch to provide dual joysticks and touch controls for the inventory, menus, and map.',
   内置触控系统: 'Built-in Touch Controls',
+  单指点按映射为鼠标左键: 'Map single taps to left clicks',
+  '直接触控时，单指轻点会在触点位置单击左键。下次启动游戏时生效。':
+    'In direct touch mode, tap with one finger to left-click at that spot. Applies on next game launch.',
   '游戏内使用 Android 系统键盘。': 'Use the Android system keyboard in-game.',
   游戏布局: 'Game Layout',
   编辑游戏布局: 'Edit Game Layout',

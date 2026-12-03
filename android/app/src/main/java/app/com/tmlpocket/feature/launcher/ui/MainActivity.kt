@@ -44,7 +44,6 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import app.com.tmlpocket.BuildConfig
 import app.com.tmlpocket.R
-import app.com.tmlpocket.feature.files.FileBrowserAccess
 import app.com.tmlpocket.feature.game.GameActivity
 import app.com.tmlpocket.feature.game.GameLayoutEditor
 import app.com.tmlpocket.feature.game.GameCrashReports
@@ -65,11 +64,18 @@ class MainActivity : Activity() {
     private var updateRequired = false
     private var channel: JavaScriptReplyProxy? = null
     private var gogRequestId: String? = null
+    private var wallpaperLayer: WallpaperSurface? = null
+    private var wallpaperMaterial = JSONObject()
+    private var videoForeground = false
+    private var wallpaperRequestId: String? = null
+    private val wallpaper by lazy { WallpaperVideo(applicationContext) }
+    private val wallpaperWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var imageChooserCallback: ValueCallback<Array<Uri>>? = null
     private val gameStorage by lazy { GameStorage(applicationContext) }
     private var hadFileAccess = false
     private var launchPending = false
     private var returningFromGame = false
+    private var webPaused = false
     private val crashWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val updateWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var crashCheckPending = false
@@ -119,8 +125,12 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         Log.i("tMLPocketLauncher", "Launcher resumed")
+        resumeLauncherWebView()
         enterImmersiveMode()
         if (!::web.isInitialized || updateRequired) return
+        videoForeground = true
+        wallpaperLayer?.start()
+        publishLauncherVisibility(true)
         if (!controller.settings.hasAcceptedNotice()) {
             publishSystemAppearance()
             return
@@ -142,6 +152,13 @@ class MainActivity : Activity() {
         }
         refreshFileAccess()
         publishSystemAppearance()
+        if (controller.settings.takeInitialFileAccessPrompt()) {
+            try {
+                requestFileAccess()
+            } catch (error: ActivityNotFoundException) {
+                Log.w("tMLPocketLauncher", "File access settings unavailable", error)
+            }
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -153,6 +170,9 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        videoForeground = false
+        wallpaperLayer?.pause()
+        publishLauncherVisibility(false)
         Log.i("tMLPocketLauncher", "Launcher paused")
         super.onPause()
     }
@@ -195,6 +215,12 @@ class MainActivity : Activity() {
         if (updateRequired) loadWebViewUpdate() else publishSystemAppearance()
     }
 
+    private fun publishLauncherVisibility(visible: Boolean) {
+        if (::web.isInitialized && !updateRequired) web.evaluateJavascript(
+            "window.launcherPaused=${!visible};window.dispatchEvent(new Event('launcher:visibility'))", null,
+        )
+    }
+
     private fun publishSystemAppearance() {
         if (!::web.isInitialized) return
         val detail = JSONObject()
@@ -208,12 +234,38 @@ class MainActivity : Activity() {
 
     private fun launchProgressReceiver() = object : ResultReceiver(Handler(Looper.getMainLooper())) {
         override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
+            if (resultCode == GameActivity.RESULT_FIRST_FRAME) {
+                pauseLauncherWebView()
+                return
+            }
             val detail = resultData?.getString("detail") ?: return
             if (returningFromGame) send(JSONObject().put("event", "gameStartup").put("data", detail))
         }
     }
 
+    private fun pauseLauncherWebView() {
+        if (!::web.isInitialized || webPaused) return
+        web.onPause()
+        web.pauseTimers()
+        if (!updateRequired) web.clearCache(false)
+        webPaused = true
+    }
+
+    private fun resumeLauncherWebView() {
+        if (!::web.isInitialized || !webPaused) return
+        web.onResume()
+        web.resumeTimers()
+        webPaused = false
+    }
+
     private fun enterImmersiveMode() {
+        if (Build.VERSION.SDK_INT >= 28) {
+            val attributes = window.attributes
+            attributes.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30)
+                android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            else android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            window.attributes = attributes
+        }
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
             window.insetsController?.apply {
@@ -234,7 +286,15 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         controller.observer = null
+        pauseLauncherWebView()
         super.onStop()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN && ::web.isInitialized && !updateRequired) {
+            web.clearCache(false)
+        }
     }
 
     @Deprecated("Retains workers independently of Activity")
@@ -243,6 +303,8 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         imageChooserCallback?.onReceiveValue(null)
         imageChooserCallback = null
+        stopWallpaper()
+        wallpaperWorker.shutdown()
         crashWorker.shutdown()
         updateWorker.shutdownNow()
         channel = null
@@ -334,7 +396,7 @@ class MainActivity : Activity() {
                 settings.allowContentAccess = false
                 settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 settings.setSupportMultipleWindows(false)
-                settings.mediaPlaybackRequiresUserGesture = true
+                settings.mediaPlaybackRequiresUserGesture = false // Restore the muted wallpaper on cold start.
                 webViewClient =
                     object : WebViewClient() {
                         override fun onPageFinished(view: WebView, url: String) {
@@ -365,6 +427,7 @@ class MainActivity : Activity() {
                             request: WebResourceRequest,
                         ): WebResourceResponse? {
                             if (request.url.toString().startsWith("data:image/")) return null
+                            if (!request.isForMainFrame && request.url.toString().startsWith("blob:$ORIGIN/")) return null
                             val uri = request.url
                             if (!request.isForMainFrame && request.method == "GET" &&
                                 uri.scheme == "https" && uri.encodedAuthority == "fireworksky.github.io" &&
@@ -388,6 +451,11 @@ class MainActivity : Activity() {
                                     emptyMap(),
                                     "External content blocked".byteInputStream(),
                                 )
+                            if (!request.isForMainFrame && request.method == "GET" &&
+                                uri.encodedAuthority == HOST && uri.encodedPath == "/wallpaper/video") {
+                                val range = request.requestHeaders.entries.firstOrNull { it.key.equals("Range", true) }?.value
+                                return wallpaper.serve(range)
+                            }
                             return loader.shouldInterceptRequest(request.url)
                                 ?: WebResourceResponse(
                                     "text/plain",
@@ -473,7 +541,7 @@ class MainActivity : Activity() {
                 id?.let { respond(it, Result.failure(failure)) }
             }
         }
-        setContentView(web)
+        setContentView(android.widget.FrameLayout(this).apply { addView(web) })
         val theme = if (systemDark()) "dark" else "light"
         // Measure the immersive window before Chromium chooses the initial viewport.
         web.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
@@ -499,6 +567,39 @@ class MainActivity : Activity() {
             error("请先阅读并同意启动器声明")
         }
         when (method) {
+            "wallpaper.material" -> {
+                wallpaperMaterial = params
+                wallpaperLayer?.applyMaterial(params)
+                respond(id, Result.success(true))
+            }
+            "wallpaper.play" -> {
+                playWallpaper()
+                respond(id, Result.success(true))
+            }
+            "wallpaper.stop" -> {
+                stopWallpaper()
+                respond(id, Result.success(true))
+            }
+            "wallpaper.pickVideo" -> {
+                check(wallpaperRequestId == null) { "视频选择器已经打开" }
+                val gallery = Intent(Intent.ACTION_PICK).setDataAndType(
+                    android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "video/*"
+                ).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val picker = if (Build.VERSION.SDK_INT >= 33) {
+                    Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType("video/*")
+                } else gallery
+                try {
+                    startActivityForResult(picker, VIDEO_CHOOSER)
+                } catch (unavailable: android.content.ActivityNotFoundException) {
+                    if (picker === gallery) throw unavailable
+                    startActivityForResult(gallery, VIDEO_CHOOSER)
+                }
+                wallpaperRequestId = id
+            }
+            "wallpaper.removeVideo" -> wallpaperWorker.execute {
+                val result = runCatching { wallpaper.remove() }
+                runOnUiThread { respond(id, result) }
+            }
             "system.childProcessLimit" -> {
                 val status = if (Build.VERSION.SDK_INT < 31) "unsupported" else {
                     when (runCatching { Settings.Global.getString(contentResolver, "settings_enable_monitor_phantom_procs") }.getOrNull()) {
@@ -596,30 +697,7 @@ class MainActivity : Activity() {
                 respond(id, Result.success(true))
             }
             "files.permission" -> {
-                if (!FileBrowserAccess(this).granted()) {
-                    if (Build.VERSION.SDK_INT >= 30) {
-                        val intent =
-                            Intent(
-                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                Uri.parse("package:$packageName"),
-                            )
-                        try {
-                            startActivity(intent)
-                        } catch (_: android.content.ActivityNotFoundException) {
-                            startActivity(
-                                Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
-                            )
-                        }
-                    } else {
-                        requestPermissions(
-                            arrayOf(
-                                Manifest.permission.READ_EXTERNAL_STORAGE,
-                                Manifest.permission.WRITE_EXTERNAL_STORAGE,
-                            ),
-                            FILE_ACCESS,
-                        )
-                    }
-                }
+                requestFileAccess()
                 respond(id, Result.success(true))
             }
             "launch" -> {
@@ -838,6 +916,22 @@ class MainActivity : Activity() {
         if (requestCode == FILE_ACCESS) refreshFileAccess()
     }
 
+    private fun requestFileAccess() {
+        if (gameStorage.granted) return
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+            } catch (_: ActivityNotFoundException) {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }
+        } else {
+            requestPermissions(
+                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                FILE_ACCESS,
+            )
+        }
+    }
+
     private fun refreshFileAccess() {
         val granted = gameStorage.granted
         val changed = granted != hadFileAccess
@@ -854,6 +948,18 @@ class MainActivity : Activity() {
     @Deprecated("GOG authorization Activity callback")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == VIDEO_CHOOSER) {
+            val id = wallpaperRequestId ?: return
+            val uri = data?.data ?: data?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+            if (resultCode != RESULT_OK || uri == null) {
+                wallpaperRequestId = null
+                respond(id, Result.success(false))
+            } else wallpaperWorker.execute {
+                val result = runCatching { wallpaper.importDocument(uri); true }
+                runOnUiThread { wallpaperRequestId = null; respond(id, result) }
+            }
+            return
+        }
         if (requestCode == IMAGE_CHOOSER) {
             val callback = imageChooserCallback
             imageChooserCallback = null
@@ -874,6 +980,32 @@ class MainActivity : Activity() {
             }
             return
         }
+    }
+
+    private fun stopWallpaper() {
+        val layer = wallpaperLayer ?: return
+        wallpaperLayer = null
+        layer.stopPlayback()
+        (layer.parent as? android.view.ViewGroup)?.removeView(layer)
+        web.setBackgroundColor(Color.rgb(12, 15, 20))
+    }
+
+    private fun playWallpaper() {
+        val source = wallpaper.currentFile() ?: error("已保存的视频文件不存在，请重新选择。")
+        val frame = web.parent as android.widget.FrameLayout
+        stopWallpaper()
+        val layer = WallpaperSurface(this, source,
+            firstFrame = { web.evaluateJavascript("window.dispatchEvent(new Event('launcher:video-frame'))", null) },
+            failure = { what, extra ->
+                web.evaluateJavascript("window.dispatchEvent(new CustomEvent('launcher:video-error',{detail:'$what/$extra'}))", null)
+                stopWallpaper()
+            }
+        )
+        wallpaperLayer = layer
+        layer.applyMaterial(wallpaperMaterial)
+        frame.addView(layer, 0, android.widget.FrameLayout.LayoutParams(-1, -1))
+        web.setBackgroundColor(Color.TRANSPARENT)
+        if (videoForeground) layer.start()
     }
 
     private fun respond(id: String, result: Result<Any>) {
@@ -909,5 +1041,6 @@ class MainActivity : Activity() {
         private const val FILE_ACCESS = 104
         private val BRIDGE_ID = Regex("^\\{\"id\":\"([\\w.-]{1,80})\"")
         private const val IMAGE_CHOOSER = 107
+        private const val VIDEO_CHOOSER = 108
     }
 }

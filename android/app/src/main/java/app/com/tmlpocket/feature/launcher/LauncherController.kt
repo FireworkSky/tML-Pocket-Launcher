@@ -72,6 +72,7 @@ internal class LauncherController(private val context: Context) {
     private val steamDetails = SteamGameDetailsClient(File(context.cacheDir, "steam-details"))
     private val detailsWorker = Executors.newSingleThreadExecutor()
     private val workshopReadWorker = Executors.newFixedThreadPool(2)
+    private val modUpdateWorker = Executors.newSingleThreadExecutor()
     private val filesWorker = Executors.newSingleThreadExecutor()
     private val fileBrowser = FileBrowserAccess(context)
     val settings = LauncherSettings(context)
@@ -133,6 +134,19 @@ internal class LauncherController(private val context: Context) {
     fun launcherResumed() {
         handedOff = false
         emit()
+        val instance = data.optString("activeInstance")
+        if (closed || busy || instance.isEmpty()) return
+        worker.execute {
+            val installed = runCatching { mods.list() }.onFailure {
+                Log.w("tMLPocketLauncher", "Could not refresh installed mods on resume", it)
+            }.getOrNull() ?: return@execute
+            main.post {
+                if (!closed && !busy && data.optString("activeInstance") == instance) {
+                    data.put("mods", installed)
+                    emit()
+                }
+            }
+        }
     }
 
     fun resumeStores() {
@@ -153,7 +167,7 @@ internal class LauncherController(private val context: Context) {
     }
 
     fun request(name: String, params: JSONObject, reply: (Result<Any>) -> Unit) {
-        if (name in setOf("releases", "workshop.query", "workshop.details", "workshop.checkMods", "store.gog.installers")) {
+        if (name in setOf("releases", "workshop.query", "workshop.details", "store.gog.installers")) {
             if (!closed) workshopReadWorker.execute {
                 val result = runCatching {
                     if (name == "releases") readReleaseCatalog(params, client, releases) { closed }
@@ -218,6 +232,15 @@ internal class LauncherController(private val context: Context) {
             return
         }
         when (name) {
+            "workshop.checkMods" -> {
+                if (!closed) {
+                    modUpdateWorker.execute {
+                        val result = runCatching { stores.request(name, params) }
+                        main.post { if (!closed) reply(result) }
+                    }
+                }
+                return
+            }
             "logs",
             "storage",
             "terraria.mobile.inspect",
@@ -890,6 +913,7 @@ internal class LauncherController(private val context: Context) {
         worker.shutdownNow()
         workshopReadWorker.shutdownNow()
         detailsWorker.shutdownNow()
+        modUpdateWorker.shutdownNow()
         filesWorker.shutdownNow()
     }
 
@@ -914,17 +938,16 @@ internal class LauncherController(private val context: Context) {
         val token = AtomicBoolean(false)
         cancellation = token
         emit()
-        val browsingWorkshop = name == "workshop.checkMods"
         var refreshModsOnly = name == "mods.enable" && data.has("activeInstance")
         worker.execute {
             var result = runCatching {
                 val cancelled = { token.get() || Thread.currentThread().isInterrupted }
-                if (!browsingWorkshop && !gameRunning() && !gameStorage.sharedEnabled && gameStorage.granted && name != "storage.enable") {
+                if (!gameRunning() && !gameStorage.sharedEnabled && gameStorage.granted && name != "storage.enable") {
                     progress("正在准备共享游戏目录…", -1)
                     refreshModsOnly = false
                     gameStorage.enableShared(cancelled)
                 }
-                if (!refreshModsOnly && !browsingWorkshop && !gameRunning() && name != "storage.enable") gameStorage.preparePackages(cancelled, ::progress)
+                if (!refreshModsOnly && !gameRunning() && name != "storage.enable") gameStorage.preparePackages(cancelled, ::progress)
                 action(cancelled)
             }
             // A failed transfer touched only staging files. Avoid recovery writes
@@ -934,7 +957,7 @@ internal class LauncherController(private val context: Context) {
             }
             val refreshed = runCatching {
                 when {
-                    browsingWorkshop || failedDuringTransfer || concurrentLaunch != null || handedOff -> null
+                    failedDuringTransfer || concurrentLaunch != null || handedOff -> null
                     refreshModsOnly -> JSONObject().put("mods", mods.list())
                     else -> readState()
                 }

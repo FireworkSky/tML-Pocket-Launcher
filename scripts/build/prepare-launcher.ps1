@@ -31,9 +31,9 @@ Copy-Item -Path (Join-Path $publishRoot '*') -Destination $assetRoot -Recurse -F
 python (Join-Path $PSScriptRoot 'draw-control-art.py') (Join-Path $assetRoot 'touch-drawings.json')
 if ($LASTEXITCODE -ne 0) { throw 'Touch drawing compilation failed' }
 & (Join-Path $PSScriptRoot 'prepare-game-references.ps1')
-dotnet build (Join-Path $repoRoot 'managed/MobileLauncher.Controls/MobileLauncher.Controls.csproj') -c Release --nologo
-if ($LASTEXITCODE -ne 0) { throw 'Built-in controls patch build failed' }
-Copy-Item -LiteralPath (Join-Path $repoRoot 'managed/MobileLauncher.Controls/bin/Release/net10.0/MobileLauncher.Controls.dll') -Destination $assetRoot -Force
+dotnet build (Join-Path $repoRoot 'managed/MobileLauncher.Gameplay/MobileLauncher.Gameplay.csproj') -c Release --nologo
+if ($LASTEXITCODE -ne 0) { throw 'Built-in gameplay patch build failed' }
+Copy-Item -LiteralPath (Join-Path $repoRoot 'managed/MobileLauncher.Gameplay/bin/Release/net10.0/MobileLauncher.Gameplay.dll') -Destination $assetRoot -Force
 dotnet build (Join-Path $repoRoot 'external/tML-Pocket-Patches/MobileLauncher.Patches.csproj') -c Release --nologo `
     "-p:LauncherRoot=$repoRoot" "-p:DirectoryBuildPropsPath=$(Join-Path $repoRoot 'managed/Directory.Build.props')"
 if ($LASTEXITCODE -ne 0) { throw 'Built-in patches build failed' }
@@ -51,7 +51,7 @@ Get-ChildItem -LiteralPath $assetRoot -Recurse -File | ForEach-Object {
         $stream.Dispose()
     }
 }
-foreach ($required in @('MobileLauncher.Host.dll', 'MobileLauncher.Host.deps.json', 'MobileLauncher.Host.runtimeconfig.json', 'MobileLauncher.Bootstrap.dll', 'MobileLauncher.Patches.dll', 'MobileLauncher.Controls.dll')) {
+foreach ($required in @('MobileLauncher.Host.dll', 'MobileLauncher.Host.deps.json', 'MobileLauncher.Host.runtimeconfig.json', 'MobileLauncher.Bootstrap.dll', 'MobileLauncher.Patches.dll', 'MobileLauncher.Gameplay.dll')) {
     if (-not $hashes.Contains($required)) { throw "Launcher publish is missing $required" }
 }
 @{ formatVersion = 3; assembly = 'MobileLauncher.Host.dll'; runtime = '10.0.4'; files = $hashes } |

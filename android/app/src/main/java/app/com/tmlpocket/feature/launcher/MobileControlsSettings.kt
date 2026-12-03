@@ -112,7 +112,7 @@ internal class MobileControlsSettings(val userData: File) {
             "ControlLayout", "ActiveCustomPresetIndex", "CustomPresets", "ControlScale",
             "LeftStickOffsetX", "LeftStickOffsetY", "RightStickOffsetX", "RightStickOffsetY",
             "Opacity", "JoystickDeadzone", "JoystickUpJumps", "EnablePinchZoom", "ShowTopButtons",
-            "EnableTouchInput", "HideGameControls",
+            "EnableTouchInput", "SingleTapLeftClick", "HideGameControls",
         )
         private val INTERFACE_FIELDS = setOf("UIFontScale", "HotbarOrientation", "InterfaceLayout", "EdgePadding")
         const val ACTIVE_PACK = "LauncherActiveLayoutPack"

@@ -1,10 +1,13 @@
 const english: Record<string, string> = {
+  '如已将模组放入共享游戏目录，请授予文件访问权限以读取它们。':
+    'If your mods are in the shared game folder, grant file access to show them here.',
   已是最新兼容版本: 'No newer compatible version',
   正在检查: 'Checking',
   检查更新失败: 'Update check failed',
   未找到可确认的工坊版本: 'No verified Workshop version found',
   '更新至 {version}': 'Update to {version}',
   '检查完成：{updates} 个可更新，{unknown} 个无法确认。': 'Check complete. Updates available: {updates}. Unverified: {unknown}.',
+  '有 {updates} 个模组可更新，可在「已安装」中查看。': 'Updates available for {updates} mods. See Installed Mods.',
   // Games and Terraria assets
   游戏资源分类: 'Game library tabs',
   'Terraria 游戏管理': 'Manage Terraria',
@@ -62,12 +65,8 @@ const english: Record<string, string> = {
     'Detected Terraria {version} · APK count {count}.',
   '安装包缺少受支持的 Unity 资源容器。':
     'The installed app is missing a supported Unity asset container.',
-  'Google Play 版签名已验证': 'Google Play edition signature verified',
-  '日版签名已验证': 'Japanese edition signature verified',
   '日版': 'Japanese edition',
   '国际版': 'International edition',
-  '已安装的 Terraria 与 Google Play 版使用了不同的签名证书。即使包名和版本号相同，第三方用自己的证书重新签名后，也会出现此提示。':
-    'The installed Terraria APK has a different signing certificate from the Google Play edition. A third party can sign an APK with its own certificate while keeping the same package name and version.',
   '此 APK 未包含 Terraria PE 转换配置。': 'This APK has no Terraria PE conversion profile.',
   '请先安装并选择 tModLoader {version}。': 'Install and select tModLoader {version} first.',
   '在线版本目录暂不可用，可下载以下兼容版本或导入 ZIP。':
@@ -164,6 +163,9 @@ const english: Record<string, string> = {
   '120 FPS 呈现': '120 FPS rendering',
   '保持 60 Hz 游戏逻辑，提高前台绘制上限；不支持的时序会自动回退。':
     'Raises the rendering cap in the foreground while keeping game logic at 60 Hz, with automatic fallback when needed.',
+  性能优化套件: 'Performance optimization suite',
+  '启用后自动应用已验证的移动端优化预设（低延迟 GC、合批与绘制快路径、大小核并行、资源缓存、屏外粒子剔除与温控预算），可在 userdata/PerfConfig.json 中按项微调。':
+    'Applies the verified mobile optimization preset on launch (low-latency GC, draw/batch fast paths, big.LITTLE parallel tuning, asset cache, off-screen particle culling, and thermal budgets). Individual flags can be tuned in userdata/PerfConfig.json.',
   帧率显示: 'FPS display',
   '手机联机托管 · 实验性': 'Mobile multiplayer hosting · Experimental',
   '在适配版本中，可从游戏多人入口或使用 /mobilehost 创建房间。':

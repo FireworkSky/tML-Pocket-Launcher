@@ -1,32 +1,35 @@
 package app.com.tmlpocket.feature.stores
 
 import android.content.Context
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
 import android.os.SystemClock
+import android.system.Os
+import android.system.OsConstants
+import android.system.StructPollfd
 import app.com.tmlpocket.core.platform.NativeCoreClr
 import app.com.tmlpocket.core.runtime.AssetBootstrap
 import app.com.tmlpocket.core.runtime.GameRuntime
 import java.io.File
 import java.io.IOException
-import java.net.InetAddress
-import java.net.Socket
-import java.net.SocketTimeoutException
 import java.util.UUID
 import org.json.JSONObject
 
 /** One managed host in the launcher process; SDL/CoreCLR game uses the :game process. */
 internal object StoreRuntime {
     private val secret = UUID.randomUUID().toString() + UUID.randomUUID().toString()
-    private var port = 0
+    private var address: LocalSocketAddress? = null
     private var started = false
     @Volatile private var failure: String? = null
 
     @Synchronized
-    private fun ensureStarted(context: Context) {
-        if (port > 0) return
+    private fun ensureStarted(context: Context): LocalSocketAddress {
+        address?.let { return it }
         check(!started) { failure ?: "商店运行时尚未就绪，请重新打开启动器" }
+        val endpoint = File(context.filesDir, "stores.sock")
+        val ready = File(endpoint.absolutePath + ".ready")
+        java.nio.file.Files.deleteIfExists(ready.toPath())
         started = true
-        val endpoint = File(context.cacheDir, "stores-${android.os.Process.myPid()}.port")
-        endpoint.delete()
         Thread(
                 {
                     try {
@@ -64,11 +67,10 @@ internal object StoreRuntime {
         val deadline = SystemClock.elapsedRealtime() + 90_000
         while (SystemClock.elapsedRealtime() < deadline) {
             failure?.let { throw IOException(it) }
-            val candidate = runCatching { endpoint.readText().trim().toInt() }.getOrNull()
-            if (candidate != null && candidate in 1..65535) {
-                port = candidate
-                endpoint.delete()
-                return
+            if (ready.exists()) {
+                ready.delete()
+                return LocalSocketAddress(endpoint.absolutePath, LocalSocketAddress.Namespace.FILESYSTEM)
+                    .also { address = it }
             }
             Thread.sleep(80)
         }
@@ -82,12 +84,10 @@ internal object StoreRuntime {
         cancelled: () -> Boolean = { false },
         progress: (String, Int) -> Unit = { _, _ -> },
     ): Any {
-        ensureStarted(context.applicationContext)
-        val socket = Socket()
-        socket.use {
-            it.connect(java.net.InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 5_000)
-            it.soTimeout = 1000
-            val output = it.getOutputStream().bufferedWriter(Charsets.UTF_8)
+        val endpoint = ensureStarted(context.applicationContext)
+        LocalSocket().use { socket ->
+            socket.connect(endpoint)
+            val output = socket.outputStream.bufferedWriter(Charsets.UTF_8)
             output.write(
                 JSONObject()
                     .put("secret", secret)
@@ -97,7 +97,12 @@ internal object StoreRuntime {
             )
             output.newLine()
             output.flush()
-            val input = it.getInputStream().buffered()
+            val input = socket.inputStream
+            val poll = arrayOf(StructPollfd().apply {
+                fd = socket.fileDescriptor
+                events = OsConstants.POLLIN.toShort()
+            })
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
             val partial = java.io.ByteArrayOutputStream()
             val responseLimit = if (method == "tml.resources") 2_000_000 else 100_000
             val deadline =
@@ -111,26 +116,25 @@ internal object StoreRuntime {
                     cancelSent = true
                     request(context, "cancel")
                 }
-                val byte =
-                    try {
-                        input.read()
-                    } catch (_: SocketTimeoutException) {
+                if (Os.poll(poll, 1000) == 0) continue
+                val count = input.read(buffer)
+                if (count < 0) throw IOException("商店连接已关闭，请重试")
+                for (index in 0 until count) {
+                    val byte = buffer[index].toInt()
+                    if (byte != 10) {
+                        partial.write(byte)
+                        require(partial.size() <= responseLimit) { "运行时返回的数据过大" }
                         continue
                     }
-                if (byte < 0) throw IOException("商店连接已关闭，请重试")
-                if (byte != 10) {
-                    partial.write(byte)
-                    require(partial.size() <= responseLimit) { "运行时返回的数据过大" }
-                    continue
-                }
-                val line = partial.toString("UTF-8")
-                partial.reset()
-                val response = JSONObject(line)
-                if (response.optString("event") == "progress") {
-                    progress(response.optString("message"), response.optInt("progress", -1))
-                } else {
-                    check(response.optBoolean("ok")) { response.optString("error", "商店操作失败") }
-                    return response.opt("data") ?: true
+                    val line = partial.toString("UTF-8")
+                    partial.reset()
+                    val response = JSONObject(line)
+                    if (response.optString("event") == "progress") {
+                        progress(response.optString("message"), response.optInt("progress", -1))
+                    } else {
+                        check(response.optBoolean("ok")) { response.optString("error", "商店操作失败") }
+                        return response.opt("data") ?: true
+                    }
                 }
             }
             throw IOException("商店请求超时，请重试")

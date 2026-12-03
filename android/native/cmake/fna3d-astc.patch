@@ -1,0 +1,202 @@
+--- a/src/FNA3D_Driver_OpenGL.c
++++ b/src/FNA3D_Driver_OpenGL.c
+@@ -49,6 +49,12 @@
+ #include <SDL_syswm.h>
+ #endif /* SDL_VIDEO_DRIVER_UIKIT */
+ 
++#include "astc_texture.h"
++
++#define TML_GL_COMPRESSED_RGBA_ASTC_6x6 0x93B4
++
++typedef GLenum (GLAPIENTRY *TmlGetGlError)(void);
++
+ /* Internal Structures */
+ 
+ typedef struct FNA3D_Command FNA3D_Command; /* See Threading Support section */
+@@ -86,6 +92,8 @@
+ 	};
+ 	OpenGLTexture *next; /* linked list */
+ 	uint8_t external;
++	uint8_t tryAstc;
++	TmlAstcOriginal *astcOriginal;
+ };
+ 
+ static OpenGLTexture NullTexture =
+@@ -263,6 +271,9 @@
+ 	GLuint currentReadFramebuffer;
+ 	GLuint currentDrawFramebuffer;
+ 	GLuint targetFramebuffer;
++	TmlAstcEncoder *astcEncoder;
++	TmlGetGlError astcGetError;
++	uint8_t loggedAstcUpload;
+ 	uint8_t discardTargetOnBind;
+ 	uint8_t loggedTargetDiscard;
+ 	GLuint resolveFramebufferRead;
+@@ -1262,6 +1273,7 @@
+ {
+ 	OpenGLRenderer *renderer = (OpenGLRenderer*) device->driverData;
+ 
++	TmlAstc_DestroyEncoder(renderer->astcEncoder);
+ 	if (renderer->useCoreProfile)
+ 	{
+ 		renderer->glBindVertexArray(0);
+@@ -3930,6 +3942,8 @@
+ 	result->format = format;
+ 	result->next = NULL;
+ 	result->external = 0;
++	result->tryAstc = 0;
++	result->astcOriginal = NULL;
+ 
+ 	BindTexture(renderer, result);
+ 	renderer->glTexParameteri(
+@@ -4034,6 +4048,8 @@
+ 
+ 	result->twod.width = width;
+ 	result->twod.height = height;
++	result->tryAstc = renderer->astcEncoder && format == FNA3D_SURFACEFORMAT_COLOR &&
++		levelCount == 1 && !isRenderTarget;
+ 
+ 	glFormat = XNAToGL_TextureFormat[format];
+ 	glInternalFormat = XNAToGL_TextureInternalFormat[format];
+@@ -4252,6 +4268,7 @@
+ 	{
+ 		renderer->glDeleteTextures(1, &texture->handle);
+ 	}
++	TmlAstc_FreeOriginal(texture->astcOriginal);
+ 	SDL_free(texture);
+ }
+ 
+@@ -4273,6 +4290,60 @@
+ 		LinkedList_Add(renderer->disposeTextures, glTexture, curr);
+ 		SDL_UnlockMutex(renderer->disposeTexturesLock);
+ 	}
++}
++
++static uint8_t TryUploadAstc(
++	OpenGLRenderer *renderer, OpenGLTexture *texture, const void *rgba, size_t size
++) {
++	uint8_t *blocks;
++	size_t blockSize;
++	TmlAstcOriginal *original = TmlAstc_Encode(
++		renderer->astcEncoder, texture->twod.width, texture->twod.height, rgba, size,
++		&blocks, &blockSize
++	);
++	if (!original) return 0;
++
++	for (int i = 0; i < 8 && renderer->astcGetError() != 0; ++i) {}
++	renderer->glCompressedTexImage2D(GL_TEXTURE_2D, 0, TML_GL_COMPRESSED_RGBA_ASTC_6x6,
++		texture->twod.width, texture->twod.height, 0, (GLsizei) blockSize, blocks);
++	TmlAstc_FreeBlocks(blocks);
++	if (renderer->astcGetError() != 0)
++	{
++		TmlAstc_FreeOriginal(original);
++		return 0;
++	}
++	texture->astcOriginal = original;
++	if (!renderer->loggedAstcUpload)
++	{
++		renderer->loggedAstcUpload = 1;
++		FNA3D_LogInfo("Texture memory saving: uploaded first ASTC 6x6 texture");
++	}
++	return 1;
++}
++
++static uint8_t RestoreWritableTexture(
++	OpenGLRenderer *renderer, OpenGLTexture *texture, const void *completeReplacement
++) {
++	int32_t width = texture->twod.width, height = texture->twod.height;
++	size_t size = (size_t) width * height * 4;
++	void *original = NULL;
++	if (!completeReplacement)
++	{
++		original = SDL_malloc(size);
++		if (!original || !TmlAstc_Read(texture->astcOriginal, 0, 0, width, height, original, size))
++		{
++			SDL_free(original);
++			return 0;
++		}
++	}
++	for (int i = 0; i < 8 && renderer->astcGetError() != 0; ++i) {}
++	renderer->glTexImage2D(GL_TEXTURE_2D, 0, XNAToGL_TextureInternalFormat[FNA3D_SURFACEFORMAT_COLOR],
++		width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, completeReplacement ? completeReplacement : original);
++	SDL_free(original);
++	if (renderer->astcGetError() != 0) return 0;
++	TmlAstc_FreeOriginal(texture->astcOriginal);
++	texture->astcOriginal = NULL;
++	return 1;
+ }
+ 
+ static void OPENGL_SetTextureData2D(
+@@ -4308,6 +4379,34 @@
+ 	}
+ 
+ 	BindTexture(renderer, glTexture);
++	if (glTexture->tryAstc || glTexture->astcOriginal)
++	{
++		uint8_t fullImage = level == 0 && x == 0 && y == 0 &&
++			w == glTexture->twod.width && h == glTexture->twod.height &&
++			w > 0 && h > 0 && dataLength > 0 && (size_t) w * h == (size_t) dataLength / 4 &&
++			dataLength % 4 == 0 && data;
++		if (glTexture->astcOriginal)
++		{
++			if (level != 0 || !data || x < 0 || y < 0 || w <= 0 || h <= 0 ||
++				w > glTexture->twod.width - x || h > glTexture->twod.height - y ||
++				dataLength < 0 || (size_t) w * h > (size_t) dataLength / 4)
++			{
++				FNA3D_LogError("ASTC texture update exceeds the image or source buffer");
++				return;
++			}
++			if (!RestoreWritableTexture(renderer, glTexture, fullImage ? data : NULL))
++			{
++				FNA3D_LogError("Could not restore writable RGBA8 texture");
++				return;
++			}
++			if (fullImage) return;
++		}
++		else
++		{
++			glTexture->tryAstc = 0;
++			if (fullImage && TryUploadAstc(renderer, glTexture, data, dataLength)) return;
++		}
++	}
+ 
+ 	glFormat = XNAToGL_TextureFormat[glTexture->format];
+ 	if (glFormat == GL_COMPRESSED_TEXTURE_FORMATS)
+@@ -4584,6 +4683,15 @@
+ 	}
+ 
+ 	glTexture = (OpenGLTexture*) texture;
++	if (glTexture->astcOriginal)
++	{
++		if (level != 0 || !data || dataLength <= 0 ||
++			!TmlAstc_Read(glTexture->astcOriginal, x, y, w, h, data, dataLength))
++		{
++			FNA3D_LogError("Could not read original pixels for ASTC texture");
++		}
++		return;
++	}
+ 	if (!renderer->supports_NonES3)
+ 	{
+ 		/* ES 3 has no glGetTexImage. RGBA8 textures can be read through a framebuffer. */
+@@ -6765,6 +6873,21 @@
+ 		);
+ 	}
+ 
++	renderer->astcEncoder = NULL;
++	renderer->loggedAstcUpload = 0;
++	if (SDL_GetHintBoolean("TML_TEXTURE_MEMORY_SAVING", 0))
++	{
++		if (SDL_GL_ExtensionSupported("GL_KHR_texture_compression_astc_ldr") ||
++			SDL_GL_ExtensionSupported("GL_KHR_texture_compression_astc_hdr"))
++		{
++			renderer->astcGetError = (TmlGetGlError) SDL_GL_GetProcAddress("glGetError");
++			if (renderer->astcGetError)
++				renderer->astcEncoder = TmlAstc_CreateEncoder(SDL_GetHint("TML_ASTC_CACHE"), SDL_GetHintBoolean("TML_ASTC_ORIGINALS_ON_DISK", 0));
++		}
++		FNA3D_LogInfo(renderer->astcEncoder ? "Texture memory saving: OpenGL ASTC enabled" :
++			"Texture memory saving: ASTC unavailable; keeping original textures");
++	}
++
+ 	/* Check the max multisample count, override parameters if necessary */
+ 	if (renderer->supports_EXT_framebuffer_multisample)
+ 	{

@@ -69,7 +69,7 @@ tML Pocket Launcher 为桌面版 tModLoader 提供 Android 启动环境。游戏
 - Terraria PE 转换器仅包含在启用了转换配置的 arm64 APK 中。实测 14,468 项资源转换结果约 704 MiB，实际用量随游戏版本而变化。
 - 在“游戏”页转换 Terraria PE 后，可以在“控制 → 控件纹理”切换默认纹理与 PE 纹理。选择按实例保存，适用于 Steam、GOG 和 PE 游戏资源。
 - GOG 分卷安装包暂不支持。
-- 120 FPS 默认关闭，实际帧率取决于设备。联机托管补丁自动加载，开房支持 tModLoader 2026.09.3.1。
+- 120 FPS 默认关闭，实际帧率取决于设备。联机托管补丁自动加载，开房支持 tModLoader 2026.09.3.1 和 2026.10.3.1。
 - 浏览器普通模式是交互预览，包含示例数据；Android 模式使用设备真实状态。
 - 构建、单元测试或进入主菜单不等于所有模组、存档、版本和联机方式均兼容。
 
@@ -145,7 +145,7 @@ tML-Pocket-Launcher/
 │   └── app/src/              Android Kotlin/Java 源码
 ├── managed/                  C# 宿主、平台兼容与 Steam/GOG 服务
 │   ├── MobileLauncher.Bootstrap/、Host/Stores/ 启动器托管组件
-│   ├── MobileLauncher.Controls/ 游戏触控补丁与资源
+│   ├── MobileLauncher.Gameplay/ 游戏内输入、原版界面与模组适配
 ├── ui/launcher/              React + TypeScript 启动器界面
 ├── scripts/
 │   ├── build/                启动器构建准备脚本

@@ -83,6 +83,7 @@ export function nativeRequest<T = unknown>(method: string, params: object = {}):
               'files.export',
               'export',
               'store.gog.authorize',
+              'wallpaper.pickVideo',
               'terraria.mobile.convert',
               'storage.enable',
             ].includes(method)

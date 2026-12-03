@@ -280,7 +280,7 @@ export function NativeReleaseCatalog({ embedded = false }: { embedded?: boolean 
               </span>
               <Button onClick={() => install(release)}>
                 <Icon name="download" />
-                {t(locale === 'en' ? '下载此版本' : '下载')}
+                {t(locale !== 'zh-CN' ? '下载此版本' : '下载')}
               </Button>
             </div>
           </article>

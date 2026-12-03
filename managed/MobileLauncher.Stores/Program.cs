@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
@@ -14,21 +13,23 @@ var steam = new SteamSession();
 var gog = new GogSession();
 var gate = new SemaphoreSlim(1);
 CancellationTokenSource? download = null;
-var listener = new TcpListener(IPAddress.Loopback, 0);
-listener.Start(8);
-File.WriteAllText(endpoint, ((IPEndPoint)listener.LocalEndpoint).Port.ToString());
+using var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+File.Delete(endpoint); // A stopped Android process can leave its filesystem socket behind.
+listener.Bind(new UnixDomainSocketEndPoint(endpoint));
+listener.Listen(8);
+File.WriteAllText(endpoint + ".ready", "");
 while (true)
 {
-    var socket = await listener.AcceptTcpClientAsync();
+    var socket = await listener.AcceptAsync();
     _ = HandleAsync(socket);
 }
 
-async Task HandleAsync(TcpClient socket)
+async Task HandleAsync(Socket socket)
 {
     using (socket)
     {
         socket.ReceiveTimeout = 30000;
-        using var stream = socket.GetStream();
+        using var stream = new NetworkStream(socket);
         using var reader = new StreamReader(stream, new UTF8Encoding(false), false, 8192, true);
         using var writer = new StreamWriter(stream, new UTF8Encoding(false), 8192, true) { AutoFlush = true };
         var entered = false;

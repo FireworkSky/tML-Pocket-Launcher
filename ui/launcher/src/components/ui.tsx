@@ -132,12 +132,14 @@ export function WorkspaceTabs<T extends string>({
   value,
   onChange,
   items,
+  action,
   label,
   className = '',
 }: {
   value: T;
   onChange: (value: T) => void;
   items: TabItem<T>[];
+  action?: { label: string; run: () => void };
   label: string;
   className?: string;
 }) {
@@ -150,9 +152,13 @@ export function WorkspaceTabs<T extends string>({
     if (target && target !== slot) setSlot(target);
   }, [slot]);
   useLayoutEffect(() => {
-    list.current
-      ?.querySelector('[role="tab"][aria-selected="true"]')
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const strip = list.current;
+    const tab = strip?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    if (!strip || !tab) return;
+    const viewport = strip.getBoundingClientRect();
+    const selected = tab.getBoundingClientRect();
+    if (selected.left < viewport.left) strip.scrollLeft += selected.left - viewport.left;
+    else if (selected.right > viewport.right) strip.scrollLeft += selected.right - viewport.right;
   }, [value, slot]);
   return (
     <TabsPrimitive.Root
@@ -162,6 +168,7 @@ export function WorkspaceTabs<T extends string>({
     >
       {slot &&
         createPortal(
+          <>
           <TabsPrimitive.List
             ref={list}
             className={`tabbar ${className}`}
@@ -188,7 +195,9 @@ export function WorkspaceTabs<T extends string>({
                 {item.count !== undefined && <span className="tab-count">{item.count}</span>}
               </TabsPrimitive.Trigger>
             ))}
-          </TabsPrimitive.List>,
+          </TabsPrimitive.List>
+          {action && <button type="button" className="tab home-news-action" aria-haspopup="dialog" onClick={action.run}>{action.label}</button>}
+          </>,
           slot,
         )}
       {items.map((item) => (

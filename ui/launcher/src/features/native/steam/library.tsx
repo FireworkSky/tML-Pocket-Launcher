@@ -27,7 +27,7 @@ export function SteamLibraryPage() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const ready = account?.phase === 'ready';
-  const listSeparator = locale === 'en' ? ', ' : '、';
+  const listSeparator = locale !== 'zh-CN' ? ', ' : '、';
   const logout = async () => {
     setPending(true);
     try {

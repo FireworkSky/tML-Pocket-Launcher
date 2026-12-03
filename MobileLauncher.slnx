@@ -1,7 +1,7 @@
 <Solution>
   <Folder Name="/managed/">
     <Project Path="managed/MobileLauncher.Bootstrap/MobileLauncher.Bootstrap.csproj" />
-    <Project Path="managed/MobileLauncher.Controls/MobileLauncher.Controls.csproj" />
+    <Project Path="managed/MobileLauncher.Gameplay/MobileLauncher.Gameplay.csproj" />
     <Project Path="managed/MobileLauncher.Host/MobileLauncher.Host.csproj" />
     <Project Path="managed/MobileLauncher.Stores/MobileLauncher.Stores.csproj" />
   </Folder>

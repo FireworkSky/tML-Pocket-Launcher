@@ -1,0 +1,40 @@
+--- a/src/video/android/SDL_androidvulkan.c
++++ b/src/video/android/SDL_androidvulkan.c
+@@ -29,6 +29,7 @@
+ #if defined(SDL_VIDEO_VULKAN) && defined(SDL_VIDEO_DRIVER_ANDROID)
+ 
+ #include "../SDL_vulkan_internal.h"
++#include "../../core/android/SDL_android.h"
+ 
+ #include "SDL_androidvideo.h"
+ #include "SDL_androidwindow.h"
+@@ -128,7 +129,7 @@
+                                  const struct VkAllocationCallbacks *allocator,
+                                  VkSurfaceKHR *surface)
+ {
+-    SDL_WindowData *windowData = window->internal;
++    SDL_WindowData *windowData;
+     PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr =
+         (PFN_vkGetInstanceProcAddr)_this->vulkan_config.vkGetInstanceProcAddr;
+     PFN_vkCreateAndroidSurfaceKHR vkCreateAndroidSurfaceKHR =
+@@ -150,8 +151,19 @@
+     createInfo.sType = VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR;
+     createInfo.pNext = NULL;
+     createInfo.flags = 0;
+-    createInfo.window = windowData->native_window;
++    // surfaceDestroyed releases and clears this handle on the Android UI thread.
++    Android_LockActivityMutex();
++    windowData = window->internal;
++    createInfo.window = windowData ? windowData->native_window : NULL;
++    if (createInfo.window) {
++        ANativeWindow_acquire(createInfo.window);
++    }
++    Android_UnlockActivityMutex();
++    if (!createInfo.window) {
++        return SDL_SetError("Android native window unavailable during Vulkan surface creation");
++    }
+     result = vkCreateAndroidSurfaceKHR(instance, &createInfo, allocator, surface);
++    ANativeWindow_release(createInfo.window);
+     if (result != VK_SUCCESS) {
+         return SDL_SetError("vkCreateAndroidSurfaceKHR failed: %s", SDL_Vulkan_GetResultString(result));
+     }

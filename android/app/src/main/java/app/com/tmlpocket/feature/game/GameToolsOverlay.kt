@@ -40,7 +40,9 @@ internal class GameToolsOverlay(private val activity: GameActivity) : FrameLayou
     private var showFps = preferences.getBoolean("fps", false)
     private val refreshFps = object : Runnable {
         override fun run() {
-            fps.text = strings.getString(R.string.game_tools_fps_value, AndroidBridge.recentFrameRate())
+            val pssKiB = AndroidBridge.recentProcessPssKiB()
+            val ram = if (pssKiB > 0) "${(pssKiB + 512L) / 1024} MiB" else "—"
+            fps.text = strings.getString(R.string.game_tools_performance_value, AndroidBridge.recentFrameRate(), ram)
             postDelayed(this, 1000)
         }
     }
@@ -48,6 +50,7 @@ internal class GameToolsOverlay(private val activity: GameActivity) : FrameLayou
     init {
         activity.setTouchMouseEnabled(simulateMouse)
         isFocusable = false
+        descendantFocusability = FOCUS_BLOCK_DESCENDANTS
         visibility = GONE
         ball.apply {
             setImageResource(R.drawable.pocket_launcher_foreground)
@@ -56,8 +59,9 @@ internal class GameToolsOverlay(private val activity: GameActivity) : FrameLayou
             setPadding(dp(4), dp(4), dp(4), dp(4))
             elevation = dp(3).toFloat()
             contentDescription = strings.getString(R.string.game_tools)
-            isFocusableInTouchMode = false
             setOnClickListener { showTools() }
+            isFocusable = false
+            isFocusableInTouchMode = false
         }
         addView(ball, LayoutParams(dp(44), dp(44)))
         enableDragging()
@@ -71,6 +75,8 @@ internal class GameToolsOverlay(private val activity: GameActivity) : FrameLayou
         handle.addView(stripe, LayoutParams(dp(5), dp(30), Gravity.CENTER))
         handle.contentDescription = strings.getString(R.string.game_tools_restore)
         handle.setOnClickListener { setTucked(false) }
+        handle.isFocusable = false
+        handle.isFocusableInTouchMode = false
         addView(handle, LayoutParams(dp(20), dp(48)))
         fps.apply {
             gravity = Gravity.CENTER

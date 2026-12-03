@@ -186,6 +186,15 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     if (!restore) returnFocus.current = null;
     setDialog((current) => (current ? { ...current, open: false } : null));
   }, []);
+  // Release retained modal content even if a WebView misses animationend.
+  useEffect(() => {
+    if (!dialog || dialog.open) return;
+    const closingId = dialog.id;
+    const timer = window.setTimeout(() => {
+      setDialog(current => current?.id === closingId && !current.open ? null : current);
+    }, 420);
+    return () => window.clearTimeout(timer);
+  }, [dialog]);
   const openDialog = useCallback((spec: DialogSpec) => {
     dismissAction.current?.();
     dismissAction.current = spec.onDismiss;
@@ -354,7 +363,10 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     const preferences = state.preferences;
     const classic = preferences.themeStyle === 'tml';
     const dark = preferences.theme === 'system' ? systemDark : preferences.theme === 'dark';
-    const { dataset } = document.documentElement;
+    const { dataset, style } = document.documentElement;
+    style.setProperty('--liquid-blur', `${preferences.liquidBlur}px`);
+    style.setProperty('--liquid-highlight', String(preferences.liquidHighlight / 100));
+    style.setProperty('--liquid-alpha', String(1 - preferences.liquidTransparency / 100));
     dataset.theme = dark ? 'dark' : 'light';
     if (preferences.themeStyle !== 'default') dataset.skin = preferences.themeStyle;
     else delete dataset.skin;

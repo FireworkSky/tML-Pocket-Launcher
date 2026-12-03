@@ -1,5 +1,6 @@
 ﻿import { useEffect, useRef, useState } from 'react';
 import { LaunchEmblem } from './launch/emblem';
+import { LiquidSettings } from './liquid-settings';
 import { readAnimation, saveAnimation } from './launch/animation-store';
 import {
   Badge,
@@ -143,6 +144,21 @@ function Appearance() {
   const prefs = state.preferences;
   const file = useRef<HTMLInputElement>(null);
   const { browse } = useNativeFileBrowser();
+  const [videoBusy, setVideoBusy] = useState(false);
+  const changeVideo = async (remove = false) => {
+    setVideoBusy(true);
+    try {
+      if (remove) {
+        await nativeRequest('wallpaper.removeVideo');
+        setPreferences({ background: 'none' });
+      } else if (await nativeRequest<boolean>('wallpaper.pickVideo')) {
+        setPreferences({ background: 'video' });
+        window.dispatchEvent(new Event('launcher:wallpaper-changed'));
+      }
+    } catch (error) {
+      notify(error instanceof Error && error.message ? error.message : t('视频操作失败，请重新选择本地视频。'));
+    } finally { setVideoBusy(false); }
+  };
   const selectImage = () => {
     if (!nativeMode) {
       file.current?.click();
@@ -188,6 +204,7 @@ function Appearance() {
                 ['system', t('跟随系统')],
                 ['zh-CN', '简体中文'],
                 ['en', 'English'],
+                ['ru', 'Русский'],
               ]}
               value={prefs.language}
               onChange={(language) => {
@@ -217,20 +234,25 @@ function Appearance() {
               ))}
             </div>
           </SettingRow>
+          <div className="appearance-pair">
           <SettingRow title={t('主题样式')} description={t('选择启动器使用的主题视觉样式。')}>
-            <Select
-              label={t('主题样式')}
-              action="frontend-style"
-              options={[
-                ['tml', t('泰拉风')],
-                ['default', t('玻璃风')],
-              ]}
-              value={prefs.themeStyle}
-              onChange={(themeStyle) => {
-                if (themeStyle === 'default' || themeStyle === 'tml')
-                  setPreferences({ themeStyle });
-              }}
-            />
+            <div className="theme-style-controls">
+              {prefs.themeStyle === 'liquid' && <LiquidSettings />}
+              <Select
+                label={t('主题样式')}
+                action="frontend-style"
+                options={[
+                  ['tml', t('泰拉风')],
+                  ['default', t('玻璃风')],
+                  ['liquid', t('液态玻璃')],
+                ]}
+                value={prefs.themeStyle}
+                onChange={(themeStyle) => {
+                  if (themeStyle === 'default' || themeStyle === 'tml' || themeStyle === 'liquid')
+                    setPreferences({ themeStyle });
+                }}
+              />
+            </div>
           </SettingRow>
           <SettingRow title={t('启动器方向')} description={t('默认横屏，切换后保留当前页面。')}>
             <Select
@@ -246,6 +268,7 @@ function Appearance() {
               }}
             />
           </SettingRow>
+          </div>
           <SettingRow title={t('界面动效')} description={t('减少动态效果，保留操作反馈。')}>
             <Switch
               label={t('启用界面动效')}
@@ -260,8 +283,10 @@ function Appearance() {
       <section className="settings-section">
         <h2>{t('自定义背景')}</h2>
         <div className="panel">
-          <SettingRow title={t('背景样式')} description={t('纯色、自定义色调或本地图片。')}>
-            {prefs.background === 'custom' ? (
+          <SettingRow title={t('背景样式')} description={t(nativeMode ? '纯色、自定义色调、本地图片或视频。' : '纯色、自定义色调或本地图片。')}>
+            {prefs.background === 'video' ? (
+              <Button variant="ghost" disabled={videoBusy} onClick={() => void changeVideo(true)}>{t('移除视频')}</Button>
+            ) : prefs.background === 'custom' ? (
               <Button
                 variant="ghost"
                 data-action="remove-background"
@@ -322,6 +347,12 @@ function Appearance() {
               )}
               {t('图片背景')}
             </Button>
+            {nativeMode && <Button className={`background-option ${prefs.background === 'video' ? 'active' : ''}`}
+              data-action="video-background" disabled={videoBusy} aria-pressed={prefs.background === 'video'}
+              onClick={() => void changeVideo()}>
+              <Icon name="plus" className="background-add" />
+              {t(videoBusy ? '正在处理视频…' : '视频背景')}
+            </Button>}
           </div>
           <p className="setting-caption">
             {t('可选像素场景、游戏截图或本地图片。背景仅用于启动器界面。')}

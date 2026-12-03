@@ -145,8 +145,10 @@ internal static class WorkshopService
             .Select(pair => pair.Split(':'))
             .Where(parts => parts.Length == 2)
             .Select(parts => (Loader: Parse(parts[0]), Mod: Parse(parts[1])))
-            .Where(pair => pair.Loader != null && pair.Mod != null && pair.Loader <= target);
-        return releases.OrderByDescending(pair => pair.Loader).ThenByDescending(pair => pair.Mod).FirstOrDefault().Mod;
+            .Where(pair => pair.Loader?.Major == target.Major && pair.Loader.Minor == target.Minor && pair.Mod != null);
+        // tModLoader uses the year and month to identify the release branch.
+        // A mod built on a newer patch in that same branch is still eligible.
+        return releases.OrderByDescending(pair => pair.Mod).FirstOrDefault().Mod;
     }
 
     internal static async Task<JsonObject> DetailsAsync(SteamClient client, uint appId, ulong publishedFileId, CancellationToken ct) =>

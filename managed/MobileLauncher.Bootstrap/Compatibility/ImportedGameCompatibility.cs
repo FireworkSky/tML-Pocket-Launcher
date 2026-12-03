@@ -97,38 +97,105 @@ public sealed class ImportedGameCompatibility : IDisposable
 
             // The bundled touch patch is the single pointer adapter. This hook
             // only drains lifecycle/IME messages and must call the patched method.
-            Patch("Terraria.GameInput.PlayerInput", "MouseInput", (_, next) =>
+            var mouseInput = Find(game, "Terraria.GameInput.PlayerInput", "MouseInput")
+                ?? throw new NotSupportedException("This tML version is missing Android adapter target Terraria.GameInput.PlayerInput.MouseInput.");
+            if (mouseInput.IsStatic && mouseInput.ReturnType == typeof(void) && mouseInput.GetParameters().Length == 0)
             {
-                PumpEvents();
-                return next();
-            }, required: true);
+                _hooks.Add(new Hook(mouseInput, (Action<Action>)OnMouseInput));
+            }
+            else
+            {
+                _hooks.Add(new RuntimeMethodHook(mouseInput, (_, next) =>
+                {
+                    PumpEvents();
+                    return next();
+                }));
+            }
 
             _ = int.TryParse(Environment.GetEnvironmentVariable("TML_RENDER_RESOLUTION_PERCENT"), out int renderPercent);
             bool fixed1080p = Environment.GetEnvironmentVariable("TML_FIXED_2400_1080") == "1";
             var mainType = game.GetType("Terraria.Main", throwOnError: true)!;
             var minWidth = mainType.GetField("minScreenW", Flags);
             var minHeight = mainType.GetField("minScreenH", Flags);
-            Patch("Terraria.Main", "SetDisplayMode", (args, next) =>
+            int cachedMinW = -1;
+            int cachedMinH = -1;
+            int lastDisplayW = -1;
+            int lastDisplayH = -1;
+            int cachedScaledW = 0;
+            int cachedScaledH = 0;
+            bool fullscreenApplied = false;
+
+            void ResolveAndroidDisplaySize(ref int width, ref int height, ref bool fullscreen)
             {
-                if (bridge.TryGetDisplaySize(out var width, out var height))
+                if (bridge.TryGetDisplaySize(out var rawW, out var rawH))
                 {
-                    (width, height) = AndroidDisplayResolution.NormalizeLandscape(width, height);
-                    if (fixed1080p)
+                    if (rawW != lastDisplayW || rawH != lastDisplayH)
                     {
-                        (width, height) = (2400, 1080);
+                        if (cachedMinW < 0)
+                        {
+                            // Read lazily after Terraria.Main..cctor() runs during tML startup.
+                            cachedMinW = (int?)minWidth?.GetValue(null) ?? 800;
+                            cachedMinH = (int?)minHeight?.GetValue(null) ?? 720;
+                        }
+
+                        (int normW, int normH) = AndroidDisplayResolution.NormalizeLandscape(rawW, rawH);
+                        if (fixed1080p)
+                        {
+                            (normW, normH) = (2400, 1080);
+                        }
+                        else if (renderPercent is 60 or 75)
+                        {
+                            (normW, normH) = AndroidDisplayResolution.Scale(normW, normH, renderPercent, cachedMinW, cachedMinH);
+                        }
+
+                        lastDisplayW = rawW;
+                        lastDisplayH = rawH;
+                        cachedScaledW = normW;
+                        cachedScaledH = normH;
+                        fullscreenApplied = false;
                     }
-                    else if (renderPercent is 60 or 75)
-                    {
-                        (width, height) = AndroidDisplayResolution.Scale(width, height, renderPercent,
-                            (int?)minWidth?.GetValue(null) ?? 800, (int?)minHeight?.GetValue(null) ?? 720);
-                    }
-                    args[0] = width;
-                    args[1] = height;
-                    args[2] = true;
+
+                    width = cachedScaledW;
+                    height = cachedScaledH;
+                    fullscreen = true;
                 }
-                bridge.SetFullscreen(true);
-                return next();
-            }, required: true);
+
+                if (!fullscreenApplied)
+                {
+                    bridge.SetFullscreen(true);
+                    fullscreenApplied = true;
+                }
+            }
+
+            var setDisplayMode = Find(game, "Terraria.Main", "SetDisplayMode")
+                ?? throw new NotSupportedException("This tML version is missing Android adapter target Terraria.Main.SetDisplayMode.");
+            var setDisplayParams = setDisplayMode.GetParameters();
+            if (setDisplayMode.IsStatic && setDisplayMode.ReturnType == typeof(void) &&
+                setDisplayParams.Length == 3 &&
+                setDisplayParams[0].ParameterType == typeof(int) &&
+                setDisplayParams[1].ParameterType == typeof(int) &&
+                setDisplayParams[2].ParameterType == typeof(bool))
+            {
+                _hooks.Add(new Hook(setDisplayMode, (Action<Action<int, int, bool>, int, int, bool>)((orig, width, height, fullscreen) =>
+                {
+                    ResolveAndroidDisplaySize(ref width, ref height, ref fullscreen);
+                    orig(width, height, fullscreen);
+                })));
+            }
+            else
+            {
+                Patch("Terraria.Main", "SetDisplayMode", (args, next) =>
+                {
+                    int w = (int)args[0]!;
+                    int h = (int)args[1]!;
+                    bool fs = (bool)args[2]!;
+                    ResolveAndroidDisplaySize(ref w, ref h, ref fs);
+                    args[0] = w;
+                    args[1] = h;
+                    args[2] = fs;
+                    return next();
+                }, required: true);
+            }
 
             var relogic = Assembly.Load(new AssemblyName("ReLogic"));
             PatchAssembly(relogic, "ReLogic.Localization.IME.PlatformIme", "Enable", (args, next) =>
@@ -179,6 +246,12 @@ public sealed class ImportedGameCompatibility : IDisposable
             _bridge.SetImeVisible(true);
     }
 
+    private void OnMouseInput(Action next)
+    {
+        PumpEvents();
+        next();
+    }
+
     private void PumpEvents()
     {
         while (_bridge.Events.TryDequeue(out var input))
@@ -197,6 +270,11 @@ public sealed class ImportedGameCompatibility : IDisposable
             {
                 _ime.GetType().GetMethod("Disable", Flags)?.Invoke(_ime, null);
                 _game.GetType("Terraria.GameInput.PlayerInput")?.GetField("WritingText", Flags)?.SetValue(null, false);
+                var mainType = _game.GetType("Terraria.Main");
+                if (mainType?.GetField("drawingPlayerChat", Flags)?.GetValue(null) is true)
+                {
+                    mainType.GetMethod("ClosePlayerChat", Flags, Type.EmptyTypes)?.Invoke(null, null);
+                }
             }
         }
     }

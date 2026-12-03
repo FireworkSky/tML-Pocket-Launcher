@@ -59,8 +59,8 @@ const english: Record<string, string> = {
   'Inspira UI: MIT。': 'Inspira UI: MIT.',
   'SteamKit2: LGPL-2.1-only。未修改的独立程序集，源码来自 SteamRE/SteamKit。':
     'SteamKit2: LGPL-2.1-only. The unmodified standalone assembly comes from SteamRE/SteamKit.',
-  'RotatingartLauncher 触摸、显示、帧率、控制台与联机适配：GPL-3.0，源码位于 external/tML-Pocket-Patches。MobileJoystick 作者为 yu，游戏补丁源码和素材来源见 managed/MobileLauncher.Controls。':
-    'RotatingartLauncher adaptations for touch, display, frame rate, console, and multiplayer are licensed under GPL-3.0. Source is available in external/tML-Pocket-Patches. MobileJoystick is by yu. See managed/MobileLauncher.Controls for game patch source and asset credits.',
+  'RotatingartLauncher 触摸、显示、帧率、控制台与联机适配：GPL-3.0，源码位于 external/tML-Pocket-Patches。MobileJoystick 作者为 yu，游戏补丁源码和素材来源见 managed/MobileLauncher.Gameplay。':
+    'RotatingartLauncher adaptations for touch, display, frame rate, console, and multiplayer are licensed under GPL-3.0. Source is available in external/tML-Pocket-Patches. MobileJoystick is by yu. See managed/MobileLauncher.Gameplay for game patch source and asset credits.',
   '完整许可文件随 APK 提供。': 'The APK includes the full license files.',
   启动器: 'Launcher',
   '请从相应页面执行操作。': 'Open the corresponding page to perform this action.',
@@ -82,13 +82,23 @@ const english: Record<string, string> = {
   '授予文件访问权限后，将自动创建共享游戏目录和模组文件夹。':
     'Grant file access to automatically create the shared game and mods folders.',
   接回已有共享游戏目录: 'Reconnect existing shared game folder',
+  恢复共享游戏目录: 'Restore shared game folder',
   已使用共享游戏目录: 'Using the shared game folder',
   '卸载启动器后，共享目录中的存档和模组会保留。游戏资源需要重新导入或下载。':
     'Saves and mods in shared storage survive launcher uninstall. Import or download the game assets again after reinstalling.',
   '正在准备共享游戏目录…': 'Preparing the shared game folder…',
   '共享游戏目录不可访问，请恢复文件访问权限。':
     'Restore file access to use the shared game folder.',
-  '共享游戏目录不可用，请检查存储。': 'The shared game folder is unavailable. Check your storage.',
+  '找不到 tML Pocket Launcher 共享目录。请将原目录放回内部存储，或在游戏目录页重新创建。':
+    'The tML Pocket Launcher folder is missing. Put the original folder back in internal storage, or recreate it from Game directories.',
+  '无法打开 tML Pocket Launcher 目录，请检查文件访问权限及同名文件。':
+    'Cannot open the tML Pocket Launcher folder. Check file access and whether a file has the same name.',
+  '设备存储未就绪或处于只读状态，请恢复可写后重试。':
+    'Device storage is unavailable or read-only. Try again when it is writable.',
+  '无法写入共享游戏目录，请检查文件访问权限和目录写入权限。':
+    'Cannot write to the shared game folder. Check file access and write permissions for this folder.',
+  '共享目录标记异常，请检查 .tml-pocket-storage 文件。':
+    'The shared folder marker is invalid. Check the .tml-pocket-storage file.',
   '共享游戏目录已存在，但不是启动器创建的目录。': 'A folder already occupies the shared game path.',
   '共享游戏目录已存在，请重试。': 'The shared game folder already exists. Try again.',
   '无法保存游戏存储设置。': 'Could not save the game storage setting.',

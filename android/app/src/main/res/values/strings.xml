@@ -8,7 +8,6 @@
     <string name="xiaomi_compat_game">. The next game launch will use Xiaomi compatibility mode.</string>
     <string name="game_exit_before_first_frame">The game runtime exited before showing its first frame: %1$s</string>
     <string name="game_exit_to_switch_layout">Exit the running game before switching instances or layout packs.</string>
-    <string name="mobile_signature_mismatch">The installed Terraria APK has a different signing certificate from the Google Play edition. A third party can sign an APK with its own certificate while keeping the same package name and version.</string>
     <string name="app_name">tML Pocket Launcher</string>
     <string name="launch_ready">Getting ready</string>
     <string name="launch_subtitle">Your world will be ready shortly.</string>
@@ -45,9 +44,9 @@
     <string name="game_tools_edit_title">Edit title screen</string>
     <string name="game_tools_edit_title_unavailable">Open the title screen to edit its layout.</string>
     <string name="game_tools_edit_controls_unavailable">Open the layout editor from gameplay or the pause menu.</string>
-    <string name="game_tools_show_fps">Show frame rate</string>
-    <string name="game_tools_hide_fps">Hide frame rate</string>
-    <string name="game_tools_fps_value">%1$d FPS</string>
+    <string name="game_tools_show_fps">Show performance</string>
+    <string name="game_tools_hide_fps">Hide performance</string>
+    <string name="game_tools_performance_value">%1$d FPS\nRAM %2$s</string>
     <string name="game_tools_share">Share diagnostics</string>
     <string name="game_tools_preparing">Preparing diagnostic ZIP…</string>
     <string name="game_tools_share_failed">Could not share the diagnostic ZIP.</string>

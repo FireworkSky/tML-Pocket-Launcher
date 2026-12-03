@@ -1,0 +1,1116 @@
+Configs: {
+	MobileJoystickConfig: {
+		DisplayName: Mobile Joystick Config
+
+		Headers: {
+			General: General Header
+			Layout: Layout Header
+			Touch: Touch Header
+			Text: Text Header
+		}
+
+		EnableMobileControls: {
+			Label: Enable Mobile Controls
+			Tooltip: ""
+		}
+
+		UseMobileInventory: {
+			Label: Mobile inventory
+			Tooltip: Use mobile inventory, crafting, equipment, housing and PvP pages. Native special editors and the native extension view remain available.
+		}
+
+		EnableTouchInput: {
+			Label: Enable Touch Input
+			Tooltip: ""
+		}
+
+		EnableMouseFallback: {
+			Label: Enable Mouse Fallback
+			Tooltip: ""
+		}
+
+		EnablePinchZoom: {
+			Label: Pinch to zoom
+			Tooltip: Spread or pinch two fingers on the gameplay view to zoom in or out.
+		}
+
+		HideGameControls: {
+			Label: Hide game controls
+			Tooltip: Hide joysticks, hotbar and gameplay buttons. A custom control can show them again.
+		}
+
+		HotbarOrientation: {
+			Label: Hotbar orientation
+			Tooltip: Choose a vertical two-column or horizontal one-row hotbar.
+		}
+
+		JoystickUpJumps: {
+			Label: Joystick Up Jumps
+			Tooltip: ""
+		}
+
+		ShowTopButtons: {
+			Label: Show Top Buttons
+			Tooltip: ""
+		}
+
+		UseMobileMinimap: {
+			Label: Mobile Minimap
+			Tooltip: Use a compact landscape minimap while mobile controls are active.
+		}
+
+		ControlScale: {
+			Label: Control Scale
+			Tooltip: ""
+		}
+
+		Opacity: {
+			Label: Opacity
+			Tooltip: ""
+		}
+
+		EdgePadding: {
+			Label: Left/right safe margin
+			Tooltip: ""
+		}
+
+		JoystickDeadzone: {
+			Label: Joystick Deadzone
+			Tooltip: ""
+		}
+
+		AimDistance: {
+			Label: Aim Distance
+			Tooltip: ""
+		}
+
+		LeftStickOffsetX: {
+			Label: Left Stick Offset X
+			Tooltip: ""
+		}
+
+		LeftStickOffsetY: {
+			Label: Left Stick Offset Y
+			Tooltip: ""
+		}
+
+		RightStickOffsetX: {
+			Label: Right Stick Offset X
+			Tooltip: ""
+		}
+
+		RightStickOffsetY: {
+			Label: Right Stick Offset Y
+			Tooltip: ""
+		}
+
+		ControlLayout: {
+			Label: Control Layout
+			Tooltip: ""
+		}
+
+		ActiveCustomPresetIndex: {
+			Label: Active Custom Preset Index
+			Tooltip: ""
+		}
+
+		CustomPresets: {
+			Label: Custom Presets
+			Tooltip: ""
+		}
+
+		QuickStackToNearbyChests: {
+			Label: Quick Stack To Nearby Chests
+			Tooltip: ""
+		}
+
+		UIFontScale: {
+			Label: U I Font Scale
+			Tooltip: ""
+		}
+
+		CursorSensitivity: {
+			Label: Cursor Sensitivity
+			Tooltip: Adjust cursor movement while dragging the aim stick or interaction wheel, without resizing the wheel.
+		}
+
+		CursorOpacity: {
+			Label: Cursor Opacity
+			Tooltip: Set touch reticle and precision grid visibility independently of control opacity.
+		}
+
+		InterfaceLayout: {
+			Label: Interface Layout
+			Tooltip: ""
+		}
+
+		AimReticleSize: {
+			Label: Aim Reticle Size
+			Tooltip: ""
+		}
+
+		AimCrosshairSize: {
+			Label: Aim Crosshair Size
+			Tooltip: ""
+		}
+	}
+
+	MobileControlLayoutMode: {
+		Tooltip: ""
+
+		Simple: {
+			Label: Simple
+			Tooltip: ""
+		}
+
+		Advanced: {
+			Label: Advanced
+			Tooltip: ""
+		}
+
+		Custom: {
+			Label: Custom
+			Tooltip: ""
+		}
+	}
+
+	MobileCustomPreset: {
+		Tooltip: ""
+
+		Name: {
+			Label: Name
+			Tooltip: ""
+		}
+
+		Controls: {
+			Label: Controls
+			Tooltip: ""
+		}
+	}
+
+	MobileCustomControl: {
+		Tooltip: ""
+
+		Id: {
+			Label: Id
+			Tooltip: ""
+		}
+
+		Kind: {
+			Label: Kind
+			Tooltip: ""
+		}
+
+		JoystickRole: {
+			Label: Joystick Role
+			Tooltip: ""
+		}
+
+		Action: {
+			Label: Action
+			Tooltip: ""
+		}
+
+		TextureName: {
+			Label: Texture Name
+			Tooltip: ""
+		}
+
+		X: {
+			Label: X
+			Tooltip: ""
+		}
+
+		Y: {
+			Label: Y
+			Tooltip: ""
+		}
+
+		Size: {
+			Label: Size
+			Tooltip: ""
+		}
+
+		Multitouch: {
+			Label: Multitouch
+			Tooltip: ""
+		}
+
+		RadialActions: {
+			Label: Radial Actions
+			Tooltip: ""
+		}
+
+		RadialModKeybinds: {
+			Tooltip: ""
+			Label: Radial Mod Keybinds
+		}
+
+		ModKeybind: {
+			Tooltip: ""
+			Label: Mod Keybind
+		}
+
+		Launcher: {
+			Label: Launcher
+			Tooltip: ""
+		}
+
+		KeyboardKey: {
+			Label: Keyboard Key
+			Tooltip: ""
+		}
+
+		RadialKeyboardKeys: {
+			Label: Radial Keyboard Keys
+			Tooltip: ""
+		}
+	}
+
+	MobileCustomControlKind: {
+		Tooltip: ""
+
+		Joystick: {
+			Label: Joystick
+			Tooltip: ""
+		}
+
+		Button: {
+			Label: Button
+			Tooltip: ""
+		}
+
+		RadialMenu: {
+			Label: Radial Menu
+			Tooltip: ""
+		}
+
+		DPad: {
+			Label: D Pad
+			Tooltip: ""
+		}
+
+		Touchpad: {
+			Label: Touchpad
+			Tooltip: ""
+		}
+
+		Mousewheel: {
+			Label: Mousewheel
+			Tooltip: ""
+		}
+
+		Text: {
+			Label: Text
+			Tooltip: ""
+		}
+	}
+
+	MobileJoystickRole: {
+		Tooltip: ""
+
+		Move: {
+			Label: Move
+			Tooltip: ""
+		}
+
+		Aim: {
+			Label: Aim
+			Tooltip: ""
+		}
+
+		Unbound: {
+			Tooltip: ""
+			Label: Unbound
+		}
+
+		Grapple: {
+			Tooltip: ""
+			Label: Grapple
+		}
+	}
+
+	MobileControlAction: {
+		Tooltip: ""
+
+		Jump: {
+			Label: Jump
+			Tooltip: ""
+		}
+
+		Grapple: {
+			Label: Grapple
+			Tooltip: ""
+		}
+
+		Heal: {
+			Label: Heal
+			Tooltip: ""
+		}
+
+		Mana: {
+			Label: Mana
+			Tooltip: ""
+		}
+
+		Buff: {
+			Label: Buff
+			Tooltip: ""
+		}
+
+		Mount: {
+			Label: Mount
+			Tooltip: ""
+		}
+
+		SmartInteract: {
+			Label: Smart Interact
+			Tooltip: ""
+		}
+
+		SmartCursor: {
+			Label: Smart Cursor
+			Tooltip: ""
+		}
+
+		AimModeToggle: {
+			Label: Aim Mode Toggle
+			Tooltip: Tap to switch left/right click. Double-tap to aim only. Tap again to restore the previous click mode.
+		}
+
+		TargetLockToggle: {
+			Label: Target Lock Toggle
+			Tooltip: ""
+		}
+
+		Interact: {
+			Label: Mouse Right Click
+			Tooltip: ""
+		}
+
+		UseItem: {
+			Label: Use Item
+			Tooltip: ""
+		}
+
+		Inventory: {
+			Label: Inventory
+			Tooltip: ""
+		}
+
+		Map: {
+			Label: Map
+			Tooltip: ""
+		}
+
+		MapStyle: {
+			Label: Map Style
+			Tooltip: ""
+		}
+
+		Settings: {
+			Label: Settings
+			Tooltip: ""
+		}
+
+		Chat: {
+			Label: Chat
+			Tooltip: ""
+		}
+
+		ZoomIn: {
+			Label: Zoom In
+			Tooltip: ""
+		}
+
+		ZoomOut: {
+			Label: Zoom Out
+			Tooltip: ""
+		}
+
+		Zoom: {
+			Label: Zoom
+			Tooltip: ""
+		}
+
+		QuickPotions: {
+			Label: Quick Potions
+			Tooltip: ""
+		}
+
+		RadialMenu: {
+			Label: Radial Menu
+			Tooltip: ""
+		}
+
+		Unbound: {
+			Label: Unbound
+			Tooltip: ""
+		}
+
+		SwapUseInteract: {
+			Label: Swap Use Interact
+			Tooltip: ""
+		}
+
+		CycleUseProfile: {
+			Label: Cycle Use Profile
+			Tooltip: ""
+		}
+
+		QuickMount: {
+			Label: Quick Mount
+			Tooltip: ""
+		}
+
+		AutoSelect: {
+			Label: Auto Select
+			Tooltip: ""
+		}
+
+		Loadout1: {
+			Label: Loadout1
+			Tooltip: ""
+		}
+
+		Loadout2: {
+			Label: Loadout2
+			Tooltip: ""
+		}
+
+		Loadout3: {
+			Label: Loadout3
+			Tooltip: ""
+		}
+
+		SwitchLoadout: {
+			Label: Switch Loadout
+			Tooltip: ""
+		}
+
+		ModKeybind: {
+			Tooltip: ""
+			Label: Mod Keybind
+		}
+
+		LauncherControl: {
+			Label: Launcher Control
+			Tooltip: ""
+		}
+
+		KeyboardKey: {
+			Label: Keyboard Key
+			Tooltip: ""
+		}
+
+		MapAlphaCycle: {
+			Label: Cycle Map Style
+			Tooltip: Cycle minimap off, framed and transparent overlay modes.
+		}
+
+		ToggleGameControls: {
+			Label: Toggle Game Controls
+			Tooltip: ""
+		}
+	}
+
+	MobileInterfaceLayoutProfile: {
+		Tooltip: ""
+
+		FormatVersion: {
+			Label: Format Version
+			Tooltip: ""
+		}
+
+		Regions: {
+			Label: Regions
+			Tooltip: ""
+		}
+	}
+
+	MobileLauncherControl: {
+		Tooltip: ""
+
+		Data: {
+			Label: Data
+			Tooltip: ""
+		}
+
+		Assets: {
+			Label: Assets
+			Tooltip: ""
+		}
+	}
+
+	MobileHotbarOrientation: {
+		Tooltip: ""
+
+		Vertical: {
+			Label: Vertical
+			Tooltip: ""
+		}
+
+		Horizontal: {
+			Label: Horizontal
+			Tooltip: ""
+		}
+	}
+}
+
+UI: {
+	FargoMode: Mode
+	FargoAttributes: Effects
+	FargoSkillMenu: Active Skills
+	ControlCircle: Circle
+	ControlRectangle: Rectangle
+	StickCapSize: Stick cap
+	DefaultLayoutName: Default layout
+	CalamityLayoutName: Compact Calamity layout
+	PlayerLayoutName: Player-made layout
+	FieldLabel: "{0}:"
+	LauncherControl: "Launcher control"
+	MapAlphaCycle: "Cycle map style"
+	CalamityRage: "Calamity · Rage"
+	CalamityAdrenaline: "Calamity · Adrenaline"
+	CalamityStealth: "Calamity · Stealth"
+	CalamityCharge: "Calamity · Charge"
+	PackArchiveTooLarge: "The layout pack ZIP is too large."
+	PackTooManyFiles: "The layout pack contains too many files."
+	PackInvalidPath: "Invalid path in the layout pack."
+	PackExtractedSize: "The extracted layout pack exceeds the size limit."
+	PackDuplicateFile: "Duplicate file name in the layout pack."
+	PackManifestCount: "The layout pack must contain exactly one manifest.json."
+	PackMissingFile: "Missing or oversized layout pack file: {0}"
+	PackInvalidLength: "Invalid layout pack file length."
+	PackTrailingJson: "Trailing JSON data"
+	PackJsonSize: "Control pack JSON is too large"
+	PackUnsupportedVersion: "Unsupported layout version: {0}"
+	PackControlCount: "Expected 1–256 controls"
+	PackInvalidControl: "Invalid control"
+	PackInvalidPosition: "Invalid control position"
+	PackNoSupportedControls: "The layout contains no supported controls"
+	PackOversizedFile: "File too large: {0}"
+	AutoTrashButton: Auto Trash
+	AutoTrash: Drag to a recent slot to auto-trash. Tap to recover.
+	AutoTrashRecent: Recent trash
+	AutoTrashRules: Blocked types
+	RecipeBrowserPanel: Recipe Browser · Main panel
+	RecipeBrowserFavorites: Recipe Browser · Favorites
+	GuideQuery: Query
+	RequiredCraftingStation: Crafting station: {0}
+	PlaceGuideQueryItem: Place an item in the Guide slot to see recipes that use it.
+	SwitchToCrafting: Query → Craft
+	SwitchToGuideQuery: Craft → Guide query
+	PackNextSources: Next page of source files
+	PackUnboundKey: "{0} has no action in the current client bindings."
+	LauncherRecordKey: Record keyboard key
+	LauncherPressKey: Press a keyboard key…
+	LauncherLayerNormal: Normal
+	LauncherLayerPressed: Pressed
+	LauncherLayerToggled: Toggled
+	LauncherLayerDisabled: Disabled
+	LauncherLayerBackground: Background
+	LauncherLayerKnob: Knob
+	LauncherLayerBackgroundPressed: Pressed background
+	LauncherLayerKnobPressed: Pressed knob
+	LauncherLayerExpanded: Expanded background
+	LauncherLayerSector: Sector
+	LauncherLayerSectorSelected: Selected sector
+	LauncherLayerIndicator: Touch indicator
+	LauncherControlPacks: Launcher control packs
+	PackOpenFolder: Open control pack folder
+	PackRefresh: Refresh source list
+	PackSource: Control pack (.ralpack, .zip) or layout JSON
+	PackNoSources: Place a .ralpack, .zip or layout JSON file in the folder first
+	PackTarget: Preset to replace
+	PackPreview: Check compatibility
+	PackReport: Open compatibility report
+	PackImportReplace: Replace preset and enable
+	PackSummary: "{0} controls, {1} warnings"
+	PackImported: Imported into preset {0}
+	PackFailed: Control pack operation failed
+	PackPassThroughWarning: World touch pass-through is disabled to prevent duplicate input.
+	Save: Save
+	Accessories: Accessories
+	Achievements: Achievements
+	Add: Add
+	Advanced: Advanced
+	Aim: Aim
+	AimAndUse: Aim and use
+	MouseLeftClick: Left click
+	MouseRightClick: Right click
+	MouseAimOnly: Aim only
+	AimDistance: Aim distance
+	AimMode: Aim Mode
+	AimOnly: Aim only
+	All: All
+	AllInputs: All inputs
+	Ambient: Ambient
+	Ammo: Ammo
+	Apply: Apply
+	Armor: Armor
+	Audio: Audio
+	AudioHeading: Audio
+	Auto: Auto
+	AutoSelect: Auto Select
+	Autofire: Autofire
+	AutopauseWithInventory: Autopause with inventory
+	Autosave: Autosave
+	Back: Back
+	Background: Background
+	BasicActions: Basic actions
+	FullKeyboard: Full keyboard
+	Bestiary: Bestiary
+	BlockSwap: Block swap
+	Blocks: Blocks
+	BloodAndGore: Blood and gore
+	BorderHue: Border hue
+	BorderLightness: Border lightness
+	BorderOpacity: Border opacity
+	BorderSaturation: Border saturation
+	BossBarStyle: Boss bar style
+	BossHealthText: Boss health text
+	Brightness: Brightness
+	BuildingGrid: Building grid
+	Button: Button
+	Buy: Buy
+	Cancel: Cancel
+	CancelSplit: Cancel split
+	CharacterJourney: Journey
+	CharacterVoicesAreUnavailableInThisVersion: Character voices are unavailable in this version
+	Chat: Chat
+	Chest: Chest
+	ChooseAction: Choose action
+	ChooseTexture: Choose texture
+	Classic: Classic
+	Close: Close
+	CloseShop: Close shop
+	Coins: Coins
+	CoinsAndAmmo: Coins and ammo
+	ColorHue: Hue
+	ColorSaturation: Saturation
+	Connect: Connect
+	Consumables: Consumables
+	Container: Container
+	ControlOpacity: Control opacity
+	ControlSize: Control size
+	Controls: Controls
+	CopyToPreset: Copy to preset
+	Corruption: Corruption
+	Craft: Craft
+	Crafting: Crafting
+	CraftingArea: Crafting
+	CraftingIsProvidedByTheNativeInterface: Crafting is provided by the native interface
+	Create: Create
+	CreateASaveToStart: Create a save to start
+	CreatedOn: Created: {0}
+	Crimson: Crimson
+	CrossPlatform: Cross-platform:
+	CrosshairSize: Crosshair size
+	CursorAndBorderColors: Cursor and border colors
+	CursorColors: Cursor colors
+	CursorHue: Cursor hue
+	CursorLightness: Cursor lightness
+	CursorOpacity: Cursor opacity
+	CursorSaturation: Cursor saturation
+	CursorSensitivity: Cursor sensitivity
+	PinchZoom: Pinch to zoom
+	Custom: Custom
+	CustomFirst: Custom 1
+	CustomMode: Custom mode
+	CustomPresetName: Custom {0}
+	MobileDefaultPresetTarget: Mobile defaults (save to preset {0})
+	CycleUseProfile: Cycle Use Profile
+	Defaults: Defaults
+	DeleteControl: Delete control
+	DepositAll: Deposit all
+	Difficulty: Difficulty
+	DisableQuickStackToNearbyChests: Disable quick stack to nearby chests
+	Disabled: Off
+	Discard: Discard
+	DisplayConditionsNotMet: " (display conditions not met)"
+	EdgePadding: Edge padding
+	Edit: Edit
+	Edit3: Edit...
+	EditEllipsis: Edit…
+	Emotes: Emotes
+	EnableMap: Enable map
+	EnableQuickStackToNearbyChests: Enable quick stack to nearby chests
+	Enabled: On
+	EnterAValidIPAddressOrHostName: Enter a valid IP address or host name.
+	EnterYourName: Enter your name...
+	Equip: Equip
+	Equipment: Equipment
+	EquipmentAndLoadouts: Equipment and loadouts
+	Evil: Evil
+	Expert: Expert
+	ExtraSlotsPrefix: "Extra slots "
+	Eyes: Eyes
+	Favorite: Favorite
+	FrameSkip: Frame skip
+	Free: Free
+	Fullscreen: Fullscreen
+	Furniture: Furniture
+	GameControls: Game controls
+	GameControlsHidden: Game controls hidden
+	GameControlsShown: Game controls shown
+	GameZoom: Zoom
+	General: General
+	Grapple: Grapple
+	GrappleAim: Grapple aim
+	Hair: Hair
+	HairColor: Hair Color
+	Hardcore: Hardcore
+	HealthAndManaStyle: Health and mana style
+	HeatDistortion: Heat distortion
+	HiddenSuffix: " (hidden)"
+	Hide: Hide
+	HideGameControls: Hide game controls
+	High: High
+	HighlightNewItems: Highlight new items
+	Hold: Hold
+	Host: Host
+	HostLaunchFailedSeeTheLog: Host launch failed. See the log.
+	Hotbar: Hotbar
+	HotbarOrientation: Hotbar orientation
+	MobileMinimap: Mobile minimap
+	Horizontal: Horizontal
+	Housing: Housing
+	HoverControl: Hover control
+	IPAddress: IP Address:
+	Interact: Interact
+	Interface: Interface
+	GameLanguage: Game language
+	InterfaceLayoutCouldNotBeSavedCheckFilePermissionsAndRetry: Interface layout could not be saved. Check file permissions and retry.
+	OutsideInventory: HUD
+	InsideInventory: Inventory
+	GameMainMenu: Title
+	LayoutHousing: Housing
+	LayoutPvp: Team / PvP
+	LayoutContainer: Chest
+	LayoutShop: Shop
+	LayoutReforge: Reforge
+	LayoutStackSplit: Split stack
+	LayoutLife: Life
+	LayoutMana: Mana
+	LayoutBuffs: Buffs
+	LayoutChat: Chat
+	LayoutEmotes: Emotes
+	LayoutMinimap: Minimap
+	LayoutInfoDisplays: Info displays
+	LayoutPerformanceHud: Performance
+	LayoutTitleSinglePlayer: Single player
+	LayoutTitleMultiplayer: Multiplayer
+	LayoutTitleAchievements: Achievements
+	LayoutTitleWorkshop: Workshop
+	LayoutTitleSettings: Settings
+	LayoutTitleCredits: Credits
+	LayoutTitleExit: Exit
+	LayoutCharacterSelect: Character selection
+	LayoutWorldSelect: World selection
+	LayoutMultiplayerBrowser: Server browser
+	LayoutCharacterCreate: Character creation
+	LayoutWorldCreate: World creation
+	LayoutPauseMenu: Pause menu
+	LayoutSettingsMenu: Settings panel
+	LayoutNpcDialog: NPC dialogue
+	InterfaceLayoutEditor: Interface layout editor
+	InvasionProgress: Invasion progress
+	Inventory: Inventory
+	InventoryControls: Inventory controls
+	InventorySlots: Inventory
+	ToggleGameControls: Hide/show game controls
+	Invite: Invite
+	InviteFriends: Invite friends
+	InviteOnly: Invite only
+	InviteOnlyRequiresSteamNetworking: Invite-only requires Steam networking.
+	ItemGrid: Item grid
+	ItemNames: Item names
+	Join: Join
+	Journey: Journey
+	Joystick: Joystick
+	JoystickRole: Joystick role
+	Jump: Jump
+	KeyBindings: Key bindings
+	LabelSeparator: ": "
+	Large: Large
+	LeftStickUpToJump: Left stick up to jump
+	LightingMode: Lighting mode
+	Loadout1: Loadout 1
+	Loadout2: Loadout 2
+	Loadout3: Loadout 3
+	Local: Local
+	Lock: Lock
+	LockCalamityMeters: Lock Calamity meters
+	LootAll: Loot all
+	Low: Low
+	Map: Map
+	MapStyle: Map Style
+	Master: Master
+	Materials: Materials
+	MaxPlayers: Max players:
+	Medium: Medium
+	Mediumcore: Mediumcore
+	Menu: Menu
+	MinimapScale: Minimap scale
+	MobileCrossPlatformSessionsAreUnavailableInTModLoader: Mobile cross-platform sessions are unavailable in tModLoader.
+	Mod: Mod
+	ModConfiguration: Mod configuration
+	ModConfigurationAllMods: Mod configuration (all mods)
+	ModKeybind: Mod keybind
+	ModKeybinds: Mod keybinds
+	ModUI: Mod UI
+	HideLayoutToolbar: Hide toolbar
+	ShowLayoutToolbar: Show toolbar
+	CalamityDifficulty: Calamity · Difficulty
+	CalamityFlightBar: Calamity · Flight Time
+	ModdedEquipmentExtensionsAreUnavailable: Modded equipment extensions are unavailable
+	MouseTouchSimulation: Mouse touch simulation
+	SingleTapLeftClick: Single tap as left click
+	ShowMouseCursor: Show mouse cursor (trackpad mode)
+	TogglePointerMode: Switch between touch and mouse
+	DirectTouchMode: Touchscreen mode
+	TrackpadMode: Mouse mode
+	ShowKeyboard: Show keyboard
+	PerformanceDisplay: Performance display
+	PerformanceMean: Avg frame time
+	PerformanceWorst: Slowest frame
+	PerformanceResolution: Render resolution
+	PerformanceManagedMemory: Committed managed heap
+	Move: Move
+	MoveOnly: Move only
+	Multiplayer: Multiplayer
+	MultitouchLabel: Multitouch:
+	Music: Music
+	Name: Name
+	NativeMinimapBorder: Native minimap border
+	New: New
+	NewPlayer: New Player
+	NewWorld: New World
+	NoCompatibleExternalModUIIsAvailable: No compatible external mod UI is available.
+	OpenModPanelForLayoutPreview: Open a mod panel to preview its layout here.
+	InventoryArtwork: "Inventory textures"
+	InventoryEditElements: "Elements"
+	InventoryEditGroups: "Groups"
+	InventoryElementSlot: "Bag slot"
+	InventoryCraftCategories: "Recipe filters"
+	InventoryElementPage: "Inventory page"
+	InventoryClearSearch: "Clear search"
+	InventoryPreviousPage: "Previous page"
+	InventoryNextPage: "Next page"
+	InventorySplitInput: "Source stack"
+	InventorySplitOutput: "Split stack"
+	InventoryElementTexture: "Element PNG"
+	ResetInventoryElement: "Reset element"
+	ChooseInventoryPng: "Choose PNG"
+	ResetInventoryPng: "Reset texture"
+	InventoryPngLimits: "PNG up to 256×256, 128 KiB"
+	InvArtBag: "Bag"
+	InvArtBlockSwapOff: "Block Swap Off"
+	InvArtBlockSwapOn: "Block Swap On"
+	InvArtCategory0: "Vanity"
+	InvArtCategory1: "Furniture"
+	InvArtCategory10: "Weapons"
+	InvArtCategory11: "Armor"
+	InvArtCategory2: "Equipment"
+	InvArtCategory3: "Consumables"
+	InvArtCategory4: "Materials"
+	InvArtCategory5: "Tools"
+	InvArtCategory6: "Blocks"
+	InvArtCategory7: "Miscellaneous"
+	InvArtCategory8: "Accessories"
+	InvArtCategory9: "All"
+	InvArtCraft: "Craft"
+	InvArtCraftEmpty: "Craft Empty"
+	InvArtDefense: "Defense"
+	InvArtDeposit: "Deposit"
+	InvArtEmptyAccessory: "Empty Accessory"
+	InvArtEmptyAmmo: "Empty Ammo"
+	InvArtEmptyBody: "Empty Body"
+	InvArtEmptyCoin: "Empty Coin"
+	InvArtEmptyDye: "Empty Dye"
+	InvArtEmptyGrapple: "Empty Grapple"
+	InvArtEmptyHead: "Empty Head"
+	InvArtEmptyLegs: "Empty Legs"
+	InvArtEmptyLightPet: "Empty Light Pet"
+	InvArtEmptyMinecart: "Empty Minecart"
+	InvArtEmptyMount: "Empty Mount"
+	InvArtEmptyPet: "Empty Pet"
+	InvArtEmptyVanityAccessory: "Empty Vanity Accessory"
+	InvArtEmptyVanityBody: "Empty Vanity Body"
+	InvArtEmptyVanityHead: "Empty Vanity Head"
+	InvArtEmptyVanityLegs: "Empty Vanity Legs"
+	InvArtEquipment: "Equipment"
+	InvArtFavorite: "Favorite"
+	InvArtGrid: "Grid"
+	InvArtHouse: "House"
+	InvArtInventorySort: "Inventory Sort"
+	InvArtLoadout: "Loadout"
+	InvArtLoot: "Loot"
+	InvArtPvp: "Pvp"
+	InvArtQuickStack: "Quick Stack"
+	InvArtQuickStackCurrent: "Quick Stack Current"
+	InvArtQuickStackNearby: "Quick Stack Nearby"
+	InvArtRestock: "Restock"
+	InvArtRuler: "Ruler"
+	InvArtSearch: "Search"
+	InvArtSettings: "Settings"
+	InvArtSliderKnob: "Slider Knob"
+	InvArtSliderTrack: "Slider Track"
+	InvArtSlot: "Slot"
+	InvArtSlotFavorite: "Slot Favorite"
+	InvArtSlotFavoriteSelected: "Slot Favorite Selected"
+	InvArtSlotGreen: "Slot Green"
+	InvArtSlotNew: "Slot New"
+	InvArtSlotOccupied: "Slot Occupied"
+	InvArtSlotPink: "Slot Pink"
+	InvArtSlotPurple: "Slot Purple"
+	InvArtSlotSelected: "Slot Selected"
+	InvArtSlotShop: "Slot Shop"
+	InvArtSlotTeal: "Slot Teal"
+	InvArtSort: "Sort"
+	InvArtSplit: "Split"
+	InvArtTabSelected: "Tab Selected"
+	InvArtTool: "Tool"
+	InvArtToolOutline: "Tool Outline"
+	InvArtToolSelected: "Tool Selected"
+	InvArtTrash: "Trash"
+	InvArtUnfavorite: "Unfavorite"
+	InvArtVisibilityOff: "Visibility Off"
+	InvArtVisibilityOn: "Visibility On"
+	ModUiConflictLegend: "Red: overlap     Purple: preview only     Blue: editable mod UI"
+	BossChecklistLogButton: Boss Checklist log button
+	NoEditableModUi: No editable mod UI
+	NoCompatibleModUI: No compatible mod UI
+	NoMatchingRecipes: No matching recipes
+	NoModKeybindsAreLoaded: No mod keybinds are loaded
+	NoSavedSessionsTapAdd: No saved sessions. Tap Add
+	NoValue: No value
+	None: None
+	Normal: Classic
+	Off: Off
+	On: On
+	Opacity: Opacity
+	OpaqueTooltips: Opaque tooltips
+	Open: Open
+	OpenUse: Open / Use
+	Other: Other
+	Pants: Pants
+	Parallax: Parallax
+	Password: Password:
+	PlacementPreview: Placement preview
+	Play: Play
+	Port: Port:
+	PortMustBeBetween1And65535: Port must be between 1 and 65535.
+	Price: Price
+	Quality: Quality
+	QuickBuff: Quick Buff
+	QuickHeal: Quick Heal
+	QuickMana: Quick Mana
+	QuickMount: Quick Mount
+	QuickPotions: Quick Potions
+	QuickStack: Quick stack
+	QuickStackInventory: Quick stack
+	RadialMenu: Radial menu
+	RadialMenuAction: Radial Menu
+	Random: Random
+	Randomize: Randomize
+	Remember: Remember:
+	Remote: Remote
+	Rename: Rename
+	ResetRegion: Reset region
+	ResolutionClickToCycle: Resolution (click to cycle)
+	Restock: Restock
+	Resume: Resume
+	ReticleSize: Reticle size
+	ReverseArmorSetKey: Reverse armor set key
+	Ruler: Ruler
+	SaveExit: Save & exit
+	SavedSessions: Saved sessions
+	SavedWhenYouReturn: Saved when you return
+	SaySomething: Say something...
+	Search: Search
+	Seed: Seed
+	SelectAHeadThenClickARoom: Select a head, then click a room
+	SelectPlayer: Select Player
+	SelectWorld: Select World
+	Sell: Sell
+	Send: Send
+	Settings: Settings
+	SettingsCouldNotBeSavedCheckFilePermissionsAndRetry: Settings could not be saved. Check file permissions and retry.
+	Shirt: Shirt
+	Shoes: Shoes
+	Show: Show
+	ShownSuffix: " (shown)"
+	Simple: Simple
+	Size: Size
+	SizeLabel: Size:
+	Skin: Skin
+	Small: Small
+	SmartAxeAfterPickaxe: Smart axe after pickaxe
+	SmartBlockPlacement: Smart block placement
+	SmartCursor: Smart Cursor
+	SmartCursorDisabled: Smart cursor disabled
+	SmartCursorEnabled: Smart cursor enabled
+	SmartDoors: Smart doors
+	SmartInteract: Smart Interact
+	Softcore: Softcore
+	Sort: Sort
+	SortContainer: Sort container
+	Sound: Sound
+	SplitStack: Split stack
+	StickDeadzone: Stick deadzone
+	StormEffects: Storm effects
+	Style: Style
+	SwapUseInteract: Swap Use/Interact
+	SwitchEquipmentLoadout: Switch equipment loadout
+	SwitchLoadout: Switch Loadout
+	TapAnyControlToEditItOrHoldAndDragToMoveIt: Tap any control to edit it, or hold and drag to move it.
+	TapAnywhereToAddANewButton: Tap anywhere to add a new button
+	TapAnywhereToAddANewJoystick: Tap anywhere to add a new joystick
+	TapAnywhereToAddANewRadialMenu: Tap anywhere to add a new radial menu
+	ImproveGamePreset: ImproveGame preset
+	TargetLockDisabled: Target lock disabled
+	TargetLockEnabled: Target lock enabled
+	TargetLockMode: Target lock mode
+	Team: Team
+	Texture: Texture
+	TheHostLauncherIsUnavailableInThisVersion: The host launcher is unavailable in this version.
+	Toggle: Toggle
+	TogglePvP: Toggle PvP
+	ToggleSmartCursor: Toggle smart cursor
+	Tools: Tools
+	TopShortcuts: Top shortcuts
+	Touch: Touch
+	TouchControls: Touch controls
+	TouchInput: Touch input
+	TryTheseControlsAndMoveThemWhereTheyFeelComfortableOrEditYourOwnCustomLayout:
+		'''
+		Try these controls and move them where they feel comfortable,
+		or edit your own custom layout.
+		'''
+	UIFontSize: UI font size
+	UIScale: UI scale
+	UnableToSaveSettings: Unable to save settings
+	Unbind: Unbound
+	Unbound: Unbound
+	Vertical: Vertical
+	Undershirt: Undershirt
+	Unfavorite: Unfavorite
+	Use: Use
+	UseAddToJoinALocalTModLoaderSessionByIP: Use Add to join a local tModLoader session by IP
+	UseItem: Use Item
+	UseTwoSticksToMoveAndAimSuitableForAdvancedPlay: Use two sticks to move and aim. Suitable for advanced play.
+	UseTwoSticksToMoveAndAimWithSeparateShortcutButtons: Use two sticks to move and aim, with separate shortcut buttons.
+	Vacuum: Vacuum
+	Vanity: Vanity
+	Video: Video
+	Voice: Voice
+	Waves: Waves
+	Weapons: Weapons
+	WindSway: Wind sway
+	WorldGeneral: General
+	Zoom: Zoom
+	ZoomIn: Zoom In
+	ZoomOut: Zoom Out
+}

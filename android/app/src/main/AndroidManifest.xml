@@ -30,6 +30,8 @@
 
     <application
         android:name=".feature.launcher.LauncherApplication"
+        android:appCategory="game"
+        android:isGame="true"
         android:allowBackup="false"
         android:requestLegacyExternalStorage="true"
         android:hardwareAccelerated="true"
@@ -40,6 +42,9 @@
         android:supportsRtl="true"
         android:usesCleartextTraffic="false"
         android:theme="@style/Theme.MobileLauncher">
+        <meta-data
+            android:name="android.game_mode_config"
+            android:resource="@xml/game_mode_config" />
         <provider android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.controlpacks" android:exported="false"
             android:grantUriPermissions="true">
@@ -57,7 +62,7 @@
         <activity
             android:name="app.com.tmlpocket.feature.game.GameActivity"
             android:enableOnBackInvokedCallback="true"
-            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize|uiMode"
+            android:configChanges="layoutDirection|locale|fontScale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:exported="false"
             android:hardwareAccelerated="true"
             android:process=":game"
@@ -75,7 +80,7 @@
         <activity
             android:name="app.com.tmlpocket.feature.launcher.ui.MainActivity"
             android:enableOnBackInvokedCallback="true"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
+            android:configChanges="orientation|keyboard|keyboardHidden|navigation|screenSize|screenLayout|smallestScreenSize|uiMode"
             android:exported="true"
             android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.MobileLauncher">

@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Environment
 import app.com.tmlpocket.feature.files.FileBrowserAccess
 import java.io.File
+import java.io.IOException
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
@@ -22,13 +24,14 @@ internal class GameStorage(private val context: Context) {
 
     fun root(): File {
         if (!sharedEnabled) return context.filesDir
-        check(granted && Environment.getExternalStorageState() == Environment.MEDIA_MOUNTED) {
-            "共享游戏目录不可访问，请恢复文件访问权限。"
-        }
-        return sharedRoot.also {
-            check(it.canWrite() && SharedGameMigration.isManaged(it.toPath())) {
-                "共享游戏目录不可用，请检查存储。"
-            }
+        requireSharedAccess()
+        return sharedRoot.also { SharedGameMigration.openExisting(it.toPath()) }
+    }
+
+    private fun requireSharedAccess() {
+        check(granted) { "共享游戏目录不可访问，请恢复文件访问权限。" }
+        check(Environment.getExternalStorageState() == Environment.MEDIA_MOUNTED) {
+            "设备存储未就绪或处于只读状态，请恢复可写后重试。"
         }
     }
 
@@ -44,9 +47,7 @@ internal class GameStorage(private val context: Context) {
     }
 
     fun enableShared(cancelled: () -> Boolean) {
-        check(granted && Environment.getExternalStorageState() == Environment.MEDIA_MOUNTED) {
-            "共享游戏目录不可访问，请恢复文件访问权限。"
-        }
+        requireSharedAccess()
         SharedGameMigration.prepare(context.filesDir, sharedRoot, cancelled)
         val instances = GameInstances(sharedRoot)
         instances.ensureModsDirectory(GameInstances.DEFAULT)
@@ -104,13 +105,49 @@ internal object SharedGameMigration {
         Files.isDirectory(directory, NOFOLLOW_LINKS) &&
             Files.isRegularFile(directory.resolve(MARKER), NOFOLLOW_LINKS)
 
+    fun openExisting(directory: Path) {
+        check(!Files.notExists(directory, NOFOLLOW_LINKS)) {
+            "找不到 tML Pocket Launcher 共享目录。请将原目录放回内部存储，或在游戏目录页重新创建。"
+        }
+        check(Files.isDirectory(directory, NOFOLLOW_LINKS)) {
+            "无法打开 tML Pocket Launcher 目录，请检查文件访问权限及同名文件。"
+        }
+        if (!isManaged(directory)) {
+            // File managers and backups can omit dotfiles. Recognize the existing
+            // launcher layout before restoring the marker; leave unrelated folders alone.
+            val userData = directory.resolve("userdata")
+            val hasGameData = Files.isDirectory(userData, NOFOLLOW_LINKS) &&
+                listOf("Mods", "Players", "Worlds").any { Files.isDirectory(userData.resolve(it), NOFOLLOW_LINKS) }
+            check(hasGameData || Files.isRegularFile(directory.resolve("instances.json"), NOFOLLOW_LINKS) &&
+                Files.isDirectory(directory.resolve("instances"), NOFOLLOW_LINKS)) {
+                "共享游戏目录已存在，但不是启动器创建的目录。"
+            }
+            GameInstances(directory.toFile()).activeId()
+            try {
+                Files.createFile(directory.resolve(MARKER))
+            } catch (e: FileAlreadyExistsException) {
+                check(isManaged(directory)) { "共享目录标记异常，请检查 .tml-pocket-storage 文件。" }
+            } catch (e: IOException) {
+                throw IllegalStateException("无法写入共享游戏目录，请检查文件访问权限和目录写入权限。", e)
+            }
+        }
+        // Android storage providers can reject access(W_OK) even when a
+        // create/write operation is allowed. Verify the operation in that case.
+        if (!directory.toFile().canWrite()) {
+            try {
+                val probe = Files.createTempFile(directory, ".tml-write-", ".tmp")
+                try { Files.write(probe, byteArrayOf(1)) } finally { Files.delete(probe) }
+            } catch (e: IOException) {
+                throw IllegalStateException("无法写入共享游戏目录，请检查文件访问权限和目录写入权限。", e)
+            }
+        }
+    }
+
     fun prepare(source: File, destination: File, cancelled: () -> Boolean) {
         val target = destination.toPath()
         if (cancelled()) throw CancellationException("操作已取消")
         if (Files.exists(target, NOFOLLOW_LINKS)) {
-            check(isManaged(target)) {
-                "共享游戏目录已存在，但不是启动器创建的目录。"
-            }
+            openExisting(target)
             return
         }
         val staging = Files.createTempDirectory(target.parent, ".tml-storage-")

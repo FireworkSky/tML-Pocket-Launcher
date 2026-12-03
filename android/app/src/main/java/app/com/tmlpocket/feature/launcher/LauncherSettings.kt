@@ -18,6 +18,12 @@ class LauncherSettings(private val context: Context) {
     fun acceptNotice(): Boolean =
         hasAcceptedNotice() || storage.edit().putBoolean("first-launch-notice-accepted", true).commit()
 
+    fun takeInitialFileAccessPrompt(): Boolean {
+        val key = "initial-file-access-prompt-handled"
+        if (storage.getBoolean(key, false)) return false
+        return storage.edit().putBoolean(key, true).commit()
+    }
+
     fun read(): JSONObject =
         runCatching { JSONObject(storage.getString("preferences", "{}") ?: "{}") }
             .getOrDefault(JSONObject())
@@ -30,16 +36,20 @@ class LauncherSettings(private val context: Context) {
                 if (preferences != null) {
                     for (key in INSTANCE_FIELDS) if (preferences.has(key)) result.put(key, preferences.get(key))
                 }
+                if (!result.has("managedMemoryMode")) {
+                    result.put("managedMemoryMode", legacyManagedMemoryMode(result))
+                }
             }
 
     fun localizedContext(): Context {
         val language = when (read().optString("language")) {
             "zh-CN" -> Locale.SIMPLIFIED_CHINESE
             "en" -> Locale.ENGLISH
-            else -> if (context.resources.configuration.locales[0].language == "zh") {
-                Locale.SIMPLIFIED_CHINESE
-            } else {
-                Locale.ENGLISH
+            "ru" -> Locale.forLanguageTag("ru")
+            else -> when (context.resources.configuration.locales[0].language) {
+                "zh" -> Locale.SIMPLIFIED_CHINESE
+                "ru" -> Locale.forLanguageTag("ru")
+                else -> Locale.ENGLISH
             }
         }
         val configuration = Configuration(context.resources.configuration).apply { setLocale(language) }
@@ -53,9 +63,11 @@ class LauncherSettings(private val context: Context) {
             when (key) {
                 "controlTextureSource" -> require(value in listOf("drawn", "pe"))
                 "cpuScheduling" -> require(value in listOf("system", "performance"))
-                "language" -> require(value in listOf("system", "zh-CN", "en"))
+                "language" -> require(value in listOf("system", "zh-CN", "en", "ru"))
                 "theme" -> require(value in listOf("dark", "light", "system", "tml"))
-                "themeStyle" -> require(value in listOf("default", "tml"))
+                "themeStyle" -> require(value in listOf("default", "tml", "liquid"))
+                "liquidBlur" -> require(value is Int && value in 0..32)
+                "liquidHighlight", "liquidTransparency", "liquidRefraction", "liquidDispersion" -> require(value is Int && value in 0..100)
                 "orientation" -> require(value in listOf("landscape", "portrait"))
                 "motion",
                 "glassEffects",
@@ -64,13 +76,16 @@ class LauncherSettings(private val context: Context) {
                 "highRefreshRate",
                 "vulkanDiagnostics",
                 "glesDiscardTargets",
+                "textureMemorySaving",
+                "textureOriginalsOnDisk",
                 "fixed1080p",
                 "autoBackup" -> require(value is Boolean)
                 "glass" -> require(value is Number && value.toInt() in 25..50)
                 "touchOpacity" -> require(value is Number && value.toInt() in 20..100)
                 "rendererPlugin" -> require(value is String && RendererSelection.isValidIdentity(value))
                 "renderResolutionPercent" -> require(value is Int && value in listOf(60, 75, 100))
-                "background" -> require(value in listOf("none", "diy", "custom"))
+                "managedMemoryMode" -> require(value in listOf("default", "balanced", "aggressive"))
+                "background" -> require(value in listOf("none", "diy", "custom", "video"))
                 "backgroundTint" ->
                     require(value is String && Regex("^#[0-9a-fA-F]{6}$").matches(value))
                 "quickTools" ->
@@ -105,6 +120,9 @@ class LauncherSettings(private val context: Context) {
         if (INSTANCE_FIELDS.any { patch.has(it) }) {
             val instances = GameStorage(context).instances()
             val scoped = instances.preferences()
+            if ((patch.has("textureMemorySaving") || patch.has("rendererPlugin")) && !scoped.has("managedMemoryMode")) {
+                scoped.put("managedMemoryMode", result.getString("managedMemoryMode"))
+            }
             for (key in INSTANCE_FIELDS) if (patch.has(key)) scoped.put(key, patch.get(key))
             instances.savePreferences(scoped)
         }
@@ -115,6 +133,14 @@ class LauncherSettings(private val context: Context) {
     }
 
     companion object {
-        val INSTANCE_FIELDS = setOf("rendererPlugin", "renderResolutionPercent", "fixed1080p", "highRefreshRate", "vulkanDiagnostics", "glesDiscardTargets", "cpuScheduling", "launchArguments", "autoBackup", "controlTextureSource")
+        private fun legacyManagedMemoryMode(preferences: JSONObject) =
+            if (preferences.optBoolean("textureMemorySaving") && preferences.optString("rendererPlugin", "native") == "native")
+                "aggressive" else "default"
+
+        val INSTANCE_FIELDS = setOf(
+            "rendererPlugin", "renderResolutionPercent", "fixed1080p", "highRefreshRate", "vulkanDiagnostics",
+            "glesDiscardTargets", "textureMemorySaving", "textureOriginalsOnDisk", "managedMemoryMode",
+            "cpuScheduling", "launchArguments", "autoBackup", "controlTextureSource",
+        )
     }
 }

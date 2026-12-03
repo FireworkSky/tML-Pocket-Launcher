@@ -57,8 +57,20 @@ object GameRuntime {
         setEnvironment("TML_ANDROID_CACHE", context.cacheDir.absolutePath)
         val preferences = LauncherSettings(context).read()
         setEnvironment("TML_CPU_SCHEDULING", preferences.optString("cpuScheduling", "system"))
+        val gcConserveMemory = when (preferences.optString("managedMemoryMode")) {
+            "balanced" -> "5"
+            "aggressive" -> "7"
+            else -> "0"
+        }
+        setEnvironment("DOTNET_GCConserveMemory", gcConserveMemory)
         // CoreCLR parses this setting as a hexadecimal byte count before creating managed threads.
         setEnvironment("DOTNET_Thread_DefaultStackSize", THREAD_STACK_BYTES.toString(16))
+        // Disable DATAS heap shrinking so modded allocation bursts don't thrash GC, and keep workstation concurrent GC + Tiered PGO explicit.
+        setEnvironment("DOTNET_GCDynamicAdaptationMode", "0")
+        setEnvironment("DOTNET_gcServer", "0")
+        setEnvironment("DOTNET_gcConcurrent", "1")
+        setEnvironment("DOTNET_TieredCompilation", "1")
+        setEnvironment("DOTNET_TieredPGO", "1")
         configureXiaomiStartup(context, forStore = false)
         val renderResolution = preferences.optInt("renderResolutionPercent", 100)
         setEnvironment("TML_RENDER_RESOLUTION_PERCENT", renderResolution.toString())
@@ -68,6 +80,14 @@ object GameRuntime {
         setEnvironment("FNA3D_FORCE_DRIVER", "OpenGL")
         setEnvironment("FNA3D_MOJOSHADER_PROFILE", "glsles3")
         applyRendererSelection(context, preferences)
+        val textureMemorySaving = preferences.optBoolean("textureMemorySaving") &&
+            preferences.optString("rendererPlugin", "native") == "native"
+        setEnvironment("TML_TEXTURE_MEMORY_SAVING", if (textureMemorySaving) "1" else "0")
+        setEnvironment("TML_ASTC_ORIGINALS_ON_DISK", if (textureMemorySaving && preferences.optBoolean("textureOriginalsOnDisk")) "1" else "0")
+        if (textureMemorySaving) {
+            val textureCache = File(context.cacheDir, "astc-6x6-v1")
+            setEnvironment("TML_ASTC_CACHE", if (textureCache.isDirectory || textureCache.mkdirs()) textureCache.absolutePath else "")
+        }
         setEnvironment("SDL_TOUCH_MOUSE_EVENTS", "0")
         setEnvironment("SDL_MOUSE_TOUCH_EVENTS", "0")
         setEnvironment("SDL_AUDIODRIVER", "aaudio")

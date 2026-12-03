@@ -76,6 +76,9 @@ function FirstLaunchNotice({ onAccept }: { onAccept: () => void }) {
     const applyTheme = (systemDark: boolean) => {
       const root = document.documentElement;
       const dark = preferences.theme === 'system' ? systemDark : preferences.theme === 'dark';
+      root.style.setProperty('--liquid-blur', `${preferences.liquidBlur}px`);
+      root.style.setProperty('--liquid-highlight', String(preferences.liquidHighlight / 100));
+    root.style.setProperty('--liquid-alpha', String(1 - preferences.liquidTransparency / 100));
       root.dataset.theme = dark ? 'dark' : 'light';
       if (preferences.themeStyle !== 'default') root.dataset.skin = preferences.themeStyle;
       else delete root.dataset.skin;

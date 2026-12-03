@@ -1,0 +1,94 @@
+/* Keep gestures on the native scroll path. Feedback follows the control itself. */
+:root { --navigation-ease: cubic-bezier(.2,.75,.25,1); }
+.app-shell :is(button, a[href], [role='tab'], [role='switch']),
+[role='dialog'] :is(button, a[href]) { touch-action: manipulation; }
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-motion='full'] .page-frame { animation: launcher-page-in 165ms var(--navigation-ease); }
+  :root[data-motion='full'] .tabbar { scroll-behavior: smooth; }
+}
+@keyframes launcher-page-in {
+  from { opacity: .78; transform: translate3d(0, 4px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+.app-shell.has-video-wallpaper { isolation: isolate; background: transparent; }
+.wallpaper-video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; z-index: -1; }
+
+/* Expose the native video surface behind WebView while keeping UI controls opaque. */
+html.native-video-visible,
+html.native-video-visible body.has-background,
+html.native-video-visible #root,
+html.native-video-visible .app-shell.has-video-wallpaper,
+html.native-video-visible .app-shell.has-video-wallpaper .main { background: transparent; }
+
+/* Activation overlay follows a completed tap without taking pointer events. */
+:root[data-skin='liquid'] .glass-activation {
+  position: fixed;
+  z-index: 2147483646;
+  overflow: hidden;
+  pointer-events: none;
+  box-sizing: border-box;
+  box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 14px var(--glass-glint);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-skin='liquid'][data-motion='full'] .glass-activation { animation: glass-feedback-fade 320ms ease-out both; }
+  :root[data-skin='liquid'][data-motion='full'] .glass-activation::before {
+    content: ''; position: absolute; width: var(--tap-size); height: var(--tap-size);
+    left: var(--tap-x); top: var(--tap-y); border-radius: 50%;
+    background: radial-gradient(circle, transparent 36%, var(--glass-glint) 58%, var(--accent) 68%, transparent 73%);
+    animation: glass-feedback-wave 300ms cubic-bezier(.18,.7,.25,1) both;
+  }
+}
+@keyframes glass-feedback-wave {
+  from { transform: translate(-50%, -50%) scale(.05); opacity: .8; }
+  to { transform: translate(-50%, -50%) scale(1.42); opacity: 0; }
+}
+@keyframes glass-feedback-fade { 0%, 20% { opacity: 1; } 100% { opacity: 0; } }
+
+/* Launcher content and portaled menus each own their interactive material. */
+:root[data-skin='liquid'] :is(.page-content,.game-dock,.dialog,.primitive-popup,.liquid-settings-panel,[role='dialog'])
+  :is(button,a[href],[role='button'],[role='tab'],[role='option'],[role='switch'],[role='checkbox'],[role='radio'],[role='slider'],[role='menuitem'],.select-trigger,input:not([type='range']),textarea,select):not(.nav-item) {
+  background-image: var(--liquid-sheen);
+  border-color: var(--glass-edge);
+  box-shadow: inset 0 1px var(--glass-glint), inset 0 -1px var(--glass-edge);
+}
+/* Give tools and file controls a persistent material in static and video scenes. */
+:root[data-skin='liquid'] :is(.workspace-tools button, .home-tools .button, .page-content .button, .dialog .button, .file-browser button, .primitive-popup button) {
+  background-color: var(--liquid-surface);
+  background-image: var(--liquid-sheen);
+  border-color: var(--glass-edge);
+  box-shadow: inset 0 1px var(--glass-glint), inset 0 -1px var(--glass-edge);
+}
+:root[data-skin='liquid'] .sidebar .nav-lens,
+:root[data-skin='liquid'] .sidebar button:not(:disabled):active {
+  background: var(--liquid-sheen), var(--liquid-surface);
+  border: 1px solid var(--glass-edge);
+  box-shadow: inset 0 1px var(--glass-glint), inset 0 -1px var(--glass-edge);
+}
+/* Preserve selection, checked state, focus and positioning transforms. */
+:root[data-input] :is(button, a[href], [role='tab'], [role='button']):not(.sidebar *):not(:disabled):active {
+  filter: none;
+  scale: none;
+  opacity: 1;
+}
+:root[data-input] button:not(.sidebar *):not(:disabled):active > svg,
+:root[data-input] :is(.launch-group, .instance-picker, .button.glass):active { transform: none; }
+
+/* Navigation surfaces resolve their material from the active skin on every switch. */
+:root[data-skin='tml'] .app-shell :is(.topbar, .sidebar) {
+  background: var(--nav);
+  border-color: var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--tml-rim);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root:not([data-skin]) .app-shell :is(.topbar, .sidebar) {
+  background: var(--nav);
+  border-color: var(--line);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root:not([data-skin='liquid']) .glass-activation,
+:root:not([data-skin='liquid']) .lens-stage { display: none; }

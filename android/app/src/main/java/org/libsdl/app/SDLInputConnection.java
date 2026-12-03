@@ -65,7 +65,9 @@ public class SDLInputConnection extends BaseInputConnection
 
     @Override
     public boolean deleteSurroundingText(int beforeLength, int afterLength) {
-        if (Build.VERSION.SDK_INT <= 29 /* Android 10.0 (Q) */) {
+        if (Build.VERSION.SDK_INT <= 29 || getEditable().length() == 0) {
+            // Reopening the keyboard creates an empty Android editor even when
+            // the focused game field still contains a search query.
             // Workaround to capture backspace key. Ref: http://stackoverflow.com/questions>/14560344/android-backspace-in-webview-baseinputconnection
             // and https://bugzilla.libsdl.org/show_bug.cgi?id=2265
             if (beforeLength > 0 && afterLength == 0) {
@@ -80,6 +82,16 @@ public class SDLInputConnection extends BaseInputConnection
         if (!super.deleteSurroundingText(beforeLength, afterLength)) {
             return false;
         }
+        updateText();
+        return true;
+    }
+
+    @Override
+    public boolean deleteSurroundingTextInCodePoints(int beforeLength, int afterLength) {
+        if (getEditable().length() == 0 && beforeLength > 0 && afterLength == 0) {
+            return deleteSurroundingText(beforeLength, afterLength);
+        }
+        if (!super.deleteSurroundingTextInCodePoints(beforeLength, afterLength)) return false;
         updateText();
         return true;
     }

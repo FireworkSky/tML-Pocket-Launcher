@@ -27,10 +27,15 @@ export type Tool =
 export interface Preferences {
   language: LanguagePreference;
   theme: 'dark' | 'light' | 'system' | 'tml';
-  themeStyle: 'default' | 'tml';
+  themeStyle: 'default' | 'tml' | 'liquid';
+  liquidBlur: number;
+  liquidHighlight: number;
+  liquidTransparency: number;
+  liquidRefraction: number;
+  liquidDispersion: number;
   orientation: 'landscape' | 'portrait';
   motion: boolean;
-  background: 'none' | 'diy' | 'custom';
+  background: 'none' | 'diy' | 'custom' | 'video';
   backgroundTint: string;
   customImage?: string;
   quickTools: Tool[];

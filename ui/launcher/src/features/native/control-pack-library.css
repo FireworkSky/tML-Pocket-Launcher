@@ -30,7 +30,8 @@
   line-height: 1.25;
   color: var(--strong);
 }
-.control-pack-library :is(.pack-selector, .pack-detail) {
+.control-pack-library .pack-selector,
+.control-pack-library .pack-detail {
   padding: clamp(7px, 1.4vw, 16px);
   background: transparent;
   box-shadow: none;
@@ -75,7 +76,10 @@
   flex: none;
   color: var(--accent-ink);
 }
-.pack-detail > :is(.pack-summary, .pack-info, .pack-create, .pack-files) {
+.pack-detail > .pack-summary,
+.pack-detail > .pack-info,
+.pack-detail > .pack-create,
+.pack-detail > .pack-files {
   height: 100%;
 }
 .pack-summary {
@@ -377,7 +381,7 @@
 .pack-files .pack-path {
   justify-content: start;
 }
-@media (max-width: 650px) {
+@media (max-width: 820px) {
   .app-shell[data-view='control-packs'] .page-frame {
     flex: none;
     min-height: 0;
@@ -411,7 +415,10 @@
     width: 100%;
     min-width: 0;
   }
-  .pack-detail > :is(.pack-summary, .pack-info, .pack-create, .pack-files) {
+  .pack-detail > .pack-summary,
+  .pack-detail > .pack-info,
+  .pack-detail > .pack-create,
+  .pack-detail > .pack-files {
     height: auto;
   }
   .pack-summary, .pack-info, .pack-create {
@@ -469,7 +476,7 @@
   overflow-wrap: anywhere;
   -webkit-line-clamp: unset;
 }
-.pack-detail-controls .pack-preview-settings { display: grid; gap: 6px; }
+.pack-detail-controls .pack-preview-settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .pack-detail-controls .preview-background-toggle { flex-wrap: wrap; justify-content: space-between; }
 .pack-detail-controls select { min-width: 0; max-width: 100%; }
 .pack-detail-controls .pack-blurb { height: auto; align-items: center; }

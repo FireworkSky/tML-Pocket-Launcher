@@ -2,6 +2,10 @@
   font-size: 18px;
   font-weight: 650;
 }
+.app-shell .topbar > .screen-title,
+.app-shell .topbar > .page-tabs:not(:empty) {
+  margin-inline-start: 6px;
+}
 .app-shell .page-content {
   margin-inline: auto;
   padding-bottom: 10px;
