@@ -176,8 +176,11 @@ internal static partial class MobileWorldInteraction
 		bool aimRight = MobileJoystickInput.AimRightClickHeld;
 		// MouseInfo is the sampled SDL mouse before other control passes clear the trigger.
 		bool sdlLeft = PlayerInput.MouseInfo.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Pressed;
+		bool explicitUseButton = MobileJoystickInput.IsActionDown(MobileControlAction.UseItem);
+		bool swapHasInteractTarget = Main.HasSmartInteractTarget || Main.SmartInteractShowingGenuine || Main.SmartInteractShowingFake || Main.HoveringOverAnNPC;
+		bool swapUseLeft = MobileJoystickInput.IsActionDown(MobileControlAction.SwapUseInteract) && !swapHasInteractTarget;
 		bool otherLeft = DirectUseHeld || MobileInventorySystem.WorldLeftUseHeld || MobileJoystickInput.AimAndUseMode
-			|| MobileJoystickInput.IsActionDown(MobileControlAction.UseItem);
+			|| explicitUseButton || swapUseLeft;
 		suppressStickLeft = !otherLeft && (aimRight || aimOnlyTouchHeld || stickRightWasDown || suppressStickLeft && sdlLeft);
 		stickRightWasDown = aimRight;
 		bool buttonRight = MobileJoystickInput.IsActionDown(MobileControlAction.Interact);
@@ -185,10 +188,9 @@ internal static partial class MobileWorldInteraction
 			// The aim wheel uses the same repeat cadence as a held world touch.
 			buttonRight &= MobileJoystickInput.WasActionPressed(MobileControlAction.Interact);
 		}
-		bool explicitRight = aimRight || buttonRight
+		bool explicitRight = (aimRight && !explicitUseButton && !swapUseLeft) || buttonRight
 			|| MobileJoystickInput.IsActionDown(MobileControlAction.SmartInteract)
-			|| (MobileJoystickInput.IsActionDown(MobileControlAction.SwapUseInteract)
-				&& (Main.HasSmartInteractTarget || Main.SmartInteractShowingGenuine || Main.SmartInteractShowingFake || Main.HoveringOverAnNPC));
+			|| (MobileJoystickInput.IsActionDown(MobileControlAction.SwapUseInteract) && swapHasInteractTarget);
 		if (DirectUseHeld) SetPointer(target);
 		bool bagRight = mobileBag && MobileInventorySystem.WorldRightUseHeld;
 		rightDown = bagRight || OwnsWorldPress && !directToolPress || (!DirectUseHeld && !MobileInventorySystem.WorldUseHeld

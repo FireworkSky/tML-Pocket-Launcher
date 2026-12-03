@@ -145,7 +145,8 @@ public sealed partial class MobileCalamityUiSystem : MobileSystem
 		getWearingRogueArmor = MemberGetter<bool>(calamityPlayerType, "wearingRogueArmor");
 		getRogueStealthMax = MemberGetter<float>(calamityPlayerType, "rogueStealthMax");
 		getUsesCharge = MemberGetter<bool>(calamityGlobalItemType, "UsesCharge");
-		save = calamity.Code.GetType("CalamityMod.CalamityMod")?.GetMethods(Flags).FirstOrDefault(m => m.Name == "SaveConfig" && m.GetParameters().Length == 1);
+		save = calamity.Code.GetType("CalamityMod.CalamityMod")?.GetMethods(Flags).FirstOrDefault(m => m.Name == "SaveConfig" && m.GetParameters().Length == 1)
+			?? typeof(Terraria.ModLoader.Config.ConfigManager).GetMethod("Save", Flags, null, new[] { typeof(Terraria.ModLoader.Config.ModConfig) }, null);
 		void Add(string typeName, string prefix, string texture, int frames, Func<bool> visible, int touchPadding = 0) {
 			Type type = calamity.Code.GetType(typeName);
 			PropertyInfo posX = configType.GetProperty(prefix + "PosX"), posY = configType.GetProperty(prefix + "PosY");
@@ -339,7 +340,12 @@ public sealed partial class MobileCalamityUiSystem : MobileSystem
 			}
 		}
 	}
-	private static void Save() { if (Available && save != null) save.Invoke(null, new[] { config }); }
+	private static void Save()
+	{
+		if (!Available || save == null) return;
+		try { save.Invoke(null, new[] { config }); }
+		catch (Exception ex) { MobileControlsSession.Logger.Warn("Could not save Calamity client config", ex); }
+	}
 	private static void Reset() {
 		bool savePosition = moved;
 		captured = null; finger = -1; moved = false;

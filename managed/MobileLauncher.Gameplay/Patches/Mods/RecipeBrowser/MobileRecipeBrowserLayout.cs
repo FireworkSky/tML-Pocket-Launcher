@@ -26,7 +26,8 @@ public sealed partial class MobileExternalUiSystem
 		browserPosition = config?.GetProperty("RecipeBrowserPosition", Flags);
 		browserSize = config?.GetProperty("RecipeBrowserSize", Flags);
 		favoritesPosition = config?.GetProperty("FavoritedRecipePanelPosition", Flags);
-		saveBrowserConfig = config?.GetMethod("SaveConfig", Flags);
+		saveBrowserConfig = config?.GetMethod("SaveConfig", Flags)
+			?? typeof(Terraria.ModLoader.Config.ConfigManager).GetMethod("Save", Flags, null, new[] { typeof(Terraria.ModLoader.Config.ModConfig) }, null);
 		browserTextBox = code.GetType("RecipeBrowser.NewUITextBox");
 	}
 
@@ -72,7 +73,10 @@ public sealed partial class MobileExternalUiSystem
 			CalculatedStyle bounds = panel.GetOuterDimensions();
 			browserSize.SetValue(config, new Vector2(bounds.Width, bounds.Height));
 		}
-		saveBrowserConfig.Invoke(null, null);
+		if (saveBrowserConfig != null) {
+			try { saveBrowserConfig.Invoke(null, saveBrowserConfig.GetParameters().Length == 1 ? new[] { config } : null); }
+			catch (Exception ex) { MobileControlsSession.Logger.Warn("Could not save RecipeBrowser config", ex); }
+		}
 	}
 
 	private static void LockBrowserInput(bool editing)

@@ -200,12 +200,11 @@
   border-radius: 5px;
   background: var(--surface);
 }
-/* Match the two-column management cards in the landscape reference recording. */
+/* Keep two-column management cards compact without clipping wrapped titles or actions. */
 .app-shell .native-mod-list > .item-grid > .native-mod-row {
   box-sizing: border-box;
-  aspect-ratio: 3.8 / 1;
   width: 100%;
-  min-height: min-content;
+  min-height: 76px;
 }
 .app-shell .panel:has(> .item-grid) {
   border: 0;

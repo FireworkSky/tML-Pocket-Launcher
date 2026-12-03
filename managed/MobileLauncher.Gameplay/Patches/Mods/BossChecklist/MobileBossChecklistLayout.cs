@@ -22,7 +22,8 @@ public sealed partial class MobileExternalUiSystem
 		var modType = code.GetType("BossChecklist.BossChecklist");
 		FieldInfo configField = modType?.GetField("BossLogConfig", Flags);
 		PropertyInfo position = configField?.FieldType.GetProperty("BossLogPos", Flags);
-		MethodInfo save = configField == null ? null : modType.GetMethod("SaveConfig", Flags, null, [configField.FieldType], null);
+		MethodInfo save = (configField == null ? null : modType.GetMethod("SaveConfig", Flags, null, [configField.FieldType], null))
+			?? typeof(Terraria.ModLoader.Config.ConfigManager).GetMethod("Save", Flags, null, [typeof(Terraria.ModLoader.Config.ModConfig)], null);
 		if (position?.CanWrite != true || position.PropertyType != typeof(Vector2) || save == null) return;
 
 		FieldInfo dragging = button.GetType().GetField("dragging", Flags);
@@ -58,7 +59,11 @@ public sealed partial class MobileExternalUiSystem
 			? () => SetOffset(defaults) : null;
 		ExternalUiLayoutRegistry.Register("BossChecklist.LogButton", "BossChecklistLogButton",
 			() => (MobileMenuSystem.EditingInterfaceLayout ? MobileMenuSystem.DrawingEditorInventory && DrewRoot(root) : Main.playerInventory) && button.Parent == root, Bounds, Move, null, null,
-			() => { if (Config() is object config) save.Invoke(null, [config]); },
+			() => {
+				if (Config() is not object config) return;
+				try { save.Invoke(null, [config]); }
+				catch (Exception ex) { MobileControlsSession.Logger.Warn("Could not save BossChecklist config", ex); }
+			},
 			_ => dragging?.SetValue(button, false), reset);
 	}
 }

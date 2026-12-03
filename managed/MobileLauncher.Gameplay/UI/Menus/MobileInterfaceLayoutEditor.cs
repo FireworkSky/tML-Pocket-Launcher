@@ -213,7 +213,10 @@ internal sealed class MobileInterfaceLayoutEditor
 	{
 		Draft.Validate();
 		externalSaveAttempted = true;
-		foreach (ExternalUiLayoutAdapter adapter in ExternalUiLayoutRegistry.Adapters) adapter.Save();
+		foreach (ExternalUiLayoutAdapter adapter in ExternalUiLayoutRegistry.Adapters) {
+			try { adapter.Save(); }
+			catch (Exception error) { MobileControlsSession.Logger.Warn($"Could not save {adapter.Name} layout", error); }
+		}
 		return Draft.Clone();
 	}
 

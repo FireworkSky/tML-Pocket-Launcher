@@ -156,11 +156,12 @@ public sealed class MobileInterfaceLayoutProfile
 	{
 		if (Style is not ("calamity" or "player" or "svg")) Style = null;
 		InvalidateCache();
-		if (FormatVersion != CurrentFormatVersion || Regions == null) {
+		if ((FormatVersion != 0 && FormatVersion != CurrentFormatVersion) || Regions == null) {
 			FormatVersion = CurrentFormatVersion;
 			Regions = new Dictionary<string, JToken>(StringComparer.OrdinalIgnoreCase);
 			return;
 		}
+		FormatVersion = CurrentFormatVersion;
 
 		var valid = new Dictionary<string, JToken>(StringComparer.OrdinalIgnoreCase);
 		foreach (var pair in Regions) {

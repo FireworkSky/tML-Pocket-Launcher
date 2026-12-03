@@ -22,6 +22,8 @@ import { WorkshopDownloadButton } from './workshop-download-button';
 import { ModSortSelect, compareInstalledMods } from '../mod-sort';
 import { useModUpdates } from './mod-updates';
 
+const stripTerrariaTags = (text: string) => text.replace(/\[c\/[0-9a-fA-F]{6}:([^\]]*)\]/g, '$1');
+
 export function NativeModsPage() {
   const { nativeState } = useLauncher();
   return <InstalledMods key={JSON.stringify([nativeState?.activeInstance, nativeState?.tml])} />;
@@ -46,7 +48,7 @@ function InstalledMods() {
   const filteredMods = rankTitles(
     mods.filter(mod => filter === 'all' || mod.enabled === (filter === 'enabled'))
       .sort(compareInstalledMods(state.localSort, locale)),
-    query, mod => mod.title, mod => `${mod.author || ''} ${mod.id}`,
+    query, mod => stripTerrariaTags(mod.title), mod => `${mod.author || ''} ${mod.id}`,
   );
   useEffect(() => {
     const pending = filteredMods
@@ -231,7 +233,7 @@ function InstalledMods() {
                 </span>
                 <div className="resource-copy">
                   <h3>
-                    {mod.title} <Badge>{mod.version || t('无法读取')}</Badge>{' '}
+                    {stripTerrariaTags(mod.title)} <Badge>{mod.version || t('无法读取')}</Badge>{' '}
                     {mod.builtin && <Badge tone="green">{t('内置触控')}</Badge>}
                   </h3>
                   <p>
