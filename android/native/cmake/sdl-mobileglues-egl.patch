@@ -1,0 +1,105 @@
+--- a/src/video/SDL_egl.c
++++ b/src/video/SDL_egl.c
+@@ -823,6 +823,7 @@
+                                (fna3d_gl_lib && SDL_strcasestr(fna3d_gl_lib, "osmesa")) ||
+                                (gl_driver && SDL_strcasestr(gl_driver, "osmesa")) ||
+                                (fna3d_driver && (SDL_strcasecmp(fna3d_driver, "gl4es") == 0 ||
++                                                 SDL_strcasecmp(fna3d_driver, "mobileglues") == 0 ||
+                                                  SDL_strcasecmp(fna3d_driver, "zink") == 0 ||
+                                                  SDL_strcasecmp(fna3d_driver, "zink25") == 0 ||
+                                                  SDL_strcasecmp(fna3d_driver, "virgl") == 0 ||
+@@ -1036,12 +1037,13 @@
+         const bool is_osmesa = ((gl_driver != NULL) && (SDL_strcasestr(gl_driver, "osmesa") != NULL)) ||
+                                ((fna3d_gl_lib != NULL) && (SDL_strcasestr(fna3d_gl_lib, "osmesa") != NULL));
+         const bool is_gl4es = (fna3d_driver != NULL) && SDL_strcasecmp(fna3d_driver, "gl4es") == 0;
++        const bool is_mobileglues = (fna3d_driver != NULL) && SDL_strcasecmp(fna3d_driver, "mobileglues") == 0;
+         const bool is_zink = (fna3d_driver != NULL) && (SDL_strcasecmp(fna3d_driver, "zink") == 0 ||
+                                                         SDL_strcasecmp(fna3d_driver, "zink25") == 0 ||
+                                                         SDL_strcasecmp(fna3d_driver, "virgl") == 0 ||
+                                                         SDL_strcasecmp(fna3d_driver, "freedreno") == 0);
+ 
+-        if (is_gl4es || is_zink || is_osmesa) {
++        if (is_gl4es || is_mobileglues || is_zink || is_osmesa) {
+             int gles_version = 3;
+ 
+             if (is_gl4es) {
+--- a/src/video/android/SDL_androidrenderer.c
++++ b/src/video/android/SDL_androidrenderer.c
+@@ -50,6 +50,7 @@
+ static const SDL_AndroidRendererBackend *current_renderer;
+ static void *renderer_handle;
+ static void *gles_handle;
++static char loaded_egl_path[512];
+ 
+ static const SDL_AndroidRendererBackend *Android_FindRendererBackend(const char *name)
+ {
+@@ -101,7 +102,7 @@
+     return NULL;
+ }
+ 
+-static void *Android_DlopenRendererLibrary(const char *library)
++static void *Android_DlopenRendererLibrary(const char *library, char *resolved_path, size_t resolved_size)
+ {
+     const char *native_dir = SDL_getenv("RALCORE_NATIVEDIR");
+     char full_path[512];
+@@ -117,6 +118,9 @@
+             handle = dlopen(full_path, RTLD_NOW | RTLD_GLOBAL);
+             if (handle) {
+                 RAL_LOGI("Loaded %s from native lib dir", library);
++                if (resolved_path && resolved_size > 0) {
++                    SDL_strlcpy(resolved_path, full_path, resolved_size);
++                }
+                 return handle;
+             }
+             RAL_LOGW("dlopen(%s) failed: %s", full_path, dlerror());
+@@ -126,6 +130,8 @@
+     handle = dlopen(library, RTLD_NOW | RTLD_GLOBAL);
+     if (!handle) {
+         RAL_LOGW("dlopen(%s) failed: %s", library, dlerror());
++    } else if (resolved_path && resolved_size > 0) {
++        SDL_strlcpy(resolved_path, library, resolved_size);
+     }
+     return handle;
+ }
+@@ -175,7 +181,7 @@
+     }
+ 
+     if (backend->gles_library && SDL_strcmp(backend->gles_library, backend->egl_library) != 0 && !gles_handle) {
+-        gles_handle = Android_DlopenRendererLibrary(backend->gles_library);
++        gles_handle = Android_DlopenRendererLibrary(backend->gles_library, NULL, 0);
+         if (!gles_handle) {
+             current_renderer = &renderer_backends[0];
+             return false;
+@@ -183,15 +189,17 @@
+     }
+ 
+     if (!renderer_handle) {
+-        renderer_handle = Android_DlopenRendererLibrary(backend->egl_library);
++        loaded_egl_path[0] = '\0';
++        renderer_handle = Android_DlopenRendererLibrary(backend->egl_library, loaded_egl_path, sizeof(loaded_egl_path));
+         if (!renderer_handle) {
+             current_renderer = &renderer_backends[0];
+             return false;
+         }
+     }
+ 
+-    SDL_setenv_unsafe("LD_PRELOAD", backend->egl_library, 1);
+-    SDL_setenv_unsafe("SDL_VIDEO_GL_DRIVER", backend->egl_library, 1);
++    const char *egl_target = loaded_egl_path[0] ? loaded_egl_path : backend->egl_library;
++    SDL_setenv_unsafe("LD_PRELOAD", egl_target, 1);
++    SDL_setenv_unsafe("SDL_VIDEO_GL_DRIVER", egl_target, 1);
+     SDL_setenv_unsafe("FNA3D_OPENGL_DRIVER", backend->name, 1);
+ 
+     if (SDL_strcasecmp(backend->name, "gl4es") == 0) {
+@@ -231,7 +239,10 @@
+ 
+ const char *Android_GetCurrentRendererLibPath(void)
+ {
+-    return current_renderer ? current_renderer->egl_library : NULL;
++    if (!current_renderer) {
++        return NULL;
++    }
++    return loaded_egl_path[0] ? loaded_egl_path : current_renderer->egl_library;
+ }
+ 
+ #endif // SDL_VIDEO_DRIVER_ANDROID
