@@ -102,6 +102,10 @@ public class MobileJoystickConfig
 
 	public MobileInterfaceLayoutProfile InterfaceLayout { get; set; }
 
+	public float EditorToolbarScale { get; set; } = 1f;
+	public float? EditorToolbarX { get; set; }
+	public float? EditorToolbarY { get; set; }
+
 	public float ControlScale { get; set; } = 1.8f;
 
 	public float Opacity { get; set; } = 0.78f;

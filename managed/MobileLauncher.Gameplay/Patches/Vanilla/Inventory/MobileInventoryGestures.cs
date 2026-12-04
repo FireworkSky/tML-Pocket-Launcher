@@ -511,8 +511,9 @@ public partial class MobileInventorySystem
 			var controls = MobileJoystickInput.Layout;
 			foreach (var button in controls.Buttons)
 				if (MobileJoystickInput.ShowOnInventoryOverlay(button) && button.Contains(position)) return false;
-			if (!MobileJoystickInput.ControlsHidden) foreach (var stick in controls.Sticks)
-				if (Vector2.DistanceSquared(position, stick.Center) <= stick.Radius * stick.Radius) return false;
+			foreach (var stick in controls.Sticks)
+				if (MobileJoystickInput.IsStickAvailable(stick)
+					&& Vector2.DistanceSquared(position, stick.Center) <= stick.Radius * stick.Radius) return false;
 		}
 		return true;
 	}

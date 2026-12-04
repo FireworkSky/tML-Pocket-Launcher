@@ -7,7 +7,7 @@ using Terraria.ModLoader.Default;
 
 namespace MobileJoystick;
 
-internal readonly record struct InventoryPreviewElement(string Id, Rectangle Bounds, string Material);
+internal readonly record struct InventoryPreviewElement(string Id, Rectangle Bounds, string Material, MobileInterfaceRegion? Panel);
 
 public partial class MobileInventorySystem
 {
@@ -68,6 +68,13 @@ public partial class MobileInventorySystem
 	}
 
 	private static MobileInventorySystem Editor => Instance.editorInventory ??= Instance.CreateEditorInventory();
+
+	internal static void EnsureEditorInventoryPanels()
+	{
+		var view = Editor;
+		view.leftPage = 0;
+		if (view.rightPage is < 0 or > 1) view.rightPage = 1;
+	}
 
 	internal static void DrawEditorInventory(MobileInventoryLayout layout, List<InventoryPreviewElement> elements = null)
 	{
@@ -137,21 +144,6 @@ public partial class MobileInventorySystem
 			MobileInterfaceRegion.InventoryItems or MobileInterfaceRegion.CoinAmmo or MobileInterfaceRegion.InventoryActions
 				or MobileInterfaceRegion.Housing or MobileInterfaceRegion.Pvp => true,
 			_ => false
-		};
-	}
-
-	internal static bool EditorRegionVisible(MobileInterfaceRegion region)
-	{
-		var view = Editor;
-		return EditorPageAvailable(region) && region switch {
-			MobileInterfaceRegion.InventoryItems or MobileInterfaceRegion.CoinAmmo => view.leftPage == 0,
-			MobileInterfaceRegion.Housing => view.leftPage == 1,
-			MobileInterfaceRegion.Pvp => view.leftPage == 2,
-			MobileInterfaceRegion.Crafting => view.rightPage == 0,
-			MobileInterfaceRegion.Equipment => view.rightPage == 1,
-			MobileInterfaceRegion.Container => view.rightPage == 2,
-			MobileInterfaceRegion.StackSplit => view.splitSource.HasValue,
-			_ => true
 		};
 	}
 

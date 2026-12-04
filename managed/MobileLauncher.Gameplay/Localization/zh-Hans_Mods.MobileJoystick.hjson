@@ -649,6 +649,8 @@ UI: {
 	AimAndUse: 瞄准并使用
 	MouseLeftClick: 左键
 	MouseRightClick: 右键
+	MouseMiddleClick: 鼠标中键
+	MouseLeftAndRightClick: 鼠标左右键同按
 	MouseAimOnly: 仅瞄准
 	AimDistance: 瞄准距离
 	AimMode: 瞄准模式
@@ -900,6 +902,7 @@ UI: {
 	MoveOnly: 仅移动
 	Multiplayer: 多人模式
 	MultitouchLabel: 多点触控：
+	ShowInInventory: 打开背包时显示
 	Music: 音乐
 	Name: 名字
 	NativeMinimapBorder: 原版小地图边框
@@ -911,6 +914,8 @@ UI: {
 	InventoryArtwork: "背包贴图"
 	InventoryEditElements: "单个部件"
 	InventoryEditGroups: "整组"
+	InventoryLeftPanel: "左侧背包"
+	InventoryRightPanel: "右侧制作／饰品"
 	InventoryElementSlot: "背包格"
 	InventoryCraftCategories: "配方筛选"
 	InventoryElementPage: "背包页面"
@@ -1063,6 +1068,9 @@ UI: {
 	ShownSuffix: （显示）
 	Simple: 简单
 	Size: 大小
+	ModButtonName: 名称
+	MoveEditorBar: 移动编辑栏
+	EditorBarSize: 编辑栏大小
 	SizeLabel: 大小：
 	Skin: 肤色
 	Small: 小

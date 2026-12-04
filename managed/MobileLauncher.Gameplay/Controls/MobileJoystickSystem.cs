@@ -14,6 +14,7 @@ namespace MobileJoystick;
 public partial class MobileJoystickSystem : MobileSystem
 {
 	private IDisposable androidBackKeyboardHook;
+	private IDisposable mouseButtonsHook;
 
 	public override void Load()
 	{
@@ -22,6 +23,7 @@ public partial class MobileJoystickSystem : MobileSystem
 		}
 		MobileTouchInput.Load();
 		androidBackKeyboardHook = MobileKeyboardBindings.InstallBackInput();
+		mouseButtonsHook = MobileMouseButtons.Install();
 		On_Main.DoUpdate_HandleInput += MobileKeyboardBindings.HandleInput;
 		On_Main.DrawCursor += DrawNativeCursor;
 		On_Main.DrawThickCursor += DrawNativeCursorBorder;
@@ -39,6 +41,7 @@ public partial class MobileJoystickSystem : MobileSystem
 		if (!Main.dedServ) {
 			On_Main.DoUpdate_HandleInput -= MobileKeyboardBindings.HandleInput;
 			androidBackKeyboardHook?.Dispose();
+			mouseButtonsHook?.Dispose();
 			On_Main.DrawCursor -= DrawNativeCursor;
 			On_Main.DrawThickCursor -= DrawNativeCursorBorder;
 			On_Main.Draw -= DrawTitleCursor;
@@ -68,8 +71,11 @@ public partial class MobileJoystickSystem : MobileSystem
 		if (MobileInventorySystem.Enabled)
 			MobileControlsSession.Get<MobileInventorySystem>().ReadPointer();
 		MobileWorldInteraction.UpdateInput();
-		MobileModKeybinds.Apply();
 		MobileJoystickInput.ApplyGameplayTriggers();
+		// Apply the chord after ordinary right-click handling, which can suppress left-click.
+		MobileMouseButtons.Apply(MobileJoystickInput.IsActionDown(MobileControlAction.MouseMiddle),
+			MobileJoystickInput.IsActionDown(MobileControlAction.MouseLeftAndRight));
+		MobileModKeybinds.Apply();
 	}
 
 	private static void EnsureSmartCursorMiningInput(On_Player.orig_ItemCheck orig, Player player)
@@ -184,7 +190,7 @@ public partial class MobileJoystickSystem : MobileSystem
 
 		SpriteBatch spriteBatch = Main.spriteBatch;
 		BeginSmoothControls(spriteBatch);
-		MobileControlLayout layout = editingHud ? MobileJoystickLayout.CreateControlsLayout(config, Main.screenWidth, Main.screenHeight) : MobileJoystickInput.Layout;
+		MobileControlLayout layout = editingHud ? MobileJoystickLayout.CreateControlsLayout(config, PlayerInput.RealScreenWidth, PlayerInput.RealScreenHeight) : MobileJoystickInput.Layout;
 		if (telescope) layout = MobileJoystickLayout.CreateControlsLayout(config, PlayerInput.RealScreenWidth, PlayerInput.RealScreenHeight);
 		else if (inventoryOverlay && (!MobileJoystickInput.EnabledThisFrame || layout.Buttons == null))
 			layout = MobileJoystickInput.CreateLayout(config);
@@ -210,6 +216,7 @@ public partial class MobileJoystickSystem : MobileSystem
 		if (telescope) return;
 		foreach (MobileControlButton button in layout.Buttons) {
 			if (inventoryOverlay ? !MobileJoystickInput.ShowOnInventoryOverlay(button) : !MobileJoystickInput.IsButtonAvailable(button)) continue;
+			if (LauncherControlArtwork.DrawModButton(spriteBatch, button, color, MobileModKeybinds.IsHeld(button.ModKeybind))) continue;
 			if (button.Launcher != null) { LauncherControlArtwork.Draw(spriteBatch, button, color); continue; }
 			if (!inventoryOverlay && button.Id == null && button.Action is MobileControlAction.Inventory or MobileControlAction.Settings) {
 				continue;
@@ -231,13 +238,6 @@ public partial class MobileJoystickSystem : MobileSystem
 				DrawTexture(spriteBatch, button.TextureName, button.Center, button.Radius * 2f, active ? Color.White : color);
 				MobileKeyboardBindings.DrawLabel(spriteBatch, button.KeyboardKey, button.Center, button.Radius * 1.65f,
 					.65f * layout.Scale, active ? Color.White : color);
-				continue;
-			}
-			if (button.Action == MobileControlAction.ModKeybind) {
-				DrawTexture(spriteBatch, "ItemButtonFrame", button.Center, button.Radius * 2f, active ? Color.White : color);
-				string label = MobileModKeybinds.Label(button.ModKeybind);
-				float textScale = Math.Min(.55f * layout.Scale, button.Radius * 1.65f / Math.Max(1f, FontAssets.MouseText.Value.MeasureString(label).X));
-				Utils.DrawBorderString(spriteBatch, label, button.Center, active ? Color.White : color, textScale, .5f, .5f);
 				continue;
 			}
 			if (button.Action == MobileControlAction.Grapple) {
@@ -369,7 +369,7 @@ public partial class MobileJoystickSystem : MobileSystem
 				}
 			}
 		}
-		if (drewSlot) MobileMenuSystem.RecordHudRegion(MobileInterfaceRegion.Hotbar);
+		if (drewSlot) MobileMenuSystem.RecordHudRegion(MobileInterfaceRegion.Hotbar, layout.Bounds);
 	}
 
 	private void DrawHotbarIcon(SpriteBatch spriteBatch, Rectangle bounds, string textureName, bool active, Color color)

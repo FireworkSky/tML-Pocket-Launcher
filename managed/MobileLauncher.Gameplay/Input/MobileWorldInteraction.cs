@@ -30,7 +30,8 @@ internal static partial class MobileWorldInteraction
 
 	internal static void BeforeItemCheck(Player player)
 	{
-		if (player.whoAmI != Main.myPlayer || !GuardLeft) return;
+		if (player.whoAmI != Main.myPlayer || !GuardLeft
+			|| MobileJoystickInput.IsActionDown(MobileControlAction.MouseLeftAndRight)) return;
 		SuppressLeftTrigger();
 		// Vanilla resolves right-click before ItemCheck and may already have armed an alternate use.
 		if (player.altFunctionUse == 0) player.controlUseItem = false;

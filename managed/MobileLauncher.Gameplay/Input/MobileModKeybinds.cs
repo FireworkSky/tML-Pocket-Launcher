@@ -94,11 +94,28 @@ internal static class MobileModKeybinds
     internal static string Label(string key)
     {
         if (string.IsNullOrEmpty(key)) return MobileSettingsCatalog.Text("ModKeybind");
+        int slash = key.IndexOf('/');
+        return slash < 0 ? key : key[..slash] + ": " + FunctionName(key);
+    }
+
+    internal static string ButtonKey(MobileControlAction action, string key, MobileLauncherControl launcher)
+    {
+        if (launcher != null) {
+            if (launcher.Type != "button") return null;
+            string binding = launcher.String("keycode");
+            if (binding.StartsWith("TRIGGER_", StringComparison.Ordinal) && binding.Contains('/')) return binding[8..];
+        }
+        return action == MobileControlAction.ModKeybind ? key ?? "" : null;
+    }
+
+    internal static string FunctionName(string key)
+    {
+        if (string.IsNullOrEmpty(key)) return MobileSettingsCatalog.Text("ModKeybind");
         string[] parts = key.Split('/', 2);
         if (parts.Length != 2) return key;
         string localization = $"Mods.{parts[0]}.Keybinds.{parts[1]}.DisplayName";
         string name = Language.Exists(localization) ? Language.GetTextValue(localization) : parts[1];
-        return parts[0] + ": " + name;
+        return name;
     }
 
     internal static void BeginFrame() { previous.Clear(); previous.UnionWith(current); current.Clear(); }

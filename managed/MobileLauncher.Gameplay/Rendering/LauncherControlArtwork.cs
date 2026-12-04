@@ -92,6 +92,8 @@ internal static class LauncherControlArtwork
 				if (MobileInteractionArtwork.DrawTarget(batch, center, radius * 1.35f, color)) break;
 				goto case MobileControlAction.Grapple;
 			case MobileControlAction.Grapple:
+			case MobileControlAction.MouseMiddle:
+			case MobileControlAction.MouseLeftAndRight:
 				MobileControlArtwork.DrawActionIcon(batch, button.Action, center, radius * 1.35f, color);
 				break;
 			case MobileControlAction.QuickPotions:
@@ -105,10 +107,53 @@ internal static class LauncherControlArtwork
 		}
 	}
 
-	internal static void Draw(SpriteBatch batch, MobileControlButton button, Color color, bool selected = false)
+	internal static bool DrawModButton(SpriteBatch batch, MobileControlButton button, Color color, bool pressed)
+	{
+		string key = MobileModKeybinds.ButtonKey(button.Action, button.ModKeybind, button.Launcher);
+		if (key == null) return false;
+		Vector2 size = button.Launcher != null ? button.Dimensions : new Vector2(button.Radius * 2f);
+		if (button.Launcher != null) Draw(batch, button, color, selected: pressed, hideLabel: true);
+		else if (!CustomControlTextures.Draw(batch, button.CustomTexture, button.Center, size, pressed ? Color.White : color)) {
+			if (button.Appearance != null) DrawSurface(batch, button.Appearance, button.Center, button.Radius, color, pressed);
+			else NativeControlTheme.Legacy(batch, "ItemButtonFrame", button.Center, button.Radius * 2f, pressed ? Color.White : color);
+		}
+		string label = string.IsNullOrWhiteSpace(button.Name) ? MobileModKeybinds.FunctionName(key) : button.Name.Trim();
+		DrawFittedModLabel(batch, label, button.Center, size, pressed ? Color.White : color);
+		return true;
+	}
+
+	private static void DrawFittedModLabel(SpriteBatch batch, string text, Vector2 center, Vector2 size, Color color)
+	{
+		if (string.IsNullOrEmpty(text)) return;
+		var font = FontAssets.MouseText.Value;
+		Vector2 area = size * .90f;
+		float Fit(Vector2 measure) => Math.Min(area.X / Math.Max(1, measure.X), area.Y / Math.Max(1, measure.Y));
+		Vector2 measure = font.MeasureString(text);
+		float scale = Fit(measure);
+		if (text.Length > 3 && measure.X * scale > area.X * .99f) {
+			// Split near the middle only if two lines are more legible in this icon.
+			int mid = text.Length / 2;
+			if (char.IsLowSurrogate(text[mid])) mid++;
+			string wrapped = text[..mid].TrimEnd() + "\n" + text[mid..].TrimStart();
+			var two = font.MeasureString(wrapped);
+			float larger = Fit(two);
+			if (larger > scale * 1.12f) {
+				float offset = font.LineSpacing * larger * .5f;
+				Utils.DrawBorderString(batch, text[..mid].TrimEnd(), center - new Vector2(0,offset), color, larger, .5f, .5f);
+				Utils.DrawBorderString(batch, text[mid..].TrimStart(), center + new Vector2(0,offset), color, larger, .5f, .5f);
+				return;
+			}
+		}
+		Utils.DrawBorderString(batch, text, center, color, scale, .5f, .5f);
+	}
+
+	internal static void Draw(SpriteBatch batch, MobileControlButton button, Color color, bool selected = false, bool hideLabel = false)
 	{
 		MobileLauncherControl data = button.Launcher;
-		bool held = MobileJoystickInput.LauncherHeld(button.Id), toggled = MobileJoystickInput.LauncherToggled(button.Id);
+		bool mouseBinding = data.Type == "button" && data.String("keycode") is "ACTION_MouseMiddle" or "ACTION_MouseLeftAndRight" or "MOUSE_MIDDLE";
+		bool held = MobileJoystickInput.LauncherHeld(button.Id)
+			|| mouseBinding && button.Action != MobileControlAction.LauncherControl && MobileJoystickInput.IsActionDown(button.Action);
+		bool toggled = MobileJoystickInput.LauncherToggled(button.Id);
 		var gesture = MobileJoystickInput.LauncherState(button.Id);
 		Vector2 dimensions = button.Dimensions;
 		if (selected) color = Color.White;
@@ -117,7 +162,11 @@ internal static class LauncherControlArtwork
 		bool custom = !data.Flag("paintOverTexture") && CustomControlTextures.Draw(batch, button.CustomTexture, center, dimensions, held || toggled ? Color.White : color, rotation);
 		if (!custom && data.Type != "joystick")
 			Sprite(batch, SurfaceFor(data, dimensions, pressed: held || toggled).Texture, center, dimensions, rotation, color);
-		if (!custom && data.String("nativeTexture") is { Length: > 0 } nativeTexture && data.Type != "joystick")
+		if (!custom && mouseBinding) {
+			var action = data.String("keycode") == "ACTION_MouseLeftAndRight" ? MobileControlAction.MouseLeftAndRight : MobileControlAction.MouseMiddle;
+			MobileControlArtwork.DrawActionIcon(batch, action, center, Math.Min(dimensions.X, dimensions.Y) * .72f, color);
+		}
+		else if (!custom && data.String("nativeTexture") is { Length: > 0 } nativeTexture && data.Type != "joystick")
 			NativeControlTheme.Legacy(batch, nativeTexture, center, Math.Min(dimensions.X, dimensions.Y), color);
 		else if (!custom && data.Type == "radialmenu" && gesture == null && !selected)
 			NativeControlTheme.Legacy(batch, "PhoneRadialGlyph", center, Math.Min(dimensions.X, dimensions.Y) * .7f, color);
@@ -156,8 +205,8 @@ internal static class LauncherControlArtwork
 				}
 			}
 		}
-		string text = data.Type == "button" ? data.String("name") : "";
-		if (!custom && !string.IsNullOrWhiteSpace(text))
+		string text = data.Type == "button" && !mouseBinding ? data.String("name") : "";
+		if (!hideLabel && !custom && !string.IsNullOrWhiteSpace(text))
 			Label(batch, text, center, dimensions * .8f, RalControlStyle.Paint(ColorValue(data.Data, "textColor", 0xFFFFFFFF), data.Number("textOpacity", .9f)) * (color.A / 255f));
 	}
 	internal static Vector2 Direction(int slot, int count) => new(MathF.Sin(slot * MathHelper.TwoPi / count), -MathF.Cos(slot * MathHelper.TwoPi / count));

@@ -87,13 +87,8 @@ public partial class MobileInventorySystem
 		bool enabled = destination >= 0;
 		Color tint = enabled ? Color.White : Color.White * .4f;
 		InventoryButtonSurface(bounds, "SlotGreen", tint * .86f, enabled);
-		DrawElement(layout.CraftAction, tint, "Equipment");
-		if (current is { } gear) {
-			Item preview = gear.Item;
-			Rectangle icon = ActionInset(bounds, 10, 4, 42, 42);
-			SetSlotScale(icon);
-			MobileItemDrawing.DrawSlot(Main.spriteBatch, ref preview, ItemSlot.Context.ChatItem, icon.TopLeft(), tint);
-		}
+		if (!DrawElement(layout.CraftAction, tint, "UnequipBag"))
+			InventoryGlyph("UnequipBag", ActionInset(bounds, 10, 4, 42, 42), tint);
 		Text(T("Unequip"), ActionInset(bounds, 0, 42, 62, 20), .8f);
 		Tooltip(bounds, T("Unequip"));
 		if (!enabled || !Click(bounds)) return;

@@ -41,6 +41,10 @@ import org.libsdl.app.SDLActivity
 
 /** Owns the SDL process; installation and downloads stay in the launcher Activity. */
 class GameActivity : SDLActivity() {
+    internal val inlineName = InlineControlName(this)
+    internal fun openControlName(id: Int, options: org.json.JSONObject) {
+        if (!isFinishing && !isDestroyed) inlineName.open(id, options, mSurface)
+    }
     private var overlay: GameOverlay? = null
     private var toolsOverlay: GameToolsOverlay? = null
     private var noticeBanner: TextView? = null
@@ -186,12 +190,12 @@ class GameActivity : SDLActivity() {
     override fun shouldShowTextInput(): Boolean =
         AndroidBridge.isImeRequestedVisible() &&
             overlay?.showingTextPrompt != true &&
-            !hasActiveHardwareKeyboard()
+            !hasActiveHardwareKeyboard() && !inlineName.active
 
     // Floating keyboards and IME toolbars/popups can steal window focus while the activity stays resumed.
     override fun shouldKeepFocusForTextInput(): Boolean =
         activityResumed && !startupVisible && !failed && overlay?.interactive != true &&
-            (mScreenKeyboardShown || shouldShowTextInput())
+            (inlineName.active || mScreenKeyboardShown || shouldShowTextInput())
 
     internal fun setTouchMouseEnabled(enabled: Boolean) {
         mSurface.setTouchMouseEnabled(enabled)
@@ -199,6 +203,7 @@ class GameActivity : SDLActivity() {
     }
 
     fun hideGameKeyboard() {
+        if (inlineName.active) return
         sendCommand(COMMAND_TEXTEDIT_HIDE, null)
     }
 
@@ -279,6 +284,7 @@ class GameActivity : SDLActivity() {
     }
 
     override fun onPause() {
+        inlineName.close()
         activityResumed = false
         mSurface?.releaseTouchMouse()
         overlay?.onPause()
@@ -348,6 +354,7 @@ class GameActivity : SDLActivity() {
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (startupVisible && !failed && overlay?.interactive != true) return true
+        inlineName.outside(event)
         return super.dispatchTouchEvent(event)
     }
 
@@ -364,6 +371,7 @@ class GameActivity : SDLActivity() {
         }
         overlay?.takeIf { it.interactive }?.let { return it.dispatchKeyEvent(event) }
         if (startupVisible && !failed) return true
+        if (inlineName.active) return window.superDispatchKeyEvent(event)
         if (bridgeAttached) AndroidBridge.postKey(event)
         return super.dispatchKeyEvent(event)
     }
@@ -375,6 +383,7 @@ class GameActivity : SDLActivity() {
     override fun superOnBackPressed() = handleGameBack()
 
     private fun handleGameBack() {
+        if (inlineName.active) { inlineName.close(); return }
         if (overlay?.handleBack() == true) return
         if (toolsOverlay?.closeMenu() == true) return
         if (bridgeAttached && !startupVisible) AndroidBridge.postBack()

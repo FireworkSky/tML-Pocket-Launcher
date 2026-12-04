@@ -511,6 +511,19 @@ object AndroidBridge {
         return 0
     }
 
+    @JvmStatic fun openControlName(options: String, id: Int): Int {
+        val game = currentActivity() as? GameActivity ?: return -1
+        val data = org.json.JSONObject(options)
+        game.runOnUiThread { game.openControlName(id, data) }
+        return 0
+    }
+
+    @JvmStatic fun closeControlName(id: Int): Int {
+        val game = currentActivity() as? GameActivity ?: return -1
+        game.runOnUiThread { game.inlineName.close(id) }
+        return 0
+    }
+
     @JvmStatic fun isImeRequestedVisible(): Boolean = imeRequestedVisible
 
     @JvmStatic

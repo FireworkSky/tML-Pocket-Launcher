@@ -46,6 +46,9 @@ public sealed class MobileCustomControl
 	public float Y { get; set; }
 	public float Size { get; set; } = 1f;
 	public bool Multitouch { get; set; } = true;
+	// Missing values keep the original visibility of the preset's control slot.
+	[Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+	public bool? ShowInInventory { get; set; }
 	public List<MobileControlAction> RadialActions { get; set; } = new();
 }
 
@@ -236,6 +239,7 @@ internal static class MobileCustomControls
 			Y = control.Y,
 			Size = control.Size,
 			Multitouch = control.Multitouch,
+			ShowInInventory = control.ShowInInventory,
 			RadialActions = control.RadialActions?.ToList() ?? new List<MobileControlAction>()
 		};
 	}

@@ -27,6 +27,13 @@ internal readonly struct MobileMenuLayout
 		}
 	}
 
+	internal MobileMenuLayout(MobileMenuLayout original, float scale)
+	{
+		Panel = original.Panel;
+		Settings = original.Settings;
+		Scale = scale;
+	}
+
 	public Rectangle At(float x, float y, float width, float height) => new(
 		Panel.X + (int)(x * Scale), Panel.Y + (int)(y * Scale),
 		Math.Max(1, (int)(width * Scale)), Math.Max(1, (int)(height * Scale)));

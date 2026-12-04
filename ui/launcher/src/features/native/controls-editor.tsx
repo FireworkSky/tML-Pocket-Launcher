@@ -33,6 +33,7 @@ type Control = {
   Y: number;
   Size: number;
   Multitouch?: boolean;
+  ShowInInventory?: boolean;
   KeyboardKey?: string;
   ModKeybind?: string;
   RadialActions?: (number | string)[];
@@ -61,6 +62,7 @@ export type Profile = {
   InterfaceLayout?: { FormatVersion: number; Style?: string; Regions: Record<string, Position>; InventoryTextures?: Record<string, string>; InventoryElements?: Record<string, Position>; InventoryElementTextures?: Record<string, string> };
   EnableTouchInput?: boolean;
   HideGameControls?: boolean;
+  UseMobileInventory?: boolean;
 };
 const layoutKeys = [
   'ControlLayout',
@@ -156,6 +158,8 @@ const ACTIONS = [
   'ShowKeyboard',
   'PreviousHotbarSlot',
   'NextHotbarSlot',
+  'MouseMiddle',
+  'MouseLeftAndRight',
 ];
 const ACTION_LABELS = [
   '跳跃',
@@ -199,6 +203,8 @@ const ACTION_LABELS = [
   '弹出输入法',
   '快捷栏上一格',
   '快捷栏下一格',
+  '鼠标中键',
+  '鼠标左右键同按',
 ];
 const clamp = (value: number, lower = 0, upper = 1) => Math.min(upper, Math.max(lower, value));
 const enumIndex = (value: number | string | undefined, names: readonly string[]) => {
@@ -206,8 +212,32 @@ const enumIndex = (value: number | string | undefined, names: readonly string[])
   return index >= 0 && index < names.length ? index : 0;
 };
 const isStick = (control: Control) => control.Kind === 0 || control.Kind === 'Joystick';
+const inventoryVisibleSlots = new Set([
+  'Grapple', 'Jump', 'Mount', 'TargetLockToggle', 'SmartCursor', 'Interact', 'AimModeToggle',
+  'UseItem', 'QuickPotions', 'Heal', 'Mana', 'Buff', 'Zoom', 'ZoomIn', 'ZoomOut',
+].map((action) => `button-${action}`));
+
+function showInInventory(control: Control, profile: Profile) {
+  if (control.ShowInInventory != null) return control.ShowInInventory;
+  if (isStick(control) && !control.Launcher && control.JoystickRole !== 'Grapple' && control.JoystickRole !== 2) {
+    return control.Id === 'joystick-move' || control.Id === 'joystick-aim';
+  }
+  return inventoryVisibleSlots.has(control.Id)
+    || (control.Id === 'button-Inventory' && profile.UseMobileInventory === false);
+}
+function modButtonKey(control: Control): string | undefined {
+  if (control.Kind !== 1 && control.Kind !== 'Button') return undefined;
+  const code = String(control.Launcher?.Data?.keycode ?? '');
+  if (code.startsWith('TRIGGER_') && code.includes('/')) return code.slice(8);
+  return control.Action === 31 || control.Action === 'ModKeybind' ? control.ModKeybind ?? '' : undefined;
+}
+function modButtonLabel(control: Control, t: ReturnType<typeof useTranslation>['t']) {
+  const key = modButtonKey(control);
+  if (key === undefined) return undefined;
+  return control.Name?.trim() || key.split('/').slice(1).join('/') || key || t('模组按键');
+}
 const controlLabel = (control: Control, t: ReturnType<typeof useTranslation>['t']) =>
-  control.Launcher?.Data?.name || control.Name ||
+  modButtonLabel(control, t) || control.Launcher?.Data?.name || control.Name ||
   t(
     isStick(control)
       ? ['移动', '瞄准', '钩爪摇杆', '未绑定摇杆'][
@@ -327,10 +357,14 @@ function ControlArtwork({
         </>
       );
     }
+    const mouseGlyph = data.type === 'button' && (
+      data.keycode === 'ACTION_MouseLeftAndRight' ? 'MouseLeftAndRightGlyph'
+        : data.keycode === 'ACTION_MouseMiddle' || data.keycode === 'MOUSE_MIDDLE' ? 'MouseMiddleGlyph' : undefined
+    );
     return (
       <>
-        <Artwork name={data.nativeTexture as string | undefined} textures={textures} />
-        {data.type === 'button' && <span className="controls-art-launcher-label">{data.name}</span>}
+        <Artwork name={mouseGlyph || data.nativeTexture as string | undefined} textures={textures} size={mouseGlyph ? .72 : undefined} />
+        {data.type === 'button' && !mouseGlyph && <span className="controls-art-launcher-label">{data.name}</span>}
         {data.type === 'radialmenu' && !data.nativeTexture && <Icon name="sun" />}
       </>
     );
@@ -342,7 +376,13 @@ function ControlArtwork({
       <span className="controls-art-launcher-label">{buttonAction === 'PreviousHotbarSlot' ? '<' : '>'}</span>
     </>;
   }
-  const toolbarGlyph: Record<string, string> = { PerformanceDisplay: 'PerformanceGlyph', TogglePointerMode: 'DirectTouchGlyph', ShowKeyboard: 'KeyboardGlyph' };
+  const toolbarGlyph: Record<string, string> = {
+    PerformanceDisplay: 'PerformanceGlyph',
+    TogglePointerMode: 'DirectTouchGlyph',
+    ShowKeyboard: 'KeyboardGlyph',
+    MouseMiddle: 'MouseMiddleGlyph',
+    MouseLeftAndRight: 'MouseLeftAndRightGlyph',
+  };
   if (!isStick(control) && toolbarGlyph[buttonAction]) {
     return (
       <>
@@ -564,6 +604,20 @@ function ControlArtwork({
   return <span className="controls-art-button">{symbol}</span>;
 }
 
+function FittedModLabel({ text }: { text: string }) {
+  const label = useRef<SVGTextElement>(null);
+  const [box, setBox] = useState('0 0 100 24');
+  useLayoutEffect(() => {
+    const bounds = label.current?.getBBox();
+    if (bounds && bounds.width > 0 && bounds.height > 0) {
+      setBox(`${bounds.x - 1} ${bounds.y - 1} ${bounds.width + 2} ${bounds.height + 2}`);
+    }
+  }, [text]);
+  return <svg viewBox={box} aria-label={text} style={{ position: 'absolute', inset: '6%', width: '88%', height: '88%', pointerEvents: 'none' }}>
+    <text ref={label} fontSize="24" fontWeight="650" fill="white" stroke="#192036" strokeWidth="1.1" paintOrder="stroke">{text}</text>
+  </svg>;
+}
+
 export function ControlFace({ entry, textures, builtIn, mode, jumpHint, width, height }: {
   entry: Control; textures: ControlArtworkMap; builtIn: boolean; mode: number;
   jumpHint: boolean; width: number; height: number;
@@ -571,6 +625,17 @@ export function ControlFace({ entry, textures, builtIn, mode, jumpHint, width, h
   const { t } = useTranslation();
   const data = entry.Launcher?.Data;
   const style = entry.Appearance?.Data;
+  const modLabel = modButtonLabel(entry, t);
+  if (modLabel !== undefined) {
+    const paint = data ?? style;
+    return <span className="controls-data-face">
+      {entry.CustomTexture && !data?.paintOverTexture
+        ? <img className="controls-art-texture" src={entry.CustomTexture} alt="" draggable={false} />
+        : paint ? <ButtonSurface data={paint} width={width} height={height} />
+          : <Artwork name="ItemButtonFrame" textures={textures} />}
+      <FittedModLabel text={modLabel} />
+    </span>;
+  }
   if (style && !data && !entry.CustomTexture) {
     const action = ACTIONS[enumIndex(entry.Action, ACTIONS)];
     const rgb = (value: unknown, fallback: number) => '#' + (Number(value ?? fallback) & 0xffffff).toString(16).padStart(6, '0');
@@ -691,7 +756,6 @@ const KEY_BINDINGS: [string, string][] = [
   ),
   ['MOUSE_LEFT', '鼠标左键'],
   ['MOUSE_RIGHT', '鼠标右键'],
-  ['MOUSE_MIDDLE', '鼠标中键'],
 ];
 
 export function controlBounds(entry: Control, profile: Profile, customMode: boolean, viewport: Viewport) {
@@ -748,7 +812,8 @@ export function previewLayout(profile: Profile, viewport: Viewport) {
   const controls = mode === 2 && preset?.UseMobileLayoutPositions
     ? positioned.map((slot) => {
         const skin = preset.Controls.find((entry) => entry.Id === slot.Id);
-        return skin ? { ...slot, Appearance: skin.Appearance, CustomTexture: skin.CustomTexture, Name: skin.Name } : slot;
+        return skin ? { ...slot, Appearance: skin.Appearance, CustomTexture: skin.CustomTexture,
+          Name: skin.Name, ShowInInventory: skin.ShowInInventory } : slot;
       })
     : positioned;
   return { mode, presetIndex, preset, customControls, builtInMode, controls };
@@ -1321,6 +1386,12 @@ export function ControlsEditor({ packId, bundledName, active, showGameBackground
                         step={0.05}
                         onChange={(Size) => editControl(control.Id, { Size })}
                       />
+                      {modButtonKey(control) !== undefined && <label className="controls-field">
+                        {t('名称')}
+                        <input value={control.Name ?? ''} maxLength={64}
+                          placeholder={modButtonLabel({ ...control, Name: '' }, t)}
+                          onChange={(event) => editControl(control.Id, { Name: event.target.value })} />
+                      </label>}
                       <ControlTexturePicker
                         key={'texture-' + control.Id}
                         preview={controlTextures && bounds && <ControlFace entry={control} textures={controlTextures}
@@ -1350,6 +1421,14 @@ export function ControlsEditor({ packId, bundledName, active, showGameBackground
                           label={t('允许多点触控')}
                           checked={control.Multitouch ?? true}
                           onChange={(Multitouch) => editControl(control.Id, { Multitouch })}
+                        />
+                      </label>
+                      <label className="controls-toggle">
+                        {t('打开背包时显示')}
+                        <Switch
+                          label={t('打开背包时显示')}
+                          checked={showInInventory(control, profile)}
+                          onChange={(ShowInInventory) => editControl(control.Id, { ShowInInventory })}
                         />
                       </label>
                       {isStick(control) && !control.Launcher && (

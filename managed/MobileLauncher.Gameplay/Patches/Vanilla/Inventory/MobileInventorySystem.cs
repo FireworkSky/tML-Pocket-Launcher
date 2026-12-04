@@ -338,14 +338,20 @@ public partial class MobileInventorySystem : MobileSystem
 		DrawNavigation();
 		if (!editorRendering && !Main.playerInventory) return;
 		if (rightPage != 0 && !itemDetailsSource.HasValue) CloseRecipeDetails();
+		panelTextScale = layout.PanelPlacement(MobileInterfaceRegion.InventoryLeftPanel).Scale;
 		if (leftPage == 0) DrawBag();
 		else if (leftPage == 1) DrawHousing();
 		else DrawPvp();
+		panelTextScale = 1f;
 		if (display.Owner != null) DrawDisplayInventory();
 		else if (MobileShop) DrawShop();
 		else if (Main.InReforgeMenu) DrawReforge();
-		else if (rightPage == 0) DrawCrafting();
-		else if (rightPage == 1) { DrawInfoPhone(); DrawEquipment(); DrawEquipmentActions(); }
+		else if (rightPage is 0 or 1) {
+			panelTextScale = layout.PanelPlacement(MobileInterfaceRegion.InventoryRightPanel).Scale;
+			if (rightPage == 0) DrawCrafting();
+			else { DrawInfoPhone(); DrawEquipment(); DrawEquipmentActions(); }
+			panelTextScale = 1f;
+		}
 		else if (rightPage == 2 && Main.LocalPlayer.chest != -1) DrawContainer();
 		DrawInventoryGesture(fresh);
 		if (!editorRendering && Main.InReforgeMenu) Main.reforgeItem = reforgeSlot[0];
@@ -404,8 +410,8 @@ public partial class MobileInventorySystem : MobileSystem
 			var r = layout.Inventory(i);
 			Slot(p.inventory, ItemSlot.Context.InventoryItem, i, r);
 		}
-		Text(T("Coins"), layout.Apply(MobileInterfaceRegion.CoinAmmo, layout.At(572, 40, 44, 20)), .65f);
-		Text(T("Ammo"), layout.Apply(MobileInterfaceRegion.CoinAmmo, layout.At(622, 40, 44, 20)), .65f);
+		Text(T("Coins"), layout.CoinAmmoLabel(ammo: false), .65f);
+		Text(T("Ammo"), layout.CoinAmmoLabel(ammo: true), .65f);
 		for (int i = 50; i < 58; i++) Slot(p.inventory, i < 54 ? 1 : 2, i, layout.CoinAmmo(i));
 		bool hasSelection = selectedSlot >= 0 && !p.inventory[selectedSlot].IsAir;
 		bool favorite = hasSelection && p.inventory[selectedSlot].favorited;
@@ -505,6 +511,8 @@ public partial class MobileInventorySystem : MobileSystem
 		if (!DrawElement(r, tint, icon)) {
 			if (icon.StartsWith("Category", StringComparison.Ordinal)) DrawCraftCategoryGlyph(int.Parse(icon.AsSpan(8)), r, tint);
 			else InventoryGlyph(icon, r, tint);
+		} else if (icon == "VisibilityOff") {
+			DrawVisibilitySlash(Main.spriteBatch, r.Bounds, tint, .82f);
 		}
 		Tooltip(r, hint);
 		return enabled && Click(r);
@@ -528,10 +536,13 @@ public partial class MobileInventorySystem : MobileSystem
 		Tooltip(r, label);
 		return Click(r);
 	}
+	private float panelTextScale = 1f;
+
 	private void Text(string text, Rectangle r, float size = .8f, Color? color = null)
 	{
 		var font = FontAssets.MouseText.Value;
-		float scale = Math.Min(size * MobileUiMetrics.FontScale * layout.Scale, (r.Width - 4 * layout.Scale) / Math.Max(1, font.MeasureString(text).X));
+		float textScale = layout.Scale * panelTextScale;
+		float scale = Math.Min(size * MobileUiMetrics.FontScale * textScale, Math.Max(1f, r.Width - 4 * textScale) / Math.Max(1, font.MeasureString(text).X));
 		int top = int.MaxValue, bottom = int.MinValue;
 		foreach (char c in text) if (!char.IsWhiteSpace(c) && font.SpriteCharacters.TryGetValue(c, out var g)) { top = Math.Min(top, g.Padding.Y); bottom = Math.Max(bottom, g.Padding.Y + g.Glyph.Height); }
 		Vector2 pos = new(r.Center.X - font.MeasureString(text).X * scale / 2, r.Center.Y - (top == int.MaxValue ? font.LineSpacing / 2f : (top + bottom) / 2f) * scale);

@@ -117,6 +117,7 @@ internal static class MobileKeyboardBindings
 	{
 		if ((merged || previouslyMerged) && !MobileJoystickInput.ShouldUseControls(MobileJoystickConfig.Instance)) Reset();
 		backAsEscape = TakeAndroidBack() != 0 && Main.hasFocus && !RouteBack();
+		MobileMouseButtons.BeginFrame();
 		orig(self);
 		previousPhysical = merged ? physical : Main.oldKeyState;
 		previouslyMerged = merged;

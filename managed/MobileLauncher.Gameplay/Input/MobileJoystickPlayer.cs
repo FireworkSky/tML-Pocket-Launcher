@@ -125,6 +125,15 @@ public class MobileJoystickPlayer
 			player.controlUseItem = player.controlUseTile = false;
 		// A direct world finger owns the final aim; movement, jumping and hook input have already been applied.
 		if (mobileBag) CursorUseApplied = MobileInventorySystem.ApplyCursorUse(player);
+		if (canUseWorldItem && MobileJoystickInput.IsActionDown(MobileControlAction.MouseLeftAndRight)) {
+			player.controlUseItem = player.controlUseTile = true;
+			if (MobileJoystickInput.WasActionPressed(MobileControlAction.MouseLeftAndRight)) {
+				player.releaseUseItem = player.releaseUseTile = true;
+				player.delayUseItem = false;
+			}
+			player.mouseInterface = false;
+			Main.blockMouse = false;
+		}
 	}
 
 	// Enum.TryParse allocates and is slow; re-parse only when the binding list changes.

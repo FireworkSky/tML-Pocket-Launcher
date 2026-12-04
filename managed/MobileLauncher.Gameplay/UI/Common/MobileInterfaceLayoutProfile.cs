@@ -18,7 +18,8 @@ public enum MobileInterfaceRegion
 	Housing, Pvp, Container, Shop, Reforge, StackSplit,
 	Life, Mana, Buffs, Chat, Emotes, Minimap, InfoDisplays,
 	TitleSinglePlayer, TitleMultiplayer, TitleAchievements, TitleWorkshop, TitleSettings, TitleCredits, TitleExit,
-	CharacterSelect, WorldSelect, MultiplayerBrowser, CharacterCreate, WorldCreate, PauseMenu, SettingsMenu, NpcDialog, PerformanceHud
+	CharacterSelect, WorldSelect, MultiplayerBrowser, CharacterCreate, WorldCreate, PauseMenu, SettingsMenu, NpcDialog, PerformanceHud,
+	InventoryLeftPanel, InventoryRightPanel
 }
 
 public sealed class MobileInterfaceRegionLayout
@@ -186,20 +187,23 @@ public sealed class MobileInterfaceLayoutProfile
 	public static Rectangle Transform(MobileInterfaceRegionLayout entry, Rectangle rectangle, Rectangle defaultGroupBounds, Rectangle viewport, Rectangle usableBounds)
 	{
 		if (entry == null || !IsFinite(entry.CenterX) || !IsFinite(entry.CenterY) || !IsFinite(entry.Scale)) return rectangle;
-		float scale = Math.Clamp(entry.Scale, MinimumScale, MaximumScaleFor(defaultGroupBounds, usableBounds));
-		float centerX = Math.Clamp(entry.CenterX, 0f, 1f) * viewport.Width + viewport.X;
-		float centerY = Math.Clamp(entry.CenterY, 0f, 1f) * viewport.Height + viewport.Y;
-		float defaultCenterX = defaultGroupBounds.Center.X;
-		float defaultCenterY = defaultGroupBounds.Center.Y;
-		centerX = Math.Clamp(centerX, usableBounds.Left + Math.Min(defaultGroupBounds.Width * scale * .5f, usableBounds.Width * .5f),
-			usableBounds.Right - Math.Min(defaultGroupBounds.Width * scale * .5f, usableBounds.Width * .5f));
-		centerY = Math.Clamp(centerY, usableBounds.Top + Math.Min(defaultGroupBounds.Height * scale * .5f, usableBounds.Height * .5f),
-			usableBounds.Bottom - Math.Min(defaultGroupBounds.Height * scale * .5f, usableBounds.Height * .5f));
-		float x = centerX + (rectangle.X - defaultCenterX) * scale;
-		float y = centerY + (rectangle.Y - defaultCenterY) * scale;
+		var (center, scale) = Placement(entry, defaultGroupBounds, viewport, usableBounds);
+		float x = center.X + (rectangle.X - defaultGroupBounds.Center.X) * scale;
+		float y = center.Y + (rectangle.Y - defaultGroupBounds.Center.Y) * scale;
 		int width = Math.Max(1, (int)MathF.Round(rectangle.Width * scale));
 		int height = Math.Max(1, (int)MathF.Round(rectangle.Height * scale));
 		return new Rectangle((int)MathF.Round(x), (int)MathF.Round(y), width, height);
+	}
+
+	internal static (Vector2 Center, float Scale) Placement(MobileInterfaceRegionLayout entry, Rectangle group, Rectangle viewport, Rectangle safe)
+	{
+		float scale = Math.Clamp(entry.Scale, MinimumScale, MaximumScaleFor(group, safe));
+		float halfWidth = Math.Min(group.Width * scale * .5f, safe.Width * .5f);
+		float halfHeight = Math.Min(group.Height * scale * .5f, safe.Height * .5f);
+		float x = Math.Clamp(entry.CenterX, 0f, 1f) * viewport.Width + viewport.X;
+		float y = Math.Clamp(entry.CenterY, 0f, 1f) * viewport.Height + viewport.Y;
+		return (new Vector2(Math.Clamp(x, safe.Left + halfWidth, safe.Right - halfWidth),
+			Math.Clamp(y, safe.Top + halfHeight, safe.Bottom - halfHeight)), scale);
 	}
 
 	public static float MaximumScaleFor(Rectangle groupBounds, Rectangle usableBounds)

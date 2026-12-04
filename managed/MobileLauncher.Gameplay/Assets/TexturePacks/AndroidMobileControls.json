@@ -744,6 +744,20 @@
       ],
       "scale": 1
     },
+    "mobile.action.mouse-middle": {
+      "displayName": "Middle mouse button",
+      "file": "MobileControls/MouseMiddleGlyph.png",
+      "category": "action",
+      "offset": [0, 0],
+      "scale": 1
+    },
+    "mobile.action.mouse-left-and-right": {
+      "displayName": "Left + right mouse buttons",
+      "file": "MobileControls/MouseLeftAndRightGlyph.png",
+      "category": "action",
+      "offset": [0, 0],
+      "scale": 1
+    },
     "mobile.action.keyboard": {
       "displayName": "Keyboard",
       "file": "MobileControls/KeyboardGlyph.png",
@@ -861,6 +875,8 @@
     "ZoomOut": "mobile.action.zoom-out",
     "ZoomPair": "mobile.action.zoom-pair",
     "KeyboardGlyph": "mobile.action.keyboard",
+    "MouseMiddleGlyph": "mobile.action.mouse-middle",
+    "MouseLeftAndRightGlyph": "mobile.action.mouse-left-and-right",
     "PerformanceGlyph": "mobile.action.performance",
     "TrackpadGlyph": "mobile.action.trackpad",
     "DirectTouchGlyph": "mobile.action.direct-touch"

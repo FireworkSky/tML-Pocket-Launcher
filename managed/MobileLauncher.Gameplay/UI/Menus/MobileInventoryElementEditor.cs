@@ -61,7 +61,7 @@ public partial class MobileMenuSystem
 			"ShopBuy" => "Buy", "ShopSell" => "Sell", "ContainerOption" => Terraria.Main.LocalPlayer.chest == -5 ? "Vacuum" : "Rename",
 			"InfoPhone" => "InfoPhoneButton", "InfoPanel" => "LayoutInfoDisplays",
 			"SelectedAction" => "OpenUse", "ReforgeAction" or "ReforgeSlot" => "LayoutReforge",
-			"CraftAction" when element.Material == "Equipment" => "Unequip", "EquipmentVisibility" => "EquipmentVisibility",
+			"CraftAction" when element.Material == "UnequipBag" => "Unequip", "EquipmentVisibility" => "EquipmentVisibility",
 			"Trash" => "InvArtTrash", "CraftClearSearch" => "InventoryClearSearch",
 			"HousingPrevious" or "CraftPrevious" => "InventoryPreviousPage",
 			"HousingNext" or "CraftNext" => "InventoryNextPage",
@@ -127,7 +127,10 @@ public partial class MobileMenuSystem
 			if (!Hit(bounds)) continue;
 			MobileInventorySystem.SelectEditorPage(page.Region, page.Categories);
 			elementPageIndex = index;
-			interfaceEditor.Selected = page.Region;
+			if (inventoryGroupMode) {
+				interfaceEditor.Selected = page.Region is MobileInterfaceRegion.Crafting or MobileInterfaceRegion.Equipment
+					? MobileInterfaceRegion.InventoryRightPanel : MobileInterfaceRegion.InventoryLeftPanel;
+			}
 			selectedElementId = null;
 			inventoryPagePickerOpen = false;
 			return;
@@ -190,6 +193,7 @@ public partial class MobileMenuSystem
 				interfaceRegionSizing = selectedElementId == element.Id && ResizeHandle(element.Bounds).Contains(pressPosition.ToPoint());
 				interfaceRegionDragging = !interfaceRegionSizing;
 				elementGestureChanged = false;
+				selectedElement = element;
 				selectedElementId = element.Id;
 				interfaceGestureStart = pressPosition;
 				CaptureElementGeometry(element);
@@ -207,7 +211,7 @@ public partial class MobileMenuSystem
 			if (elementGestureChanged) {
 				float scale = interfaceRegionSizing ? interfaceGestureScale + 2 * Vector2.Dot(delta, elementBaseSize) / Math.Max(1f, elementBaseSize.LengthSquared()) : interfaceGestureScale;
 				var center = interfaceRegionDragging ? interfaceGestureCenter + delta : interfaceGestureCenter;
-				interfaceEditor.PlaceElement(selectedElementId, center, scale, elementBaseSize, width, height);
+				interfaceEditor.PlaceElement(selectedElementId, selectedElement.Panel, center, scale, elementBaseSize, width, height);
 			}
 			consumed = true;
 		}

@@ -21,13 +21,11 @@ internal sealed class MobileInterfaceLayoutEditor
 	public MobileInterfaceLayoutProfile Opening { get; private set; }
 	public MobileInterfaceRegion Selected { get; set; } = MobileInterfaceRegion.Hotbar;
 	public bool InventoryView { get; set; }
-	private static readonly MobileInterfaceRegion[] BagRegions = {
-		MobileInterfaceRegion.InventoryItems, MobileInterfaceRegion.CoinAmmo, MobileInterfaceRegion.Equipment,
-		MobileInterfaceRegion.Crafting, MobileInterfaceRegion.InventoryActions, MobileInterfaceRegion.Housing, MobileInterfaceRegion.Pvp,
-		MobileInterfaceRegion.Container, MobileInterfaceRegion.Shop, MobileInterfaceRegion.Reforge, MobileInterfaceRegion.StackSplit
+	private static readonly MobileInterfaceRegion[] InventoryPanels = {
+		MobileInterfaceRegion.InventoryLeftPanel, MobileInterfaceRegion.InventoryRightPanel
 	};
 	public MobileInterfaceRegion[] SceneRegions => InventoryView
-		? Array.FindAll(BagRegions, MobileInventorySystem.EditorRegionVisible)
+		? InventoryPanels
 		: new List<MobileInterfaceRegion>(RenderedRegions.Keys).ToArray();
 
 	public bool ExternalView { get; set; }
@@ -134,9 +132,16 @@ internal sealed class MobileInterfaceLayoutEditor
 	public float ElementScale(string id)
 		=> id != null && Draft.InventoryElements?.TryGetValue(id, out var entry) == true ? entry.Scale : 1f;
 
-	public void PlaceElement(string id, Vector2 center, float scale, Vector2 baseSize, int width, int height)
+	public void PlaceElement(string id, MobileInterfaceRegion? panel, Vector2 center, float scale, Vector2 baseSize, int width, int height)
 	{
-		var safe = new MobileInventoryLayout(width, height, -1, Draft).SafeViewport;
+		var inventory = new MobileInventoryLayout(width, height, -1, Draft);
+		var safe = inventory.SafeViewport;
+		if (panel is { } group) {
+			var placement = inventory.PanelPlacement(group);
+			Point original = inventory.RegionBounds(group).Center;
+			center = new Vector2(original.X, original.Y) + (center - placement.Center) / placement.Scale;
+			baseSize /= placement.Scale;
+		}
 		scale = Math.Clamp(scale, .5f, 2f);
 		Vector2 half = Vector2.Min(baseSize * (scale / 2f), new Vector2(safe.Width, safe.Height) / 2f);
 		center = Vector2.Clamp(center, new Vector2(safe.Left, safe.Top) + half, new Vector2(safe.Right, safe.Bottom) - half);
@@ -163,7 +168,18 @@ internal sealed class MobileInterfaceLayoutEditor
 		if (record) PushUndo();
 		MobileInterfaceRegionLayout entry = Resolve(region, width, height);
 		Rectangle bounds = DefaultBounds(region, width, height);
-		Draft.Set(region, new MobileInterfaceRegionLayout { CenterX = entry.CenterX, CenterY = entry.CenterY, Scale = Math.Clamp(scale, .5f, MaximumScale(region, width, height)) });
+		float nextScale = Math.Clamp(scale, .5f, MaximumScale(region, width, height));
+		if (region is MobileInterfaceRegion.InventoryLeftPanel or MobileInterfaceRegion.InventoryRightPanel) {
+			// Keep the top outside corner in place while the panel grows inward.
+			var viewport = new Rectangle(0, 0, width, height);
+			var safe = SafeBoundsFor(region, width, height);
+			var (center, oldScale) = MobileInterfaceLayoutProfile.Placement(entry, bounds, viewport, safe);
+			float direction = region == MobileInterfaceRegion.InventoryLeftPanel ? 1f : -1f;
+			center += new Vector2(direction * bounds.Width, bounds.Height) * ((nextScale - oldScale) / 2f);
+			Draft.Set(region, new MobileInterfaceRegionLayout { CenterX = center.X / width, CenterY = center.Y / height, Scale = nextScale });
+			return;
+		}
+		Draft.Set(region, new MobileInterfaceRegionLayout { CenterX = entry.CenterX, CenterY = entry.CenterY, Scale = nextScale });
 		ClampToViewport(region, bounds, width, height);
 	}
 
@@ -317,8 +333,7 @@ internal sealed class MobileInterfaceLayoutEditor
 		if (region == MobileInterfaceRegion.PerformanceHud) return MobilePerformanceHud.DefaultBounds(width, height);
 		if (region == MobileInterfaceRegion.Hotbar) {
 			MobileHotbarLayout hotbar = MobileJoystickLayout.CreateHotbarLayout(MobileJoystickConfig.Instance, width, height, false);
-			Rectangle buttons = Rectangle.Union(hotbar.InventoryButton, hotbar.SettingsButton);
-			return Rectangle.Union(buttons, Rectangle.Union(hotbar.GetSlot(0), hotbar.GetSlot(MobileHotbarLayout.SlotCount - 1)));
+			return hotbar.Bounds;
 		}
 		var inventory = new MobileInventoryLayout(width, height);
 		return inventory.RegionBounds(region);
@@ -327,9 +342,8 @@ internal sealed class MobileInterfaceLayoutEditor
 	internal static Rectangle DefaultSafeBounds(MobileInterfaceRegion region, int width, int height)
 	{
 		if (!MobileMenuPanelGeometry.Design(region).IsEmpty) return new Rectangle(0, 0, width, height);
-		if (region != MobileInterfaceRegion.Hotbar) return new MobileInventoryLayout(width, height).SafeViewport;
-		float scale = MobileJoystickLayout.GetControlScale(MobileJoystickConfig.Instance, width, height);
-		int inset = Math.Max(4, (int)((MobileJoystickConfig.Instance?.EdgePadding ?? 18) * scale * .5f));
-		return new Rectangle(inset, 4, Math.Max(1, width - inset * 2), Math.Max(1, height - 8));
+		if (region == MobileInterfaceRegion.Hotbar)
+			return MobileJoystickLayout.CreateHotbarLayout(MobileJoystickConfig.Instance, width, height, false).SafeBounds;
+		return new MobileInventoryLayout(width, height).SafeViewport;
 	}
 }

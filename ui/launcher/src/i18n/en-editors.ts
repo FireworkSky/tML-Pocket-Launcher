@@ -238,6 +238,7 @@ const english: Record<string, string> = {
   鼠标左键: 'Left mouse button',
   鼠标右键: 'Right mouse button',
   鼠标中键: 'Middle mouse button',
+  鼠标左右键同按: 'Left + right mouse buttons',
   向上滚动: 'Scroll up',
   向下滚动: 'Scroll down',
   '布局已保存，下次启动游戏时生效。':
@@ -282,6 +283,7 @@ const english: Record<string, string> = {
   控件横向位置: 'Control horizontal position',
   控件纵向位置: 'Control vertical position',
   允许多点触控: 'Allow multitouch',
+  打开背包时显示: 'Show when inventory is open',
   摇杆用途: 'Joystick action',
   '轮盘动作 {number}': 'Radial action {number}',
   模组按键标识: 'Mod keybind ID',

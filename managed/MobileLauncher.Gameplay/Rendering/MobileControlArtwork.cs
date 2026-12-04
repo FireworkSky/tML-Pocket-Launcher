@@ -118,7 +118,7 @@ internal static class MobileControlArtwork
 	internal static string GetButtonBackground(MobileControlAction action) => action switch {
 		MobileControlAction.Jump or MobileControlAction.AimModeToggle or MobileControlAction.TargetLockToggle
 			or MobileControlAction.SmartCursor or MobileControlAction.ToggleGameControls or MobileControlAction.PerformanceDisplay or MobileControlAction.ShowKeyboard
-			or MobileControlAction.PreviousHotbarSlot or MobileControlAction.NextHotbarSlot => "PhoneTealCircle",
+			or MobileControlAction.PreviousHotbarSlot or MobileControlAction.NextHotbarSlot or MobileControlAction.MouseMiddle or MobileControlAction.MouseLeftAndRight => "PhoneTealCircle",
 		MobileControlAction.Grapple or MobileControlAction.Mount or MobileControlAction.QuickMount => "PhoneGreenCircle",
 		MobileControlAction.Interact or MobileControlAction.UseItem or MobileControlAction.Heal
 			or MobileControlAction.Mana or MobileControlAction.Buff or MobileControlAction.Unbound
@@ -141,6 +141,8 @@ internal static class MobileControlArtwork
 		MobileControlAction.SwapUseInteract => "PhoneSwapGlyph",
 		MobileControlAction.Interact => "PhoneInteractGlyph",
 		MobileControlAction.UseItem => "PhoneUseGlyph",
+		MobileControlAction.MouseMiddle => "MouseMiddleGlyph",
+		MobileControlAction.MouseLeftAndRight => "MouseLeftAndRightGlyph",
 		MobileControlAction.AutoSelect => "PhoneAutoSelectGlyph",
 		MobileControlAction.CycleUseProfile => "PhoneUseProfileGlyph",
 		MobileControlAction.Unbound => "PhoneUnboundGlyph",

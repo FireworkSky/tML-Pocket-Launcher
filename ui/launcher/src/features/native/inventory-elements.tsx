@@ -89,7 +89,7 @@ export function inventoryParts(
           'CoinAmmo' + (i + 50),
           i < 4 ? '钱币格 {number}' : '弹药格 {number}',
           (i % 4) + 1,
-          i < 4 ? 0 : 50,
+          i < 4 ? 0 : 46,
           (i % 4) * 50,
           44,
           'Slot',
@@ -416,12 +416,12 @@ export function InventoryContextArt({
       detail = surface(0, 0, w, h);
       break;
     case 'CoinAmmo':
-      w = 94;
+      w = 90;
       h = 194;
       detail = (
         <>
           {caption(22, -10, translate('钱币'))}
-          {caption(72, -10, translate('弹药'))}
+          {caption(68, -10, translate('弹药'))}
         </>
       );
       break;

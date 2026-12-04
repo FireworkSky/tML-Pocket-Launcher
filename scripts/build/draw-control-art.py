@@ -1082,12 +1082,12 @@ def main():
     if sizes.keys() != catalog.keys():
         raise ValueError("Every mobile sprite requires a drawing and its original dimensions")
 
-    # Extra artwork used only by the editor, including potion previews for
-    # desktop XNB formats that the Android preview decoder cannot decode.
-    for name in ("Category1", "Category3", "DepositAll", "LootAll", "CraftLock"):
+    # Additional inventory artwork and potion previews for desktop XNB formats
+    # that the Android preview decoder cannot decode.
+    for name in ("Category1", "Category3", "DepositAll", "LootAll", "CraftLock", "UnequipBag", "DefenseComplete"):
         sizes["MobileInventory/" + name] = [32, 32]
     sizes.update({f"Items/Item_{item}": [24, 28] for item in (28, 110, 2349)})
-    for name in ("KeyboardGlyph", "PerformanceGlyph", "TrackpadGlyph", "DirectTouchGlyph"):
+    for name in ("KeyboardGlyph", "PerformanceGlyph", "TrackpadGlyph", "DirectTouchGlyph", "MouseMiddleGlyph", "MouseLeftAndRightGlyph"):
         sizes["MobileControls/" + name] = [32, 32]
 
     svg = {}

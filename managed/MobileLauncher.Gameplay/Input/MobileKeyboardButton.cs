@@ -9,18 +9,17 @@ namespace MobileJoystick;
 internal static class MobileKeyboardButton
 {
     private static readonly List<MobileControlButton> buttons = new();
-    private static bool HiddenInInventory => MobileJoystickInput.InventoryGameplayControls
-        && !MobileChatSystem.IsOpen && !Main.drawingPlayerChat;
+    private static bool IsVisible(MobileControlButton button) => !Main.playerInventory
+        || (button.ShowInInventory ?? (!MobileJoystickInput.InventoryGameplayControls || MobileChatSystem.IsOpen || Main.drawingPlayerChat));
 
     internal static bool IsDedicated(MobileControlButton button) =>
         button.Action == MobileControlAction.ShowKeyboard ||
         button.Launcher?.Type == "button" && button.Launcher.String("keycode") == "ACTION_ShowKeyboard";
 
     internal static bool Hit(Vector2 normalized) {
-        if (HiddenInInventory) return false;
         Vector2 point = normalized * new Vector2(PlayerInput.RealScreenWidth, PlayerInput.RealScreenHeight);
         foreach (var button in buttons)
-            if (button.Contains(point)) return true;
+            if (IsVisible(button) && button.Contains(point)) return true;
         return false;
     }
 
@@ -29,7 +28,6 @@ internal static class MobileKeyboardButton
     internal static void Draw(SpriteBatch batch) {
         buttons.Clear();
         var config = MobileJoystickConfig.Instance;
-        if (HiddenInInventory) return;
         if (config?.EnableMobileControls != true || !config.EnableTouchInput || config.HideGameControls ||
             MobileJoystickInput.AutoHiddenForKeyboardMouse ||
             PlayerInput.UsingGamepad || !Main.hasFocus || MobileMenuSystem.UsesDirectEditorTouch) return;
@@ -45,9 +43,10 @@ internal static class MobileKeyboardButton
                 : control.Action != MobileControlAction.ShowKeyboard) continue;
             float radius = MobileJoystickLayout.GetCustomControlRadius(control, scale, height);
             Vector2 center = MobileJoystickLayout.GetCustomControlCenter(control, width, height, radius);
-            buttons.Add(new MobileControlButton(MobileControlAction.ShowKeyboard, control.TextureName,
+            var button = new MobileControlButton(MobileControlAction.ShowKeyboard, control.TextureName,
                 center, radius, control.Id, launcher: launcher, dimensions: launcher?.Dimensions(height, control.Size) ?? default,
-                customTexture: control.CustomTexture));
+                customTexture: control.CustomTexture, showInInventory: control.ShowInInventory);
+            if (IsVisible(button)) buttons.Add(button);
         }
         if (buttons.Count == 0) return;
         batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,

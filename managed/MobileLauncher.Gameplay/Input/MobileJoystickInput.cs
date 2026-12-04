@@ -55,7 +55,9 @@ public enum MobileControlAction
 	PerformanceDisplay,
 	ShowKeyboard,
 	PreviousHotbarSlot,
-	NextHotbarSlot
+	NextHotbarSlot,
+	MouseMiddle,
+	MouseLeftAndRight
 }
 
 internal readonly struct MobileControlButton
@@ -63,7 +65,7 @@ internal readonly struct MobileControlButton
 	public MobileControlButton(MobileControlAction action, string textureName, Vector2 center, float radius,
 		string id = null, bool multitouch = true, IReadOnlyList<MobileControlAction> radialActions = null, string modKeybind = null, IReadOnlyList<string> radialModKeybinds = null,
 		MobileLauncherControl launcher = null, Vector2 dimensions = default, string keyboardKey = null, IReadOnlyList<string> radialKeyboardKeys = null,
-		string customTexture = null, MobileLauncherControl appearance = null, string name = null)
+		string customTexture = null, MobileLauncherControl appearance = null, string name = null, bool? showInInventory = null)
 	{
 		Action = action;
 		TextureName = textureName;
@@ -74,6 +76,7 @@ internal readonly struct MobileControlButton
 		Radius = radius;
 		Id = id;
 		Multitouch = multitouch;
+		ShowInInventory = showInInventory;
 		RadialActions = radialActions;
 		ModKeybind = modKeybind;
 		RadialModKeybinds = radialModKeybinds;
@@ -97,6 +100,7 @@ internal readonly struct MobileControlButton
 	public string Id { get; }
 
 	public bool Multitouch { get; }
+	public bool? ShowInInventory { get; }
 
 	public IReadOnlyList<MobileControlAction> RadialActions { get; }
 
@@ -114,7 +118,7 @@ internal readonly struct MobileControlButton
 		: Vector2.DistanceSquared(point, Center) <= Radius * Radius;
 }
 
-internal readonly record struct MobileControlStick(string Id, MobileJoystickRole Role, Vector2 Center, float Radius, string TextureName = null, string CustomTexture = null, MobileLauncherControl Appearance = null);
+internal readonly record struct MobileControlStick(string Id, MobileJoystickRole Role, Vector2 Center, float Radius, string TextureName = null, string CustomTexture = null, MobileLauncherControl Appearance = null, bool? ShowInInventory = null);
 
 internal readonly struct MobileControlLayout
 {
@@ -268,6 +272,7 @@ internal static partial class MobileJoystickInput
 		ResetLauncherControls();
 		parkedCursor = null;
 		gameplayUseWasDown = false;
+		MobileMouseButtons.Reset();
 		MobileWorldInteraction.Reset();
 		ResetInteractAim();
 		MobileModKeybinds.Reset();
@@ -317,14 +322,25 @@ internal static partial class MobileJoystickInput
 	private static readonly HashSet<string> lowerHudButtonIds = lowerHudActions
 		.Select(action => "button-" + action).ToHashSet(StringComparer.Ordinal);
 
-	internal static bool ShowOnInventoryOverlay(MobileControlButton button)
+	private static bool DefaultInventoryButtonVisibility(string id, MobileControlAction action, bool mobileInventory)
+		=> id == null ? lowerHudActions.Contains(action) || action == MobileControlAction.Inventory && !mobileInventory
+			: lowerHudButtonIds.Contains(id) || id == "button-Inventory" && !mobileInventory;
+
+	private static bool DefaultInventoryStickVisibility(string id)
+		=> id is null or "joystick-move" or "joystick-aim";
+
+	internal static bool InventoryVisibilitySetting(MobileCustomControl control)
 	{
-		if (ControlsHidden) return false;
-		if (button.Id == null) return lowerHudActions.Contains(button.Action)
-			|| button.Action == MobileControlAction.Inventory && !MobileInventorySystem.Active;
-		return lowerHudButtonIds.Contains(button.Id)
-			|| button.Id == "button-Inventory" && !MobileInventorySystem.Active;
+		if (control.ShowInInventory is bool visible) return visible;
+		if (control.Kind == MobileCustomControlKind.Joystick && control.Launcher == null && control.JoystickRole != MobileJoystickRole.Grapple)
+			return DefaultInventoryStickVisibility(control.Id);
+		return DefaultInventoryButtonVisibility(control.Id, control.Action, MobileInventorySystem.Enabled);
 	}
+
+	internal static bool ShowOnInventoryOverlay(MobileControlButton button)
+		=> !ControlsHidden && !MobileKeyboardButton.IsDedicated(button)
+			&& (button.Launcher?.Flag("isVisible", true) ?? true)
+			&& (button.ShowInInventory ?? DefaultInventoryButtonVisibility(button.Id, button.Action, MobileInventorySystem.Active));
 
 	internal static bool IsButtonAvailable(MobileControlButton button)
 	{
@@ -342,7 +358,7 @@ internal static partial class MobileJoystickInput
 	internal static bool IsStickAvailable(MobileControlStick stick)
 	{
 		if (ControlsHidden || stick.Radius <= 0f) return false;
-		if (InventoryGameplayControls) return stick.Id is null or "joystick-move" or "joystick-aim";
+		if (InventoryGameplayControls) return stick.ShowInInventory ?? DefaultInventoryStickVisibility(stick.Id);
 		// A panel opened during an existing drag must not cancel that finger.
 		if (stick.Role == MobileJoystickRole.Move && joystickFingerId != int.MinValue && activeMoveStick == stick
 			|| stick.Role == MobileJoystickRole.Aim && attackFingerId != int.MinValue && activeAimStick == stick) return true;
@@ -557,8 +573,9 @@ internal static partial class MobileJoystickInput
 			: MobileJoystickLayout.CreateControlsLayout(config, PlayerInput.RealScreenWidth, PlayerInput.RealScreenHeight);
 		if (!ControlsHidden || layout.Buttons.Any(IsControlVisibilityToggle)) return layout;
 		MobileHotbarLayout hotbar = MobileJoystickLayout.CreateHotbarLayout(config);
-		float radius = hotbar.SettingsButton.Width * .5f;
-		MobileControlButton restore = new(MobileControlAction.ToggleGameControls, "Settings", hotbar.SettingsButton.Center.ToVector2(), radius);
+		Rectangle restoreBounds = hotbar.SettingsButton;
+		if (restoreBounds.IsEmpty) restoreBounds = hotbar.GetSlot(0);
+		MobileControlButton restore = new(MobileControlAction.ToggleGameControls, "Settings", restoreBounds.Center.ToVector2(), restoreBounds.Width * .5f);
 		return new MobileControlLayout(layout.JoystickCenter, layout.JoystickRadius, layout.AttackCenter, layout.AttackRadius,
 			layout.Buttons.Append(restore).ToArray(), layout.Scale, layout.Sticks);
 	}

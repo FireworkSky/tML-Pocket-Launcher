@@ -26,16 +26,36 @@ public partial class MobileInventorySystem
 
 	private void DrawGlyph(SpriteBatch batch, string key, Rectangle bounds, Color tint, float fit)
 	{
-		if (DrawMaterialOverride(batch, key, bounds, tint, fit)) return;
+		bool hidden = key == "VisibilityOff";
+		if (DrawMaterialOverride(batch, key, bounds, tint, fit)) {
+			if (hidden) DrawVisibilitySlash(batch, bounds, tint, fit);
+			return;
+		}
+		if (hidden) key = "VisibilityOn";
 		if (key is "Category1" or "Category3") {
 			int type = key == "Category1" ? ItemID.WoodenChair : ItemID.RegenerationPotion;
 			MobileJoystickSystem.DrawItemIcon(batch, ContentSamples.ItemsByType[type], bounds.Center.ToVector2(), Math.Min(bounds.Width, bounds.Height) * fit, tint);
 			return;
 		}
-		Texture2D icon = OriginalTexture(key);
+		Texture2D icon = key == "Defense" ? NativeDefenseShield : OriginalTexture(key);
 		if (icon == null) return;
 		float scale = Math.Min(bounds.Width, bounds.Height) * fit / Math.Max(icon.Width, icon.Height);
 		batch.Draw(icon, bounds.Center.ToVector2(), null, tint, 0f, icon.Size() * .5f, scale, SpriteEffects.None, 0f);
+		if (hidden) DrawVisibilitySlash(batch, bounds, tint, fit);
+	}
+
+	private static void DrawVisibilitySlash(SpriteBatch batch, Rectangle bounds, Color tint, float fit)
+	{
+		float size = Math.Min(bounds.Width, bounds.Height) * fit;
+		float thickness = Math.Max(1f, size * .095f);
+		Vector2 center = bounds.Center.ToVector2();
+		Texture2D pixel = TextureAssets.MagicPixel.Value;
+		Rectangle source = new(0, 0, 1, 1);
+		Vector2 origin = new(.5f, .5f);
+		batch.Draw(pixel, center, source, new Color(66, 16, 23) * (tint.A / 255f), -MathHelper.PiOver4,
+			origin, new Vector2(size * .95f, thickness + 1f), SpriteEffects.None, 0f);
+		batch.Draw(pixel, center, source, new Color(242, 53, 64) * (tint.A / 255f), -MathHelper.PiOver4,
+			origin, new Vector2(size * .9f, thickness), SpriteEffects.None, 0f);
 	}
 
 	private void InventorySurface(Rectangle bounds, string material, Color color)
@@ -77,7 +97,7 @@ public partial class MobileInventorySystem
 	private bool DrawElement(InventoryElement element, Color tint, string material)
 	{
 		if (element.Id == null) return false;
-		if (editorRendering) editorElements?.Add(new(element.Id, element.Bounds, material));
+		if (editorRendering) editorElements?.Add(new(element.Id, element.Bounds, material, element.Panel));
 		else RecordHitArea(element.Bounds);
 		return TextureProfile?.InventoryElementTextures?.TryGetValue(element.Id, out var png) == true
 			&& CustomControlTextures.Draw(Main.spriteBatch, png, element.Bounds.Center.ToVector2(), element.Bounds.Size(), tint, stretch: true);
@@ -143,6 +163,9 @@ public partial class MobileInventorySystem
 	private void DrawCraftCategoryGlyph(int category, Rectangle bounds, Color color)
 		=> InventoryGlyph("Category" + category, bounds, color, .76f);
 
+	// Terraria.Main.DrawDefenseCounter uses Extra_58 and the MouseText font.
+	private static Texture2D NativeDefenseShield => TextureAssets.Extra[58].Value;
+
 	private void DrawLoadoutButton()
 	{
 		Player player = Main.LocalPlayer;
@@ -154,10 +177,12 @@ public partial class MobileInventorySystem
 		if (Click(bounds)) player.TrySwitchingLoadout((player.CurrentLoadoutIndex + 1) % player.Loadouts.Length);
 		var defense = layout.Defense;
 		if (!DrawElement(defense, Color.White, "Defense")) InventoryGlyph("Defense", defense, Color.White, 1f);
-		// Keep the numeric outline inside the shield, even for three-digit modded defense.
-		Rectangle defenseLabel = defense.Bounds;
-		int inset = Math.Max(1, defenseLabel.Width / 6);
-		defenseLabel.Inflate(-inset, 0);
-		Text(player.statDefense.ToString(), defenseLabel, .9f);
+		Texture2D shield = NativeDefenseShield;
+		var font = FontAssets.MouseText.Value;
+		string value = player.statDefense.ToString();
+		float scale = Math.Min(defense.Bounds.Width, defense.Bounds.Height) / (float)Math.Max(shield.Width, shield.Height);
+		Vector2 position = defense.Bounds.Center.ToVector2() - font.MeasureString(value) * (.5f * scale);
+		Terraria.UI.Chat.ChatManager.DrawColorCodedStringWithShadow(Main.spriteBatch, font, value, position,
+			Color.White, 0f, Vector2.Zero, new Vector2(scale), -1f, 2f);
 	}
 }

@@ -14,7 +14,7 @@ namespace MobileJoystick;
 public partial class MobileInventorySystem
 {
 	private static readonly FieldInfo InfoDisplaysField = typeof(InfoDisplayLoader).GetField("InfoDisplays", BindingFlags.Static | BindingFlags.NonPublic);
-	private const int InfoColumns = 6, InfoPageSize = 12;
+	private const int InfoColumns = 3, InfoRows = 3, InfoPageSize = InfoColumns * InfoRows;
 	private bool infoPanelOpen;
 	private int infoPage;
 	private static List<InfoDisplay> ActiveInfoDisplays() => InfoDisplaysField?.GetValue(null) is IEnumerable<InfoDisplay> displays
@@ -22,10 +22,38 @@ public partial class MobileInventorySystem
 
 	internal static bool HasVisibleWorldInfo => ActiveInfoDisplays().Any(info => (uint)info.Type < Main.LocalPlayer.hideInfo.Length && !Main.LocalPlayer.hideInfo[info.Type]);
 
+	// Stepped corners keep the phone's rim crisp at different inventory scales.
+	private static void InfoPlate(Rectangle bounds, Color color, int corner)
+	{
+		if (bounds.Width < 1 || bounds.Height < 1) return;
+		corner = Math.Clamp(corner, 0, Math.Min(bounds.Width, bounds.Height) / 3);
+		Texture2D pixel = TextureAssets.MagicPixel.Value;
+		if (corner == 0) { Main.spriteBatch.Draw(pixel, bounds, color); return; }
+		var cap = new Rectangle(bounds.X + corner, bounds.Y, bounds.Width - 2 * corner, corner);
+		Main.spriteBatch.Draw(pixel, cap, color);
+		Main.spriteBatch.Draw(pixel, new Rectangle(bounds.X, bounds.Y + corner, bounds.Width, bounds.Height - 2 * corner), color);
+		cap.Y = bounds.Bottom - corner;
+		Main.spriteBatch.Draw(pixel, cap, color);
+	}
+
+	private static void InfoFrame(Rectangle bounds, Color rim, Color fill, int edge)
+	{
+		InfoPlate(bounds, new Color(23, 29, 48), edge * 2);
+		bounds.Inflate(-edge, -edge);
+		InfoPlate(bounds, rim, edge);
+		bounds.Inflate(-edge, -edge);
+		InfoPlate(bounds, fill, edge);
+	}
+
+	private static readonly Color InfoHighlight = new(132, 211, 196);
+	private static readonly Color InfoMuted = new(89, 104, 131);
+
 	private void DrawInfoPhone()
 	{
 		var phone = layout.InfoPhone;
-		InventoryButtonSurface(phone, infoPanelOpen ? "ToolSelected" : "SlotGreen", Color.White * .9f);
+		int edge = Math.Max(1, Math.Min(phone.Bounds.Width, phone.Bounds.Height) / 26);
+		InfoFrame(phone, infoPanelOpen ? InfoHighlight : InfoMuted,
+			infoPanelOpen ? new Color(47, 96, 101) : new Color(49, 66, 85), edge);
 		if (!DrawElement(phone, Color.White, "InfoPhone"))
 			MobileJoystickSystem.DrawItemIcon(Main.spriteBatch, ContentSamples.ItemsByType[ItemID.CellPhone], phone.Bounds.Center.ToVector2(),
 				Math.Min(phone.Bounds.Width, phone.Bounds.Height) * .8f, Color.White);
@@ -40,33 +68,55 @@ public partial class MobileInventorySystem
 	{
 		var element = layout.InfoPanel;
 		Rectangle panel = element;
-		if (!DrawElement(element, Color.White, "Tool")) InventoryFrame(panel, "Tool", Color.White);
-		// All cells move and scale with the panel, including their touch targets.
-		Rectangle Cell(int x, int y, int w = 1) {
-			int left = panel.Left + panel.Width * x / InfoColumns, top = panel.Top + panel.Height * y / 3;
-			int gap = Math.Max(1, Math.Min(panel.Width / InfoColumns, panel.Height / 3) / 14);
-			return new Rectangle(left + gap, top + gap, Math.Max(1, panel.Left + panel.Width * (x + w) / InfoColumns - left - 2 * gap),
-				Math.Max(1, panel.Top + panel.Height * (y + 1) / 3 - top - 2 * gap));
-		}
+		int edge = Math.Max(1, Math.Min(panel.Width, panel.Height) / 84);
+		if (!DrawElement(element, Color.White, "Tool"))
+			InfoFrame(panel, new Color(100, 151, 158), new Color(32, 45, 62), edge);
 		var active = ActiveInfoDisplays();
 		bool[] hidden = Main.LocalPlayer.hideInfo;
 		active.RemoveAll(info => (uint)info.Type >= hidden.Length);
 		int pages = Math.Max(1, (active.Count + InfoPageSize - 1) / InfoPageSize);
 		infoPage = Math.Clamp(infoPage, 0, pages - 1);
-		Text(T("LayoutInfoDisplays"), Cell(0, 0, pages > 1 ? 4 : 5));
-		if (pages > 1 && TextButton(Cell(4, 0), $"{infoPage + 1}/{pages} >")) infoPage = (infoPage + 1) % pages;
-		if (TextButton(Cell(5, 0), T("Close"))) { infoPanelOpen = false; return; }
-		if (active.Count == 0) Text(T("InfoPhoneEmpty"), Cell(0, 1, InfoColumns));
-		for (int i = 0; i < InfoPageSize && infoPage * InfoPageSize + i < active.Count; i++) {
-			var info = active[infoPage * InfoPageSize + i];
-			Rectangle r = Cell(i % InfoColumns, 1 + i / InfoColumns);
+
+		// Keep three square rows even when a mod adds enough information to need a page button.
+		int margin = 3 * edge;
+		int gap = 2 * edge;
+		int footerHeight = pages > 1 ? Math.Max(1, panel.Height / 6) : 0;
+		int cell = Math.Min((panel.Width - 2 * margin - (InfoColumns - 1) * gap) / InfoColumns,
+			(panel.Height - 2 * margin - footerHeight - (InfoRows - 1) * gap) / InfoRows);
+		if (cell < 1) return;
+		int pitch = cell + gap;
+		int gridWidth = pitch * InfoColumns - gap;
+		int left = panel.Left + (panel.Width - gridWidth) / 2;
+		int top = panel.Top + (panel.Height - footerHeight - (pitch * InfoRows - gap)) / 2;
+		int firstIndex = infoPage * InfoPageSize;
+		for (int i = 0; i < InfoPageSize; i++) {
+			Rectangle r = new(left + i % InfoColumns * pitch, top + i / InfoColumns * pitch, cell, cell);
+			if (firstIndex + i >= active.Count) {
+				InfoFrame(r, new Color(55, 68, 88), new Color(42, 54, 72), edge);
+				continue;
+			}
+			var info = active[firstIndex + i];
 			bool off = hidden[info.Type];
-			InventoryButtonSurface(r, off ? "Tool" : "ToolSelected", Color.White * (off ? .65f : .94f));
+			bool pressed = pointerDown && Hover(r);
+			InfoFrame(r, pressed ? Color.Wheat : off ? InfoMuted : InfoHighlight,
+				off ? new Color(52, 63, 82) : new Color(51, 89, 97), edge);
 			Texture2D icon = ModContent.Request<Texture2D>(info.Texture).Value;
-			float size = Math.Min(r.Width, r.Height) * .74f / Math.Max(icon.Width, icon.Height);
+			float size = r.Width * .70f / Math.Max(icon.Width, icon.Height);
 			Main.spriteBatch.Draw(icon, r.Center.ToVector2(), null, off ? Color.Gray : Color.White, 0, icon.Size() / 2, size, SpriteEffects.None, 0);
+			int eyeSize = Math.Max(1, r.Width / 3);
+			var eye = new Rectangle(r.Right - eyeSize - edge, r.Top + edge, eyeSize, eyeSize);
+			InfoPlate(eye, off ? new Color(45, 43, 58) : new Color(36, 63, 71), edge);
+			InventoryGlyph(off ? "VisibilityOff" : "VisibilityOn", eye, Color.White, .85f);
 			Tooltip(r, info.DisplayName.Value + (off ? T("HiddenSuffix") : T("ShownSuffix")));
 			if (Click(r)) hidden[info.Type] = !off;
+		}
+		if (active.Count == 0)
+			Text(T("InfoPhoneEmpty"), new Rectangle(left, top + pitch, gridWidth, cell));
+		if (pages > 1) {
+			Rectangle next = new(left, panel.Bottom - margin - footerHeight + edge, gridWidth, Math.Max(1, footerHeight - edge));
+			InfoFrame(next, InfoMuted, new Color(43, 62, 80), edge);
+			Text($"{infoPage + 1}/{pages}  ›", next, .75f);
+			if (Click(next)) infoPage = (infoPage + 1) % pages;
 		}
 	}
 }

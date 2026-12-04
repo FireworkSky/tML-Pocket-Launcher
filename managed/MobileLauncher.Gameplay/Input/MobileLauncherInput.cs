@@ -194,6 +194,7 @@ internal static partial class MobileJoystickInput
 		if (key?.StartsWith("ACTION_", StringComparison.Ordinal) == true && Enum.TryParse(key[7..], out MobileControlAction action)) { if (action != MobileControlAction.Unbound) CurrentActions.Add(action); return; }
 		if (key?.StartsWith("TRIGGER_", StringComparison.Ordinal) == true) { HoldLauncherTrigger(key[8..]); return; }
 		if (key == "KEYBOARD_ESCAPE") { CurrentActions.Add(MobileControlAction.Settings); return; }
+		if (key == "MOUSE_MIDDLE") CurrentActions.Add(MobileControlAction.MouseMiddle);
 		foreach (string trigger in LauncherControlBindings.Resolve(key)) HoldLauncherTrigger(trigger);
 	}
 	private static void HoldLauncherTrigger(string trigger)
