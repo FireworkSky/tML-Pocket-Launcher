@@ -369,21 +369,19 @@ index 456137d..8dac772 100644
  
  	SDL_DestroyMutex(renderer->commandsLock);
  	SDL_DestroyMutex(renderer->disposeTexturesLock);
-@@ -4303,11 +4312,15 @@ static uint8_t TryUploadAstc(
+@@ -4303,11 +4312,14 @@ static uint8_t TryUploadAstc(
  	);
  	if (!original) return 0;
  
 -	for (int i = 0; i < 8 && renderer->astcGetError() != 0; ++i) {}
-+	const uint8_t verifyAstc = !renderer->loggedAstcUpload;
-+	if (verifyAstc)
++	if (!renderer->loggedAstcUpload)
 +	{
 +		for (int i = 0; i < 8 && renderer->astcGetError() != 0; ++i) {}
 +	}
  	renderer->glCompressedTexImage2D(GL_TEXTURE_2D, 0, TML_GL_COMPRESSED_RGBA_ASTC_6x6,
  		texture->twod.width, texture->twod.height, 0, (GLsizei) blockSize, blocks);
  	TmlAstc_FreeBlocks(blocks);
--	if (renderer->astcGetError() != 0)
-+	if (verifyAstc && renderer->astcGetError() != 0)
+ 	if (renderer->astcGetError() != 0)
  	{
  		TmlAstc_FreeOriginal(original);
  		return 0;
@@ -557,7 +555,7 @@ index 456137d..8dac772 100644
  static void OPENGL_ApplyEffect(
  	FNA3D_Renderer *driverData,
  	FNA3D_Effect *effect,
-@@ -5738,21 +5907,53 @@ static void OPENGL_ApplyEffect(
+@@ -5738,21 +5907,58 @@ static void OPENGL_ApplyEffect(
  		renderer->perfTotalApplyEffectCalls += 1;
  	}
  
@@ -598,6 +596,11 @@ index 456137d..8dac772 100644
 +					renderer->lastAppliedEffectValid = 0;
 +				}
 +			}
++			else
++			{
++				OPENGL_INTERNAL_CaptureEffectParamSnapshot(renderer, effectData);
++			}
++			renderer->effectApplied = 1;
  			MOJOSHADER_effectCommitChanges(
  				renderer->currentEffect
  			);
@@ -702,7 +705,7 @@ index e206c5b..09ecd18 100644
  	transferOffset = renderer->textureUploadBufferOffset;
  
 -	if (dataLength >= TRANSFER_BUFFER_SIZE)
-+	if (dataLength >= TEXTURE_TRANSFER_BUFFER_SIZE)
++	if (dataLength > TEXTURE_TRANSFER_BUFFER_SIZE)
  	{
  		/* Upload is too big, create a temporary transfer buffer */
  		transferBufferCreateInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
@@ -711,7 +714,7 @@ index e206c5b..09ecd18 100644
  	}
  	else if (
 -		renderer->textureUploadBufferOffset + dataLength >= TRANSFER_BUFFER_SIZE
-+		renderer->textureUploadBufferOffset + dataLength >= TEXTURE_TRANSFER_BUFFER_SIZE
++		renderer->textureUploadBufferOffset + dataLength > TEXTURE_TRANSFER_BUFFER_SIZE
  	) {
  		if (renderer->textureUploadCycleCount < MAX_UPLOAD_CYCLE_COUNT)
  		{
@@ -720,7 +723,7 @@ index e206c5b..09ecd18 100644
  	uint8_t *dst;
  
 -	if (dataLength >= TRANSFER_BUFFER_SIZE)
-+	if (dataLength >= BUFFER_TRANSFER_BUFFER_SIZE)
++	if (dataLength > BUFFER_TRANSFER_BUFFER_SIZE)
  	{
  		/* Upload is too big, create a temporary transfer buffer */
  		transferBufferCreateInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
@@ -729,7 +732,7 @@ index e206c5b..09ecd18 100644
  	{
  		if (
 -			renderer->bufferUploadBufferOffset + dataLength >= TRANSFER_BUFFER_SIZE
-+			renderer->bufferUploadBufferOffset + dataLength >= BUFFER_TRANSFER_BUFFER_SIZE
++			renderer->bufferUploadBufferOffset + dataLength > BUFFER_TRANSFER_BUFFER_SIZE
  		) {
  			if (renderer->bufferUploadCycleCount < MAX_UPLOAD_CYCLE_COUNT)
  			{
