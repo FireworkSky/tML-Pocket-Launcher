@@ -212,7 +212,7 @@ class GameOverlay(
         }
         channel?.invoke(JSONObject().apply {
             put("theme", theme)
-            put("skin", appearance.optString("themeStyle", "tml"))
+            put("skin", appearance.optString("themeStyle", "liquid"))
             put("language", strings.resources.configuration.locales[0].toLanguageTag())
             put("motion", motion)
             put("keyboardInset", if (showingTextPrompt) keyboardInset / resources.displayMetrics.density else 0)

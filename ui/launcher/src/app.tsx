@@ -1,7 +1,7 @@
-import { LensStage } from './components/lens-stage';
+import { LiquidBackdrop, LiquidGlass } from './components/liquid-glass-surface';
 import { WallpaperVideo } from './components/wallpaper-video';
 import { useTranslation } from './i18n';
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   BottomNavigation,
   BottomNavigationHighlight,
@@ -69,7 +69,7 @@ export function App() {
         className={`app-shell ${state.preferences.background === 'video' ? 'has-video-wallpaper' : ''} ${nativeWorkspace ? 'has-native-workspace' : ''} ${isResourceWorkspace(nativeWorkspace) ? 'resource-workspace' : ''}`}
       >
         {state.preferences.background === 'video' && <WallpaperVideo />}
-        {state.preferences.themeStyle === 'liquid' && state.preferences.background !== 'video' && <LensStage prefs={state.preferences} />}
+        <LiquidBackdrop />
         <Navigation />
         <main className={`main ${nativeWorkspace ? 'native-workspace' : ''}`}>
           <Header />
@@ -110,42 +110,70 @@ function Navigation() {
           : { ...item, label: pageNames[item.id], open: () => navigate(item.id) },
       );
   const rail = useRef<HTMLElement>(null);
-  const press = useRef<Animation | null>(null);
-  const releaseLens = () => {
-    const lens = rail.current?.querySelector<HTMLElement>('.nav-lens');
-    if (!lens || !press.current) return;
-    const scale = getComputedStyle(lens).scale;
-    press.current.cancel();
-    press.current = lens.animate([{ scale: scale === 'none' ? '1' : scale }, { scale: '1' }], {
-      duration: 190, easing: 'cubic-bezier(.18,.8,.24,1)',
-    });
-    const current = press.current;
-    current.onfinish = () => { if (press.current === current) press.current = null; };
-  };
+  const [portrait, setPortrait] = useState(() =>
+    typeof matchMedia === 'function' ? matchMedia('(max-width:480px)').matches : false,
+  );
+  const [held, setHeld] = useState(false);
+  const dragging = useRef(false);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const activeRef = useRef(activeItem);
+  activeRef.current = activeItem;
+  useEffect(() => {
+    const media = matchMedia('(max-width:480px)');
+    const sync = () => setPortrait(media.matches);
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
   useLayoutEffect(() => {
-    const cancel = () => { press.current?.cancel(); press.current = null; };
-    window.addEventListener('pointerup', releaseLens);
-    window.addEventListener('pointercancel', cancel);
-    window.addEventListener('blur', cancel);
-    return () => {
-      cancel();
-      window.removeEventListener('pointerup', releaseLens);
-      window.removeEventListener('pointercancel', cancel);
-      window.removeEventListener('blur', cancel);
+    const end = () => {
+      dragging.current = false;
+      setHeld(false);
     };
-  }, [motionEnabled, state.preferences.themeStyle]);
+    const move = (event: PointerEvent) => {
+      if (!dragging.current || state.preferences.themeStyle !== 'liquid') return;
+      const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('.nav-item');
+      if (!target || !rail.current?.contains(target)) return;
+      const id = target.dataset.page || target.dataset.resourcePage;
+      if (id && id !== activeRef.current) itemsRef.current.find((item) => item.id === id)?.open();
+    };
+    window.addEventListener('pointermove', move, { passive: true });
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    window.addEventListener('blur', end);
+    return () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      window.removeEventListener('blur', end);
+    };
+  }, [state.preferences.themeStyle]);
   return (
-    <aside className="sidebar" ref={rail} onPointerDown={(event) => {
-      if (!event.isPrimary || event.button !== 0 || !motionEnabled || state.preferences.themeStyle !== 'liquid'
-          || !(event.target instanceof Element) || !event.target.closest('.nav-item')) return;
-      const lens = rail.current?.querySelector<HTMLElement>('.nav-lens');
-      if (!lens || !lens.animate) return;
-      const from = getComputedStyle(lens).scale;
-      press.current?.cancel();
-      press.current = lens.animate([{ scale: from === 'none' ? '1' : from }, { scale: '.965 1.045' }], {
-        duration: 90, easing: 'ease-out', fill: 'forwards',
-      });
-    }}>
+    <aside
+      className="sidebar"
+      data-held={held ? 'true' : undefined}
+      ref={rail}
+      onPointerDown={(event) => {
+        if (
+          !event.isPrimary ||
+          event.button !== 0 ||
+          state.preferences.themeStyle !== 'liquid' ||
+          !(event.target instanceof Element) ||
+          !event.target.closest('.nav-item')
+        )
+          return;
+        dragging.current = true;
+        setHeld(true);
+      }}
+    >
+      <LiquidGlass
+        shape={portrait ? 'capsule' : 'rect'}
+        radius={28}
+        interactive={portrait}
+        className="nav-glass-shell"
+        data-glass-role="tab-bar"
+      >
+        <div className="nav-glass-inner">
       <a
         className="brand"
         href="#home"
@@ -168,7 +196,7 @@ function Navigation() {
             mode="parent"
             hover={false}
             transition={!motionEnabled ? { duration: 0 } : state.preferences.themeStyle === 'liquid'
-              ? { type: 'spring', stiffness: 510, damping: 41, mass: .85 }
+              ? { type: 'spring', stiffness: 460, damping: 36, mass: .82 }
               : { type: 'tween', duration: .24, ease: [.22, .72, .25, 1] }}
             className="nav-lens animate-nav-lens"
           >
@@ -219,6 +247,8 @@ function Navigation() {
           <span className="online-dot" /> {t('本地工作空间')} <span>v0.1</span>
         </div>
       </div>
+        </div>
+      </LiquidGlass>
     </aside>
   );
 }
@@ -259,16 +289,33 @@ function Header() {
   return (
     <header className="topbar">
       {nativeWorkspace && nativeWorkspace !== 'control-packs' && (
-        <Button className="workspace-back" aria-label={t('返回上一页')} onClick={closeWorkspace}>
-          <Icon name="arrow" />
-        </Button>
+        <LiquidGlass shape="capsule" interactive className="topbar-glass-circle">
+          <Button className="workspace-back" aria-label={t('返回上一页')} onClick={closeWorkspace}>
+            <Icon name="arrow" />
+          </Button>
+        </LiquidGlass>
       )}
       {resource && (
-        <IconButton symbol="house" label={t('返回首页')} onClick={() => navigate('home')} />
+        <LiquidGlass shape="capsule" interactive className="topbar-glass-circle">
+          <IconButton symbol="house" label={t('返回首页')} onClick={() => navigate('home')} />
+        </LiquidGlass>
       )}
-      <h1 className="screen-title" id="screen-title">
-        {pageTitle}
-      </h1>
+      {state.preferences.themeStyle === 'liquid' ? (
+        <LiquidGlass
+          shape="capsule"
+          interactive={false}
+          className="topbar-glass-title"
+          data-glass-role="top-title"
+        >
+          <h1 className="screen-title" id="screen-title">
+            {pageTitle}
+          </h1>
+        </LiquidGlass>
+      ) : (
+        <h1 className="screen-title" id="screen-title">
+          {pageTitle}
+        </h1>
+      )}
       {!nativeWorkspace && state.page === 'home' && state.preferences.themeStyle === 'tml' && (
         <img
           className="tml-wordmark"
@@ -279,7 +326,9 @@ function Header() {
         />
       )}
       <div className="page-tabs" id="page-tabs" />
-      {nativeWorkspace !== 'control-packs' && <div className="topbar-actions">
+      {nativeWorkspace !== 'control-packs' && (
+        <LiquidGlass shape="capsule" interactive className="topbar-glass-actions" data-glass-role="top-actions">
+        <div className="topbar-actions">
         <span id="screen-action">
           {primary && (
             <Button
@@ -372,7 +421,9 @@ function Header() {
             onClick={() => navigate('settings')}
           />
         )}
-      </div>}
+      </div>
+        </LiquidGlass>
+      )}
     </header>
   );
 }
@@ -480,6 +531,8 @@ function LaunchDock() {
   };
   return (
     <aside className="game-dock" aria-label={t('当前游戏与启动操作')}>
+      <LiquidGlass shape="rect" radius={28} className="game-dock-glass" data-glass-role="dock">
+        <div className="game-dock-inner">
       <Button className="dock-account" data-action="accounts" onClick={openGameSources}>
         <span className="dock-avatar">
           {nativeMode ? (
@@ -530,6 +583,7 @@ function LaunchDock() {
           <Icon name="chevron" />
         </Button>
         <div className="launch-group">
+          <LiquidGlass shape="capsule" prominent interactive className="launch-cta-glass">
           <button
             type="button"
             className="launch-button"
@@ -559,12 +613,15 @@ function LaunchDock() {
             <Icon name="play" />
             <span>{ready ? t('启动游戏') : t('准备游戏')}</span>
           </button>
+          </LiquidGlass>
         </div>
         <Button className="launch-utility" data-action="logs" onClick={() => showInfo('logs')}>
           <Icon name="file" />
           <span>{t('启动日志')}</span>
         </Button>
       </footer>
+        </div>
+      </LiquidGlass>
     </aside>
   );
 }

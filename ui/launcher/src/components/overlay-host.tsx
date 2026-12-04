@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Dialog } from 'radix-ui';
 import '../styles/overlay-motion.css';
 import { IconButton } from './ui';
+import { LiquidGlass } from './liquid-glass-surface';
 import { useLauncher } from '../state/launcher';
 import { NativeDownloadsPage } from '../features/native/steam/downloads';
 
@@ -71,6 +72,14 @@ export function OverlayHost() {
               returnFocus.current.focus({ preventScroll: true });
           }}
         >
+          <LiquidGlass
+            shape="rect"
+            radius={28}
+            className="dialog-glass-shell"
+            data-glass-role="sheet"
+          >
+          <div className="dialog-glass-inner">
+          {dialog.drawer && portrait && <div className="sheet-grabber" aria-hidden="true" />}
           <div className="dialog-header">
             <Dialog.Title id="dialog-title">{dialog.title}</Dialog.Title>
             {dialog.surface === 'files' && (
@@ -95,6 +104,8 @@ export function OverlayHost() {
               {t('交互原型 · 示例流程，不会发起实际登录或下载。')}
             </div>
           )}
+          </div>
+          </LiquidGlass>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

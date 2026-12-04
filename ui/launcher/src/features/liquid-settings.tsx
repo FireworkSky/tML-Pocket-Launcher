@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Slider } from '../components/form-controls';
-import { Button, Icon } from '../components/ui';
+import { Button, Icon, Switch } from '../components/ui';
 import { useTranslation } from '../i18n';
 import { useWorkspaceActions } from './home';
 import { TintPalette } from './tint-palette';
@@ -113,35 +113,51 @@ export function LiquidSettings() {
           }}
         >
           <strong>{title}</strong>
+          <div className="liquid-variant-group" role="group" aria-label={t('玻璃材质')}>
+            {(
+              [
+                ['regular', '标准玻璃'],
+                ['clear', '晶透玻璃'],
+              ] as const
+            ).map(([variant, label]) => (
+              <Button
+                key={variant}
+                className={`liquid-variant-choice ${prefs.liquidVariant === variant ? 'active' : ''}`}
+                aria-pressed={prefs.liquidVariant === variant}
+                onClick={() => setPreferences({ liquidVariant: variant })}
+              >
+                {t(label)}
+              </Button>
+            ))}
+          </div>
+          <div className="liquid-toggle-row">
+            <span>{t('光学折射')}</span>
+            <Switch
+              label={t('启用光学折射')}
+              checked={prefs.liquidLensing}
+              onChange={(liquidLensing) => setPreferences({ liquidLensing })}
+            />
+          </div>
           <Button className="glass-tint-field" onClick={() => {
             close(true, () => openDialog({
               surface: 'glass-tint',
               title: t('玻璃色调'),
               description: t('调整红、绿、蓝通道，确认后应用到液态玻璃主题。'),
-              body: <TintPalette value={prefs.liquidTint || '#afd9d3'} onCancel={closeDialog} onApply={(tint) => {
+              body: <TintPalette value={prefs.liquidTint || '#0a84ff'} onCancel={closeDialog} onApply={(tint) => {
                 setPreferences({ liquidTint: tint });
                 closeDialog();
               }} />,
             }));
           }}>
-            {t('玻璃色调')} <span aria-hidden="true" className="glass-tint-swatch" style={{ backgroundColor: prefs.liquidTint || '#afd9d3' }} />
+            {t('玻璃色调')} <span aria-hidden="true" className="glass-tint-swatch" style={{ backgroundColor: prefs.liquidTint || '#0a84ff' }} />
           </Button>
           <Button variant="ghost" disabled={!prefs.liquidTint} onClick={() => setPreferences({ liquidTint: '' })}>{t('恢复主题配色')}</Button>
           <span>{t('背景模糊')}</span>
           <Slider label={t('背景模糊')} min={0} max={32} unit=" px" value={prefs.liquidBlur}
             onChange={(liquidBlur) => setPreferences({ liquidBlur })} />
-          <span>{t('高光强度')}</span>
-          <Slider label={t('高光强度')} min={0} max={100} value={prefs.liquidHighlight}
-            onChange={(liquidHighlight) => setPreferences({ liquidHighlight })} />
           <span>{t('透明度')}</span>
           <Slider label={t('透明度')} min={0} max={100} value={prefs.liquidTransparency}
             onChange={(liquidTransparency) => setPreferences({ liquidTransparency })} />
-          <span>{t('折射强度')}</span>
-          <Slider label={t('折射强度')} min={0} max={100} value={prefs.liquidRefraction}
-            onChange={(liquidRefraction) => setPreferences({ liquidRefraction })} />
-          <span>{t('边缘色散')}</span>
-          <Slider label={t('边缘色散')} min={0} max={100} value={prefs.liquidDispersion}
-            onChange={(liquidDispersion) => setPreferences({ liquidDispersion })} />
           <Button variant="ghost" onClick={() => close()}>{t('关闭')}</Button>
         </section>,
         document.body,

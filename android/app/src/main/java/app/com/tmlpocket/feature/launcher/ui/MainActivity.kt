@@ -391,9 +391,10 @@ class MainActivity : Activity() {
                 .build()
         web =
             providerView.apply {
-                setBackgroundColor(Color.rgb(12, 15, 20))
+                setBackgroundColor(Color.rgb(9, 12, 20))
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                settings.cacheMode = WebSettings.LOAD_NO_CACHE
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
                 settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW

@@ -70,15 +70,24 @@ function FirstLaunchNotice({ onAccept }: { onAccept: () => void }) {
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
 
+  const preferences = readPreferences();
+  const liquid = preferences.themeStyle === 'liquid';
+  const [scheme, setScheme] = useState<'dark' | 'light'>(() => {
+    const systemTheme = new URLSearchParams(window.location.search).get('system-theme');
+    return preferences.theme === 'light' || (preferences.theme === 'system' && systemTheme === 'light')
+      ? 'light'
+      : 'dark';
+  });
+
   useLayoutEffect(() => {
-    const preferences = readPreferences();
     const systemTheme = new URLSearchParams(window.location.search).get('system-theme');
     const applyTheme = (systemDark: boolean) => {
       const root = document.documentElement;
       const dark = preferences.theme === 'system' ? systemDark : preferences.theme === 'dark';
+      setScheme(dark ? 'dark' : 'light');
       root.style.setProperty('--liquid-blur', `${preferences.liquidBlur}px`);
       root.style.setProperty('--liquid-highlight', String(preferences.liquidHighlight / 100));
-    root.style.setProperty('--liquid-alpha', String(1 - preferences.liquidTransparency / 100));
+      root.style.setProperty('--liquid-alpha', String(1 - preferences.liquidTransparency / 100));
       root.dataset.theme = dark ? 'dark' : 'light';
       if (preferences.themeStyle !== 'default') root.dataset.skin = preferences.themeStyle;
       else delete root.dataset.skin;
@@ -88,7 +97,7 @@ function FirstLaunchNotice({ onAccept }: { onAccept: () => void }) {
       const { dark } = (event as CustomEvent<{ dark: boolean }>).detail;
       applyTheme(dark);
     };
-    applyTheme(systemTheme === 'dark');
+    applyTheme(systemTheme !== 'light');
     window.addEventListener('launcher:system-theme', themeChanged);
     return () => window.removeEventListener('launcher:system-theme', themeChanged);
   }, []);
@@ -105,35 +114,63 @@ function FirstLaunchNotice({ onAccept }: { onAccept: () => void }) {
     }
   }
 
+  const cardBody = (
+    <>
+      <header>
+        <img src="/pocket-launcher.png" width="44" height="44" alt="" />
+        <h1 id="launcher-notice-title">{t('使用前请阅读')}</h1>
+      </header>
+      <div
+        className="launcher-notice-scroll"
+        role="region"
+        aria-label={t('法律声明、注意事项与问题反馈')}
+        tabIndex={0}
+      >
+        <LauncherNoticeContent />
+      </div>
+      <footer>
+        {failed && <p role="alert">{t('无法保存同意状态，请重试。')}</p>}
+        <Button
+          variant="ghost"
+          disabled={saving}
+          onClick={() => void nativeRequest('finish').catch(() => setFailed(true))}
+        >
+          {t('退出启动器')}
+        </Button>
+        <Button variant="primary" disabled={saving} onClick={() => void accept()}>
+          {saving ? t('正在保存…') : t('同意并进入')}
+        </Button>
+      </footer>
+    </>
+  );
+
   return (
     <main className="launcher-notice-screen">
-      <article className="launcher-notice-card panel" aria-labelledby="launcher-notice-title">
-        <header>
-          <img src="/pocket-launcher.png" width="44" height="44" alt="" />
-          <h1 id="launcher-notice-title">{t('使用前请阅读')}</h1>
-        </header>
-        <div
-          className="launcher-notice-scroll"
-          role="region"
-          aria-label={t('法律声明、注意事项与问题反馈')}
-          tabIndex={0}
-        >
-          <LauncherNoticeContent />
+      {liquid && (
+        <div className="liquid-backdrop liquid-backdrop-ambient" aria-hidden="true">
+          <div className="liquid-orb liquid-orb-a" />
+          <div className="liquid-orb liquid-orb-b" />
+          <div className="liquid-orb liquid-orb-c" />
         </div>
-        <footer>
-          {failed && <p role="alert">{t('无法保存同意状态，请重试。')}</p>}
-          <Button
-            variant="ghost"
-            disabled={saving}
-            onClick={() => void nativeRequest('finish').catch(() => setFailed(true))}
-          >
-            {t('退出启动器')}
-          </Button>
-          <Button variant="primary" disabled={saving} onClick={() => void accept()}>
-            {saving ? t('正在保存…') : t('同意并进入')}
-          </Button>
-        </footer>
-      </article>
+      )}
+      {liquid ? (
+        <liquid-glass
+          shape="rect"
+          radius={28}
+          variant={preferences.liquidVariant || 'regular'}
+          scheme={scheme}
+          lensing={preferences.liquidLensing ? 'auto' : 'off'}
+          className="lg-surface launcher-notice-glass"
+        >
+          <article className="launcher-notice-card" aria-labelledby="launcher-notice-title">
+            {cardBody}
+          </article>
+        </liquid-glass>
+      ) : (
+        <article className="launcher-notice-card panel" aria-labelledby="launcher-notice-title">
+          {cardBody}
+        </article>
+      )}
     </main>
   );
 }
