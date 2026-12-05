@@ -186,18 +186,22 @@ internal static class MobileTouchInput
             // SDL can reuse the same finger ID immediately after a short tap. Give each
             // real down edge a distinct logical contact even on adjacent state samples.
             contactIds.Remove(press.Key);
-            // A fast drag can leave a control before the first poll. Hit-test its
-            // press at the recorded down edge, not at the latest drag position.
-            bool startsOnHud = MobilePerformanceHud.CanGrab && MobilePerformanceHud.Drag.Hit(Normalized(press.Value));
-            var position = press.Value;
-            if (!Main.playerInventory && !startsOnHud && !MobileTrackpad.Enabled
-                && scratchContacts.TryGetValue(press.Key, out var touch)
-                && touch.State is TouchLocationState.Pressed or TouchLocationState.Moved
-                && touch.Position != press.Value
-                && !MobileJoystickInput.StartsOnDirectControl(new TouchLocation(press.Key, TouchLocationState.Pressed, press.Value))) {
-                position = touch.Position;
+            if (Main.playerInventory) {
+                scratchContacts[press.Key] = new(press.Key, TouchLocationState.Pressed, press.Value);
+            } else {
+                // Controls need the original hit-test position, and telescope
+                // gestures measure drag slop from that same down edge.
+                bool startsOnHud = MobilePerformanceHud.CanGrab && MobilePerformanceHud.Drag.Hit(Normalized(press.Value));
+                var position = press.Value;
+                if (!startsOnHud && !MobileTrackpad.Enabled && !StargazingTouch.Active
+                    && scratchContacts.TryGetValue(press.Key, out var touch)
+                    && touch.State is TouchLocationState.Pressed or TouchLocationState.Moved
+                    && touch.Position != press.Value
+                    && !MobileJoystickInput.StartsOnDirectControl(new TouchLocation(press.Key, TouchLocationState.Pressed, press.Value))) {
+                    position = touch.Position;
+                }
+                scratchContacts[press.Key] = new(press.Key, TouchLocationState.Pressed, position);
             }
-            scratchContacts[press.Key] = new(press.Key, TouchLocationState.Pressed, position);
             if (scratchReleases.TryGetValue(press.Key, out var end)) {
                 deferredReleases[press.Key] = end;
                 if (scratchInvalidEdges.Contains(press.Key)) deferredInvalidEdges.Add(press.Key);
