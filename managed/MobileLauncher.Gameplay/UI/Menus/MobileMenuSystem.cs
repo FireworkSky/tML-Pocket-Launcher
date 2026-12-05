@@ -115,7 +115,38 @@ public partial class MobileMenuSystem : MobileSystem
 	private MobileMenuLayout layout;
 	private Rectangle touchEditorPanel;
 	private MobilePauseAction[] pauseActions = Array.Empty<MobilePauseAction>();
+	private static readonly string SettingsStylePath = Environment.GetEnvironmentVariable("TML_DESKTOP_SETTINGS_STYLE_PATH");
+	private static bool CanChooseSettingsStyle => !string.IsNullOrEmpty(SettingsStylePath);
+	private static bool? preferOriginalSettings;
+	internal static bool PreferOriginalSettings => CanChooseSettingsStyle && (preferOriginalSettings ??= ReadSettingsStyle()).GetValueOrDefault();
+	private int PauseButtonCount => pauseActions.Length + (CanChooseSettingsStyle ? 1 : 0);
 	private static string T(string key) => MobileSettingsCatalog.Text(key);
+
+	private static bool ReadSettingsStyle()
+	{
+		try {
+			return System.IO.File.Exists(SettingsStylePath) && System.IO.File.ReadAllText(SettingsStylePath).Trim() == "original";
+		}
+		catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) {
+			MobileControlsSession.Logger.Warn("Could not read settings style; using the mobile style.");
+			return false;
+		}
+	}
+
+	private static void ToggleSettingsStyle()
+	{
+		bool original = !PreferOriginalSettings;
+		string pending = SettingsStylePath + ".tmp";
+		try {
+			System.IO.File.WriteAllText(pending, original ? "original" : "mobile");
+			System.IO.File.Move(pending, SettingsStylePath, overwrite: true);
+			preferOriginalSettings = original;
+		}
+		catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) {
+			MobileControlsSession.Logger.Error("Could not save settings style", ex);
+			Main.NewText(T("SettingsCouldNotBeSavedCheckFilePermissionsAndRetry"), Color.OrangeRed);
+		}
+	}
 	internal static bool EditingCustomControls {
 		get {
 			if (!Main.ingameOptionsWindow) return false;
@@ -489,7 +520,7 @@ public partial class MobileMenuSystem : MobileSystem
 		PlayerInput.LockVanillaMouseScroll("MobileJoystick: Menu");
 		pauseActions = MobilePauseMenu.Create(SocialAPI.Network?.CanInvite() == true, Main.LocalPlayer.difficulty == 3);
 		layout = new MobileMenuLayout(PlayerInput.RealScreenWidth, PlayerInput.RealScreenHeight, page == Page.Settings || page == Page.TouchEditor || page == Page.InterfaceEditor,
-			page == Page.Pause ? pauseActions.Length : 6, editing: page is Page.TouchEditor or Page.InterfaceEditor);
+			page == Page.Pause ? PauseButtonCount : 6, editing: page is Page.TouchEditor or Page.InterfaceEditor);
 		sb.End();
 		Begin(sb);
 		try {
@@ -521,6 +552,17 @@ public partial class MobileMenuSystem : MobileSystem
 
 	private void DrawPause(SpriteBatch sb)
 	{
+		if (CanChooseSettingsStyle) {
+			Rectangle styleButton = layout.PauseButton(pauseActions.Length);
+			bool chinese = Terraria.Localization.Language.ActiveCulture == Terraria.Localization.GameCulture.FromCultureName(Terraria.Localization.GameCulture.CultureName.Chinese);
+			string label = PreferOriginalSettings
+				? (chinese ? "设置样式：原版" : "Settings style: Original")
+				: (chinese ? "设置样式：移动版" : "Settings style: Mobile");
+			MobileMenuFrame.DrawTexture(sb, MobileMenuFrame.MenuTexture("PauseButton"), styleButton,
+				styleButton.Contains(pointer.ToPoint()) ? new Color(230, 238, 255) : Color.White, layout.Scale, 12);
+			Label(sb, label, styleButton, .9f, true, display: true);
+			if (Hit(styleButton)) ToggleSettingsStyle();
+		}
 		foreach (MobilePauseAction action in pauseActions) {
 			int i = Array.IndexOf(pauseActions, action);
 			Rectangle r = layout.PauseButton(i);
@@ -537,7 +579,14 @@ public partial class MobileMenuSystem : MobileSystem
 					}
 					break;
 				case MobilePauseAction.Controls: OpenTouchEditorPage(); break;
-				case MobilePauseAction.Settings: Settings(0); break;
+				case MobilePauseAction.Settings:
+					if (!PreferOriginalSettings) Settings(0);
+					else if (Save()) {
+						// Open already ran the native initializer. Let native Draw and Close own the window.
+						session = false;
+						ResetInput();
+					}
+					break;
 				case MobilePauseAction.Journey:
 					if (Save()) Main.LocalPlayer.ToggleCreativeMenu();
 					break;
@@ -770,7 +819,7 @@ public partial class MobileMenuSystem : MobileSystem
 	{
 		if (pauseEditorView) {
 			var editorLayout = layout;
-			layout = new MobileMenuLayout(width, height, false, pauseActions.Length);
+			layout = new MobileMenuLayout(width, height, false, PauseButtonCount);
 			bool blocked = editorInputBlocked;
 			editorInputBlocked = true;
 			try {

@@ -60,6 +60,11 @@ object GameRuntime {
         setEnvironment("TML_TMODLOADER_ASSEMBLY", prepared.tmlAssembly)
         setEnvironment("TML_ANDROID_CONTENT", prepared.contentDirectory)
         setEnvironment("TML_ANDROID_TERRARIA_ROOT", prepared.terrariaDirectory)
+        val settingsStylePath = when (prepared.terrariaSource.name) {
+            "STEAM", "GOG" -> File(prepared.userDataDirectory, "mobile-settings-style.txt").absolutePath
+            else -> ""
+        }
+        setEnvironment("TML_DESKTOP_SETTINGS_STYLE_PATH", settingsStylePath)
         setEnvironment("TML_MOBILE_CONTROL_ART", prepared.controlArtDirectory)
         setEnvironment("TML_LAYOUT_CONTROL_ART", prepared.layoutArtDirectory)
         setEnvironment("TML_DRAWN_CONTROL_ART", TouchDrawings.load(context).prepareGame(context, prepared.controlArtDirectory).absolutePath)
