@@ -155,6 +155,7 @@ internal static partial class MobileWorldInteraction
 			if (contact.State != TouchLocationState.Pressed || MobileJoystickInput.ContactBelongsToControl(contact)
 				|| contact.Position.X < 0 || contact.Position.Y < 0 || contact.Position.X >= PlayerInput.RealScreenWidth || contact.Position.Y >= PlayerInput.RealScreenHeight
 				|| MobileInventorySystem.OwnsContact(contact.Id) || MobileInventorySystem.BlocksControl(contact.Position) || OverUi(contact.Position)) continue;
+			MobileTargetLock.ObserveWorldTouch(contact.Position);
 			Vector2 world = ToWorld(contact.Position);
 			Point tile = world.ToTileCoordinates();
 			bool nonTile = HasChatTarget(world) || HasProjectileTarget(world);

@@ -308,8 +308,7 @@ internal static partial class MobileJoystickInput
 		mouseWasDown = false;
 		waitForMouseRelease = true;
 		ResetTouchAim();
-		LockOnHelper.ForceUsability = false;
-		if (!Main.dedServ) LockOnHelper.Toggle(forceOff: true);
+		MobileTargetLock.Reset();
 	}
 
 	private static readonly HashSet<MobileControlAction> lowerHudActions = new() {
@@ -423,11 +422,8 @@ internal static partial class MobileJoystickInput
 			joystickFingerId = int.MinValue;
 			attackFingerId = int.MinValue;
 			ResetTouchAim();
-			LockOnHelper.ForceUsability = false;
 			return;
 		}
-
-		LockOnHelper.ForceUsability = TargetLockEnabled;
 
 		Layout = CreateLayout(config);
 		ReadTouchContacts(config);
@@ -530,7 +526,7 @@ internal static partial class MobileJoystickInput
 		MobileHotbarLayout hotbar = MobileJoystickLayout.CreateHotbarLayout(MobileJoystickConfig.Instance);
 		for (int i = 0; i < 10; i++) {
 			Rectangle slot = hotbar.GetSlot(i);
-			if (slot.Contains(contact.Position.ToPoint()) && !MobileControlAvoidance.Obscures(slot)) {
+			if (slot.Contains(contact.Position.ToPoint())) {
 				return true;
 			}
 		}
@@ -591,7 +587,7 @@ internal static partial class MobileJoystickInput
 			}
 			for (int i = 0; i < 10; i++) {
 				Rectangle slot = hotbar.GetSlot(i);
-				if (slot.Contains(contact.Position.ToPoint()) && !MobileControlAvoidance.Obscures(slot)) {
+				if (slot.Contains(contact.Position.ToPoint())) {
 					Main.LocalPlayer.selectedItem = i;
 					HasAnyControlTouch = true;
 					break;
@@ -983,15 +979,8 @@ internal static partial class MobileJoystickInput
 
 		if (WasActionPressed(MobileControlAction.TargetLockToggle)) {
 			TargetLockEnabled = !TargetLockEnabled;
-			LockOnHelper.ForceUsability = TargetLockEnabled;
-			if (TargetLockEnabled) {
-				LockOnHelper.Toggle();
-				ShowStatusText(MobileSettingsCatalog.Text("TargetLockEnabled"));
-			}
-			else {
-				LockOnHelper.Toggle(forceOff: true);
-				ShowStatusText(MobileSettingsCatalog.Text("TargetLockDisabled"));
-			}
+			if (!TargetLockEnabled) MobileTargetLock.Release();
+			ShowStatusText(MobileSettingsCatalog.Text(TargetLockEnabled ? "TargetLockEnabled" : "TargetLockDisabled"));
 
 			SoundEngine.PlaySound(SoundID.MenuTick);
 		}
@@ -1006,7 +995,7 @@ internal static partial class MobileJoystickInput
 			MobileChatSystem.Toggle();
 		}
 
-		if (WasActionPressed(MobileControlAction.CycleUseProfile)) LockOnHelper.CycleUseModes();
+		if (WasActionPressed(MobileControlAction.CycleUseProfile)) CycleTargetLockPriority();
 		if (WasActionPressed(MobileControlAction.Loadout1)) player.TrySwitchingLoadout(0);
 		if (WasActionPressed(MobileControlAction.Loadout2)) player.TrySwitchingLoadout(1);
 		if (WasActionPressed(MobileControlAction.Loadout3)) player.TrySwitchingLoadout(2);
@@ -1017,6 +1006,21 @@ internal static partial class MobileJoystickInput
 	{
 		StatusText = text;
 		statusTextTime = StatusTextFrames;
+	}
+
+	private static void CycleTargetLockPriority()
+	{
+		var config = MobileJoystickConfig.Instance;
+		var previous = config.TargetLockPriority;
+		config.TargetLockPriority = previous == MobileTargetLockPriority.Nearest ? MobileTargetLockPriority.NearCursor : MobileTargetLockPriority.Nearest;
+		try { config.SaveFromMobileMenu(); }
+		catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException) {
+			config.TargetLockPriority = previous;
+			MobileControlsSession.Logger.Warn("Unable to save target lock priority", error);
+			ShowStatusText(MobileSettingsCatalog.Text("UnableToSaveSettings"));
+			return;
+		}
+		ShowStatusText(MobileSettingsCatalog.Text(config.TargetLockPriority == MobileTargetLockPriority.Nearest ? "NearestTarget" : "TargetNearCursor"));
 	}
 
 	private static void TogglePointerMode()
