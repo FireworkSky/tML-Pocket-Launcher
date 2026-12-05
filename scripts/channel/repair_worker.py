@@ -39,7 +39,10 @@ def queue(request, folder):
            "-o", "ConnectTimeout=15", "-o", "StrictHostKeyChecking=yes", "-o",
            f"UserKnownHostsFile={folder/'known_hosts'}", "-i", str(folder/"key"),
            "-p", os.environ["QUEUE_PORT"], "tml-repair-reader@"+os.environ["QUEUE_HOST"]]
-    return json.loads(command(*cmd, data=json.dumps(request)+"\n", timeout=30))
+    try:
+        return json.loads(command(*cmd, data=json.dumps(request)+"\n", timeout=30))
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError("Queue SSH: " + error.stderr.strip()[-400:]) from None
 
 
 def existing_pr(branch):
