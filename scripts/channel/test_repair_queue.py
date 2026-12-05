@@ -1,5 +1,6 @@
 import sqlite3
 import unittest
+from contextlib import closing
 from unittest.mock import patch
 
 from repair_queue import connect, enqueue, rpc
@@ -30,5 +31,5 @@ class QueueTests(unittest.TestCase):
                 for _ in range(2):
                     enqueue("feed", "error with password: sensitive_value")
                 enqueue("normal", "hello")
-            with sqlite3.connect(path) as db:
+            with closing(sqlite3.connect(path)) as db:
                 self.assertEqual(db.execute("SELECT report FROM reports").fetchall(), [("error with [redacted]",)])
