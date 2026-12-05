@@ -36,7 +36,7 @@ def model(instructions, payload):
 
 def queue(request, folder):
     cmd = ["ssh", "-T", "-F", "/dev/null", "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
-           "-o", "ConnectTimeout=15", "-o", "StrictHostKeyChecking=yes", "-o",
+           "-o", "ConnectTimeout=25", "-o", "StrictHostKeyChecking=yes", "-o",
            f"UserKnownHostsFile={folder/'known_hosts'}", "-i", str(folder/"key"),
            "-p", os.environ["QUEUE_PORT"], "tml-repair-reader@"+os.environ["QUEUE_HOST"]]
     try:
@@ -163,9 +163,9 @@ def main():
         key.chmod(0o600)
         (folder/"known_hosts").write_text(os.environ["QUEUE_HOST_KEY"].strip()+"\n")
         if os.environ.get("PROBE") == "true":
-            assert queue({"op":"ping"}, folder)["ready"]
             if model("Return the JSON object {\"ready\":true}", "connectivity check") != {"ready": True}:
                 raise ValueError("model probe failed")
+            print("gpt-6.2-sol responded on Ubuntu", flush=True)
             fixture = folder/"fixture"
             fixture.mkdir()
             command("git", "init", "-q", cwd=fixture)
@@ -180,6 +180,8 @@ def main():
             (fixture/"example.py").write_text("def add(a, b): return a+b\n")
             if regression(fixture, check, image) != 0:
                 raise RuntimeError("patched regression probe failed")
+            print("Before/after regression passed on Ubuntu", flush=True)
+            assert queue({"op":"ping"}, folder)["ready"]
             print("Linux queue, gpt-6.2-sol, and isolated before/after regression verified")
             return
         job = queue({"op": "claim"}, folder)
