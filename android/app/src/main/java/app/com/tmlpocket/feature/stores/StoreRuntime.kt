@@ -43,6 +43,8 @@ internal object StoreRuntime {
                             mapOf(
                                 "HOME" to context.filesDir.absolutePath,
                                 "TMPDIR" to context.cacheDir.absolutePath,
+                                // The shared Steam/GOG host does not need debugger or profiler IPC.
+                                "DOTNET_EnableDiagnostics" to "0",
                                 "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT" to "1",
                             )) {
                             check(NativeCoreClr.nativeSetEnv(name, value) == 0)

@@ -55,7 +55,7 @@ export function NativeGogPanel() {
           setConnectionError('');
         }
       } catch (failure) {
-        if (!disposed) setConnectionError((failure as Error).message);
+        if (!disposed) setConnectionError(failure instanceof Error ? failure.message : String(failure));
       }
       if (!disposed) timer = setTimeout(poll, 1800);
     };
@@ -86,7 +86,7 @@ export function NativeGogPanel() {
           <p role="status">
             {account?.message
               ? t(account.message)
-              : t('正在准备商店连接…')}
+              : connectionError ? null : t('正在准备商店连接…')}
           </p>
         </div>
         {ready && (
