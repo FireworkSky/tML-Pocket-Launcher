@@ -766,11 +766,12 @@ internal static partial class MobileJoystickInput
 				AttackKnobOffset = knobDelta;
 				Vector2 dragDelta = contact.Position - previousAttackTouchPosition;
 				if (AimOnlyWorld) {
-					ParkAimOnlyCursor(AimOnlyCursor + dragDelta * config.CursorSensitivity);
+					MoveAimOnlyStickCursor(dragDelta * config.CursorSensitivity);
 					previousAttackTouchPosition = contact.Position;
 					HasAnyControlTouch = true;
 					continue;
 				}
+				aimOnlyStickPosition = null;
 				// Clamp the current stick aim, not an accumulated drag that loses distance at the edge.
 				Vector2 origin = MobileWorldInteraction.ToScreen(Main.LocalPlayer.MountedCenter);
 				touchAimPosition = ClampCursor(origin + (contact.Position - AimStick.Center) * config.CursorSensitivity);
@@ -803,6 +804,7 @@ internal static partial class MobileJoystickInput
 
 	private static void ResetTouchAim()
 	{
+		aimOnlyStickPosition = null;
 		MobileInteractionTarget.Reset();
 		touchAimPosition = Vector2.Zero;
 		previousAttackTouchPosition = Vector2.Zero;
