@@ -1,0 +1,23 @@
+[Unit]
+Description=tML Pocket Launcher Tencent Channel assistant
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=tml-channel
+StateDirectory=tml-channel
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/tml-channel
+Environment=HOME=/var/lib/tml-channel
+EnvironmentFile=/etc/tml-channel.env
+ExecStart=/usr/bin/python3 /opt/tml-channel/assistant.py
+Restart=on-failure
+RestartSec=120
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

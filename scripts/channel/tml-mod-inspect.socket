@@ -1,0 +1,12 @@
+[Unit]
+Description=tML channel mod inspection socket
+
+[Socket]
+ListenStream=/run/tml-mod-inspect.sock
+SocketUser=tml-channel
+SocketMode=0600
+MaxConnections=1
+Accept=yes
+
+[Install]
+WantedBy=sockets.target

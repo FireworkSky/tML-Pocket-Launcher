@@ -1,0 +1,23 @@
+[Unit]
+Description=Inspect a reported Workshop mod
+
+[Service]
+DynamicUser=yes
+User=tml-inspector
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+ExecStart=/usr/bin/python3 -I /opt/tml-channel/mod_report.py
+Environment=HOME=/tmp
+Environment=DOTNET_CLI_HOME=/tmp
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+PrivateDevices=true
+InaccessiblePaths=-/var/lib/tml-channel -/etc/tml-channel.env
+NoNewPrivileges=true
+MemoryMax=700M
+TasksMax=64
+LimitFSIZE=1200M
+RuntimeMaxSec=325
+KillMode=control-group
