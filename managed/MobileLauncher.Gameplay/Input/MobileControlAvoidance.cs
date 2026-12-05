@@ -14,11 +14,12 @@ internal static class MobileControlAvoidance
 
 	internal static bool Obscures(MobileControlButton button)
 	{
-		// The actual contact is checked against interactive panels separately.
-		// A panel near a button's rim should leave its exposed portion usable.
+		// Interactive panels leave exposed button edges usable. Passive history
+		// needs edge avoidance too, so that text and controls do not overlap.
 		Rectangle bounds = Bounds(button);
 		foreach (var panel in panels)
-			if (panel.Bounds.Contains(bounds) || panel.Bounds.Contains(button.Center.ToPoint())) return true;
+			if (panel.AvoidButtonEdges ? Overlaps(button, panel.Bounds)
+				: panel.Bounds.Contains(bounds) || panel.Bounds.Contains(button.Center.ToPoint())) return true;
 		return false;
 	}
 
