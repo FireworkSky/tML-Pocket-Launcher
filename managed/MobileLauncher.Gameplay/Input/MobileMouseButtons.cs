@@ -13,16 +13,17 @@ internal static class MobileMouseButtons
 
 	private static Buttons active, previous;
 	private static Buttons heldControlButtons;
-	private static bool maskTouchLeft;
+	private static bool maskTouchLeft, rightControlDown;
+	private static Buttons PublishedButtons => active | (rightControlDown ? Buttons.Right : Buttons.None);
 
 	internal static IDisposable Install()
 		=> new Hook(typeof(Mouse).GetMethod(nameof(Mouse.GetState), Type.EmptyTypes),
 			(Func<Func<MouseState>, MouseState>)ReadMouse);
 
-	internal static void BeginFrame() { previous = active; active = Buttons.None; maskTouchLeft = false; }
-	internal static void Reset() { active = previous = heldControlButtons = Buttons.None; maskTouchLeft = false; }
+	internal static void BeginFrame() { previous = active; active = Buttons.None; maskTouchLeft = rightControlDown = false; }
+	internal static void Reset() { active = previous = heldControlButtons = Buttons.None; maskTouchLeft = rightControlDown = false; }
 
-	private static MouseState ReadMouse(Func<MouseState> original) => Merge(original(), active);
+	private static MouseState ReadMouse(Func<MouseState> original) => Merge(original(), PublishedButtons);
 
 	internal static MouseState Merge(MouseState state, Buttons buttons)
 	{
@@ -49,8 +50,11 @@ internal static class MobileMouseButtons
 		maskTouchLeft = MobileTrackpad.EmulatesTouchMouse && MobileJoystickInput.CanUseWorldItem
 			&& (MobileJoystickInput.HasAnyControlTouch || previous != Buttons.None)
 			&& !PlayerInput.Triggers.Current.MouseLeft;
-		if ((active | previous) == Buttons.None && !maskTouchLeft) return;
-		PlayerInput.MouseInfo = Merge(PlayerInput.MouseInfo, active);
+		// World interaction already owns this control's trigger edges and repeat cadence.
+		// Publish its held state to mouse pollers without merging those edges a second time.
+		rightControlDown = MobileWorldInteraction.RightControlHeld;
+		if ((PublishedButtons | previous) == Buttons.None && !maskTouchLeft) return;
+		PlayerInput.MouseInfo = Merge(PlayerInput.MouseInfo, PublishedButtons);
 		if (((active | previous) & Buttons.Left) != 0)
 			MergeTrigger("MouseLeft", "Mouse1", Buttons.Left, ref Main.mouseLeft, ref Main.mouseLeftRelease);
 		if (((active | previous) & Buttons.Right) != 0)
