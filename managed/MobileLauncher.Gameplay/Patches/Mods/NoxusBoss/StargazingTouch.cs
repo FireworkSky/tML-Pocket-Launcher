@@ -110,6 +110,16 @@ internal sealed class StargazingTouch : MobileSystem
 		// and keep the button released throughout a pan.
 		(Vector2, bool)? result = releaseTap ? (last, false) : null;
 		releaseTap = false;
+		// A cancelled or replaced contact may disappear without a release sample.
+		if (finger >= 0) {
+			bool ownerPresent = false;
+			foreach (var touch in touches) {
+				if (touch.Id != finger) continue;
+				ownerPresent = true;
+				break;
+			}
+			if (!ownerPresent) finger = -1;
+		}
 		foreach (var touch in touches) {
 			if (touch.Id == stickFinger) continue;
 			if (finger < 0 && touch.State == TouchLocationState.Pressed) {
