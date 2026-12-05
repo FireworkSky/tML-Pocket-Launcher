@@ -57,6 +57,13 @@ internal static class MobileTargetLock
 		cursorScreen = null;
 	}
 
+	private static bool IsInsideWorld(NPC npc)
+	{
+		Vector2 center = npc.Center;
+		return center.X >= 0f && center.X < Main.maxTilesX * 16f
+			&& center.Y >= 0f && center.Y < Main.maxTilesY * 16f;
+	}
+
 	private static void Update(Action original)
 	{
 		if (!MobileJoystickInput.TargetLockEnabled || !MobileJoystickInput.EnabledThisFrame || Main.mapFullscreen || PlayerInput.UsingGamepad) {
@@ -67,7 +74,8 @@ internal static class MobileTargetLock
 
 		var priority = MobileJoystickConfig.Instance.TargetLockPriority;
 		bool pinned = priority == MobileTargetLockPriority.NearCursor && previousPriority == priority
-			&& target is { active: true, life: > 0 } && ReferenceEquals(target, Main.npc[target.whoAmI]);
+			&& target is { active: true, life: > 0 } && ReferenceEquals(target, Main.npc[target.whoAmI])
+			&& IsInsideWorld(target);
 		previousPriority = priority;
 		if (!pinned) {
 			Vector2 origin = Main.LocalPlayer.Center;
@@ -82,6 +90,7 @@ internal static class MobileTargetLock
 			target = null;
 			foreach (int slot in Targets(null)) {
 				NPC candidate = Main.npc[slot];
+				if (!IsInsideWorld(candidate)) continue;
 				float distance = Vector2.DistanceSquared(origin, candidate.Center);
 				if (distance >= closest) continue;
 				closest = distance;
