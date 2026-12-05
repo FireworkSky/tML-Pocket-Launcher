@@ -211,6 +211,7 @@ internal static partial class MobileJoystickInput
 
 	public static bool AttackHeld { get; private set; }
 	internal static bool AttackJustPressed { get; private set; }
+	internal static bool SuppressReleasedAimMouse { get; private set; }
 	internal static bool SmartCursorToolUseHeld => AttackHeld && AimAndUseMode && SmartCursorEnabled && !MobileWorldInteraction.UsesRightTrigger
 		&& Main.LocalPlayer.HeldItem is { IsAir: false } item && (item.pick > 0 || item.axe > 0 || item.hammer > 0);
 
@@ -298,7 +299,7 @@ internal static partial class MobileJoystickInput
 		joystickFingerId = attackFingerId = int.MinValue;
 		activeMoveStick = activeAimStick = default;
 		JoystickVector = AttackKnobOffset = Vector2.Zero;
-		AttackHeld = AttackJustPressed = HasAnyControlTouch = EnabledThisFrame = false;
+		AttackHeld = AttackJustPressed = HasAnyControlTouch = EnabledThisFrame = SuppressReleasedAimMouse = false;
 		TargetLockEnabled = false;
 		SmartCursorEnabled = true;
 		aimStickMode = AimStickMode.LeftClick;
@@ -407,6 +408,7 @@ internal static partial class MobileJoystickInput
 		radialContactsThisFrame.Clear();
 
 		if (!EnabledThisFrame) {
+			SuppressReleasedAimMouse = false;
 			pendingAimTap = null;
 			MobileCalamityMechInput.Reset();
 			ResetLauncherControls();
@@ -473,6 +475,17 @@ internal static partial class MobileJoystickInput
 		UpdateFingerAssignments();
 		UpdateAnalogControls(config);
 		AttackJustPressed = AttackHeld && (!previousAttackHeld || attackFingerId != previousAttackFinger);
+		// The last aim finger can disappear before SDL releases its mirrored mouse button.
+		SuppressReleasedAimMouse = MobileTrackpad.EmulatesTouchMouse && !MobileTouchInput.UsingKeyboardMouse
+			&& PlayerInput.MouseInfo.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Pressed
+			&& (SuppressReleasedAimMouse || previousAttackHeld && previousAttackFinger >= 0 && previousAttackFinger != attackFingerId);
+		if (SuppressReleasedAimMouse) {
+			Main.mouseLeft = false;
+			if (!MobileJoystickPlayer.KeyboardUseItemHeld()) {
+				PlayerInput.Triggers.Current.MouseLeft = false;
+				PlayerInput.Triggers.JustPressed.MouseLeft = false;
+			}
+		}
 		UpdateButtonActions();
 		if (!Main.playerInventory && !Main.mapFullscreen) UpdateHotbarSelection(config);
 		ApplyImmediateActions();

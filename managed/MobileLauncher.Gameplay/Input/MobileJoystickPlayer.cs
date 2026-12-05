@@ -72,7 +72,8 @@ public class MobileJoystickPlayer
 		}
 
 		// Vanilla sees the fallback mouse press too. Preserve independent keyboard use.
-		if ((MobileJoystickInput.HasAnyControlTouch || MobileJoystickInput.HasExternalUiTouch) && !KeyboardUseItemHeld()) {
+		if ((MobileJoystickInput.HasAnyControlTouch || MobileJoystickInput.HasExternalUiTouch
+			|| MobileJoystickInput.SuppressReleasedAimMouse) && !KeyboardUseItemHeld()) {
 			player.controlUseItem = false;
 		}
 		if (mobileBag) player.controlUseItem = player.controlUseTile = false;
@@ -144,7 +145,7 @@ public class MobileJoystickPlayer
 	private static string[] cachedBindingsRaw = System.Array.Empty<string>();
 	private static Keys[] cachedBindingKeys = System.Array.Empty<Keys>();
 
-	private static bool KeyboardUseItemHeld()
+	internal static bool KeyboardUseItemHeld()
 	{
 		var bindings = PlayerInput.CurrentProfile.InputModes[InputMode.Keyboard].KeyStatus["MouseLeft"];
 		bool unchanged = ReferenceEquals(bindings, cachedBindingsRef) && cachedBindingsRaw.Length == bindings.Count;

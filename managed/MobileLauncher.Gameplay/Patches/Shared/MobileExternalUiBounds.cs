@@ -20,6 +20,9 @@ public sealed partial class MobileExternalUiSystem
 		var screen = new Rectangle(0, 0, PlayerInput.RealScreenWidth, PlayerInput.RealScreenHeight);
 		if (screen.Width <= 0 || screen.Height <= 0) return;
 
+		if (MobileChatSystem.TryGetClosedHistoryBounds(out Rectangle history))
+			AddBounds(result, "Chat history", history, screen);
+
 		foreach (var adapter in ExternalUiLayoutRegistry.Registered)
 			if (adapter.Visible) AddBounds(result, adapter.Name, adapter.Bounds, screen, adapter.Id);
 		foreach (var panel in drawingLegacyBounds) AddBounds(result, panel.Name, panel.Bounds, screen);

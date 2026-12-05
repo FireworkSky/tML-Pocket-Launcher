@@ -60,13 +60,16 @@ internal sealed class LauncherControlPack
 			if (token is not JObject raw) throw new InvalidDataException(MobileControlsText.Get("PackInvalidControl"));
 			var data = (JObject)raw.DeepClone();
 			if (data.Value<string>("type") is "dpad" or "mousewheel" or "text") continue;
+			string customTexture = data["CustomTexture"]?.Type == JTokenType.String ? data.Value<string>("CustomTexture") : null;
+			data.Remove("CustomTexture");
 			MobileLauncherControl.Validate(data);
 			float x = data.Value<float?>("x") ?? 0, y = data.Value<float?>("y") ?? 0;
 			if (!float.IsFinite(x) || !float.IsFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) throw new InvalidDataException(MobileControlsText.Get("PackInvalidPosition"));
 			var control = new MobileCustomControl {
 				Id = "ral-" + Guid.NewGuid().ToString("N"), Kind = MobileLauncherControl.Kind(data.Value<string>("type")),
 				X = x, Y = y, Size = 1, Action = MobileControlAction.LauncherControl,
-				JoystickRole = MobileJoystickRole.Unbound, Multitouch = data.Value<bool?>("multitouch") ?? true, Launcher = new MobileLauncherControl { Data = data }
+				JoystickRole = MobileJoystickRole.Unbound, Multitouch = data.Value<bool?>("multitouch") ?? true,
+				CustomTexture = customTexture, Launcher = new MobileLauncherControl { Data = data }
 			};
 			foreach (string key in LauncherControlBindings.ControlKeys(data).Distinct())
 				if (!LauncherControlBindings.Supported(key)) pack.Warnings.Add(control.Launcher.String("name") + ": " + key);

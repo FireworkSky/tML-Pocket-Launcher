@@ -70,7 +70,7 @@ public sealed partial class MobileExternalUiSystem
 
 	private static void ClearForeignInterfaces()
 	{
-		improveFinger = -1;
+		ResetImproveTouchPointer();
 		visibleInterfaces.Clear();
 		drawingInterfaces.Clear();
 		visibleImprovePanels.Clear();
