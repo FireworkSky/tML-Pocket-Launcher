@@ -289,6 +289,10 @@ public partial class MobileInventorySystem
 				using (new MobileItemDrawing(Main.spriteBatch))
 					drawLine = useStaticName || ItemLoader.PreDrawTooltipLine(item, drawable, ref offset);
 				if (drawLine && draw) {
+					// Lines were wrapped to this column before the hook could shift them.
+					int textLeft = originX + (int)MathF.Round(padding / scale);
+					int textRight = (int)MathF.Floor((panel.Right - padding - recipeDetailSizes[i].X) / scale);
+					drawable.X = Math.Clamp(drawable.X, textLeft, Math.Max(textLeft, textRight));
 					using var textState = new MobileItemDrawing(Main.spriteBatch);
 					Color color = (drawable.OverrideColor ?? drawable.Color) * opacity;
 					if (drawable.OneDropLogo) Main.spriteBatch.Draw(TextureAssets.OneDropLogo.Value, new Vector2(drawable.X, drawable.Y), null,
