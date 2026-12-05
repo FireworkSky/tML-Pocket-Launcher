@@ -347,7 +347,7 @@ internal static class MobileJoystickLayout
 			if (control.Launcher != null) {
 				var actionForButton = control.Launcher.Flag("nativeButton") && control.Launcher.Type == "button"
 					? control.Action : MobileControlAction.LauncherControl;
-				if (control.Launcher.Flag("isVisible", true)) buttons.Add(new MobileControlButton(actionForButton, "", center, radius, control.Id, control.Multitouch,
+				if (control.Launcher.Flag("isVisible", true)) buttons.Add(new MobileControlButton(actionForButton, "", center, radius, control.Id,
 					modKeybind: control.ModKeybind, keyboardKey: control.KeyboardKey,
 					launcher: control.Launcher, dimensions: control.Launcher.Dimensions(height, control.Size) * buttonScale, customTexture: control.CustomTexture, name: control.Name,
 					showInInventory: control.ShowInInventory));
@@ -374,7 +374,7 @@ internal static class MobileJoystickLayout
 				? MobileControlAction.RadialMenu : control.Action;
 			string textureName = string.IsNullOrWhiteSpace(control.TextureName) ? GetDefaultTexture(action) : control.TextureName;
 			float buttonRadius = radius;
-			buttons.Add(new MobileControlButton(action, textureName, center, buttonRadius, control.Id, control.Multitouch,
+			buttons.Add(new MobileControlButton(action, textureName, center, buttonRadius, control.Id,
 				control.Kind == MobileCustomControlKind.RadialMenu ? control.RadialActions : null, control.ModKeybind, control.RadialModKeybinds,
 				keyboardKey: control.KeyboardKey, radialKeyboardKeys: control.RadialKeyboardKeys, customTexture: control.CustomTexture,
 				appearance: control.Appearance, name: control.Name, showInInventory: control.ShowInInventory));

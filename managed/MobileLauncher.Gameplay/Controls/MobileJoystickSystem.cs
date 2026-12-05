@@ -325,8 +325,10 @@ public partial class MobileJoystickSystem : MobileSystem
 			DrawTouchCrosshair(spriteBatch, target, layout.Scale, Color.White);
 		}
 
-		if (!inventoryOverlay || MobileJoystickInput.ShowOnInventoryOverlay(MobileJoystickInput.ActiveRadial.Button))
-			DrawRadialControl(spriteBatch, color);
+		foreach (var radial in MobileJoystickInput.ActiveRadials) {
+			if (!inventoryOverlay || MobileJoystickInput.ShowOnInventoryOverlay(radial.Button))
+				DrawRadialControl(spriteBatch, color, radial);
+		}
 		DrawStatusText(spriteBatch, layout);
 	}
 

@@ -1419,7 +1419,7 @@ public partial class MobileMenuSystem : MobileSystem
 		float s = layout.Scale;
 		int width = (int)(440 * s);
 		int rowsHeight = control.Launcher != null ? (control.Launcher.Type == "button" ? 156 : 108)
-			: control.Kind == MobileCustomControlKind.RadialMenu ? 284 : control.Kind == MobileCustomControlKind.Joystick ? 156 : 204;
+			: control.Kind == MobileCustomControlKind.RadialMenu ? 284 : 156;
 		rowsHeight += 48; // Per-control inventory visibility.
 		if (ModNameKey(control) != null) rowsHeight += 48;
 		if (control.Appearance != null && control.Launcher == null) rowsHeight += 48;
@@ -1504,15 +1504,10 @@ public partial class MobileMenuSystem : MobileSystem
 			DrawCustomDeleteRow(sb, panel, deleteY, 42);
 		}
 		else if (control.Kind == MobileCustomControlKind.Button) {
-			bool multitouch = DrawCustomToggleRow(sb, panel, firstRow, "MultitouchLabel", "Hand", control.Multitouch);
-			if (multitouch != control.Multitouch) {
-				control.Multitouch = multitouch;
-				RecordCustomEdit();
-			}
-			Rectangle action = PropertyAt(panel, 10, secondRow, 420, 42);
+			Rectangle action = PropertyAt(panel, 10, firstRow, 420, 42);
 			DrawPropertyActionRow(sb, action, CustomBindingLabel(control.Action, control.ModKeybind, control.KeyboardKey), control.Action);
 			if (Hit(action)) OpenBindingPicker(-1);
-			DrawCustomDeleteRow(sb, panel, DrawAppearanceRow(sb, control, panel, secondRow + 48), 42);
+			DrawCustomDeleteRow(sb, panel, DrawAppearanceRow(sb, control, panel, secondRow), 42);
 		}
 		else if (control.Kind == MobileCustomControlKind.Joystick) {
 			Rectangle role = PropertyAt(panel, 10, firstRow, 420, 42);
