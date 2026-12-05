@@ -324,9 +324,11 @@ internal static partial class MobileJoystickInput
 	private static readonly HashSet<string> lowerHudButtonIds = lowerHudActions
 		.Select(action => "button-" + action).ToHashSet(StringComparer.Ordinal);
 
-	private static bool DefaultInventoryButtonVisibility(string id, MobileControlAction action, bool mobileInventory)
-		=> id == null ? lowerHudActions.Contains(action) || action == MobileControlAction.Inventory && !mobileInventory
-			: lowerHudButtonIds.Contains(id) || id == "button-Inventory" && !mobileInventory;
+	private static bool DefaultInventoryButtonVisibility(string id, MobileControlAction action, bool mobileInventory,
+		string modKeybind, MobileLauncherControl launcher)
+		=> MobileModKeybinds.ButtonKey(action, modKeybind, launcher) is "ImproveGame/MasterControl" or "ImproveGame/HugeInventory"
+			|| (id == null ? lowerHudActions.Contains(action) || action == MobileControlAction.Inventory && !mobileInventory
+				: lowerHudButtonIds.Contains(id) || id == "button-Inventory" && !mobileInventory);
 
 	private static bool DefaultInventoryStickVisibility(string id)
 		=> id is null or "joystick-move" or "joystick-aim";
@@ -336,13 +338,16 @@ internal static partial class MobileJoystickInput
 		if (control.ShowInInventory is bool visible) return visible;
 		if (control.Kind == MobileCustomControlKind.Joystick && control.Launcher == null && control.JoystickRole != MobileJoystickRole.Grapple)
 			return DefaultInventoryStickVisibility(control.Id);
-		return DefaultInventoryButtonVisibility(control.Id, control.Action, MobileInventorySystem.Enabled);
+		return DefaultInventoryButtonVisibility(control.Id, control.Action, MobileInventorySystem.Enabled,
+			control.Kind == MobileCustomControlKind.Button ? control.ModKeybind : null,
+			control.Kind == MobileCustomControlKind.Button ? control.Launcher : null);
 	}
 
 	internal static bool ShowOnInventoryOverlay(MobileControlButton button)
 		=> !ControlsHidden && !MobileKeyboardButton.IsDedicated(button)
 			&& (button.Launcher?.Flag("isVisible", true) ?? true)
-			&& (button.ShowInInventory ?? DefaultInventoryButtonVisibility(button.Id, button.Action, MobileInventorySystem.Active));
+			&& (button.ShowInInventory ?? DefaultInventoryButtonVisibility(button.Id, button.Action, MobileInventorySystem.Active,
+				button.ModKeybind, button.Launcher));
 
 	internal static bool IsButtonAvailable(MobileControlButton button)
 	{
