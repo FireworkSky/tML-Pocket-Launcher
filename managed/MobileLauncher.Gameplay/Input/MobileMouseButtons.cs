@@ -47,7 +47,7 @@ internal static class MobileMouseButtons
 		active = heldControlButtons | (middle ? Buttons.Middle : Buttons.None) | (both ? Buttons.Left | Buttons.Right : Buttons.None);
 		// SDL can keep reporting its primary touch as a left click while another HUD finger remains.
 		maskTouchLeft = MobileTrackpad.EmulatesTouchMouse && MobileJoystickInput.CanUseWorldItem
-			&& (MobileJoystickInput.HasAnyControlTouch || previous != Buttons.None)
+			&& (MobileJoystickInput.HasAnyControlTouch || MobileJoystickInput.SuppressReleasedAimMouse || previous != Buttons.None)
 			&& !PlayerInput.Triggers.Current.MouseLeft;
 		if ((active | previous) == Buttons.None && !maskTouchLeft) return;
 		PlayerInput.MouseInfo = Merge(PlayerInput.MouseInfo, active);
