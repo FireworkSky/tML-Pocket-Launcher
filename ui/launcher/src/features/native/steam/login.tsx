@@ -88,10 +88,12 @@ export function SteamLoginPage() {
           </p>
         )}
         {phase === 'loading' ? (
-          <div className="steam-wait" role="status">
-            <span className="steam-spinner" />
-            {t('正在读取 Steam 会话…')}
-          </div>
+          !connectionError && (
+            <div className="steam-wait" role="status">
+              <span className="steam-spinner" />
+              {t('正在读取 Steam 会话…')}
+            </div>
+          )
         ) : phase === 'ready' ? (
           <div className="steam-wait">
             <Icon name="check" />
