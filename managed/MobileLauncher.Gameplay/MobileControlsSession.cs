@@ -129,7 +129,15 @@ public sealed class MobileControlsSession : IDisposable
         return result;
     }
 
-    private void PostInput(Action next) => After(next, system => system.PostUpdateInput());
+    private void PostInput(Action next)
+    {
+        // Mods may read the current mouse state in their PostUpdateInput callbacks.
+        if (ready) Get<MobileJoystickSystem>().PostUpdateInput();
+        next();
+        if (ready)
+            foreach (var system in loaded)
+                if (system is not MobileJoystickSystem) system.PostUpdateInput();
+    }
 
     private void ModifyLayers(Action<List<GameInterfaceLayer>> next, List<GameInterfaceLayer> layers)
     {
