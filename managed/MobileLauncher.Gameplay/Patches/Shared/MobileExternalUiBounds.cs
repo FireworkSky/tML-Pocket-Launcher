@@ -9,7 +9,10 @@ using Terraria.UI;
 
 namespace MobileJoystick;
 
-internal readonly record struct ExternalUiBounds(string Name, Rectangle Bounds, string AdapterId = null);
+internal readonly record struct ExternalUiBounds(string Name, Rectangle Bounds, string AdapterId = null)
+{
+	internal bool AvoidButtonEdges { get; init; }
+}
 
 public sealed partial class MobileExternalUiSystem
 {
@@ -29,6 +32,8 @@ public sealed partial class MobileExternalUiSystem
 				CollectTerrariaChildren(result, panel.State, panel.LayerName, panel.Scale, screen);
 		CollectImproveBounds(result, screen);
 		CollectSilkyBounds(result, screen);
+		if (MobileChatSystem.TryGetClosedHistoryBounds(out Rectangle history))
+			AddBounds(result, "Closed chat history", history, screen, avoidButtonEdges: true);
 	}
 
 	private static void CollectTerrariaChildren(List<ExternalUiBounds> result, UIElement root, string name,
@@ -55,12 +60,14 @@ public sealed partial class MobileExternalUiSystem
 			(int)MathF.Ceiling((x + width) * scale) - (int)MathF.Floor(x * scale),
 			(int)MathF.Ceiling((y + height) * scale) - (int)MathF.Floor(y * scale));
 
-	private static void AddBounds(List<ExternalUiBounds> result, string name, Rectangle bounds, Rectangle screen, string adapterId = null)
+	private static void AddBounds(List<ExternalUiBounds> result, string name, Rectangle bounds, Rectangle screen,
+		string adapterId = null, bool avoidButtonEdges = false)
 	{
 		bounds = Rectangle.Intersect(bounds, screen);
 		if (bounds.Width <= 1 || bounds.Height <= 1) return;
 		foreach (var existing in result)
-			if (existing.Bounds.Contains(bounds) && (existing.AdapterId != null || existing.Name == name)) return;
-		result.Add(new ExternalUiBounds(name, bounds, adapterId));
+			if (existing.AvoidButtonEdges == avoidButtonEdges && existing.Bounds.Contains(bounds)
+				&& (existing.AdapterId != null || existing.Name == name)) return;
+		result.Add(new ExternalUiBounds(name, bounds, adapterId) { AvoidButtonEdges = avoidButtonEdges });
 	}
 }

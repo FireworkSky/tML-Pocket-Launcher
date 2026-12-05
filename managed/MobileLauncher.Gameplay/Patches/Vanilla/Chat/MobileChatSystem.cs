@@ -58,6 +58,20 @@ public sealed class MobileChatSystem : MobileSystem
 		&& !Terraria.GameInput.PlayerInput.UsingGamepad && Main.myPlayer >= 0 && Main.myPlayer < Main.maxPlayers;
 	private static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
+	internal static bool TryGetClosedHistoryBounds(out Rectangle bounds)
+	{
+		bounds = Rectangle.Empty;
+		if (instance == null || instance.open || !Enabled || Main.inFancyUI
+			|| (Main.ingameOptionsWindow && !MobileMenuSystem.DrawingEditorHud) || !instance.HasRecentHistory(Now)) return false;
+		var currentLayout = new MobileChatLayout(PlayerInput.RealScreenWidth, PlayerInput.RealScreenHeight);
+		bounds = HistoryClip(currentLayout.History);
+		return bounds.Width > 0 && bounds.Height > 0;
+	}
+
+	private bool HasRecentHistory(double now) => messages.Count > 0 && IsRecent(now, messages[0].Time);
+	private static bool IsRecent(double now, double time) => now - time <= 10;
+	private static Rectangle HistoryClip(Rectangle history) => Rectangle.Intersect(history, Main.instance.GraphicsDevice.Viewport.Bounds);
+
 	public override void Load()
 	{
 		if (Main.dedServ) return;
@@ -218,7 +232,7 @@ public sealed class MobileChatSystem : MobileSystem
 	private void DrawChat(On_Main.orig_DrawPlayerChat orig, Main self)
 	{
 		if (!Enabled || Main.ingameOptionsWindow && !MobileMenuSystem.DrawingEditorHud || Main.inFancyUI) { orig(self); return; }
-		bool hasVisibleHistory = open || (messages.Count > 0 && Now - messages[0].Time <= 10);
+		bool hasVisibleHistory = open || HasRecentHistory(Now);
 		if (!open && !emotes && !hasVisibleHistory && !Main.drawingPlayerChat) return;
 		layout = new(PlayerInput.RealScreenWidth, PlayerInput.RealScreenHeight);
 		Begin();
@@ -276,7 +290,7 @@ public sealed class MobileChatSystem : MobileSystem
 		lines.Clear();
 		double now = Now;
 		foreach (Message message in messages) {
-			if (!open && now - message.Time > 10) break;
+			if (!open && !IsRecent(now, message.Time)) break;
 			if (message.Lines == null || message.Width != limit) { message.Width = limit; message.Lines = Wrap(message.Text, message.Color, limit); }
 			for (int i = message.Lines.Count - 1; i >= 0; i--) lines.Add(message.Lines[i]);
 		}
@@ -289,7 +303,7 @@ public sealed class MobileChatSystem : MobileSystem
 		offset = Math.Clamp(offset, 0, Math.Max(0, lines.Count - visible));
 		Rectangle savedScissor = Main.instance.GraphicsDevice.ScissorRectangle;
 		Main.spriteBatch.End();
-		Main.instance.GraphicsDevice.ScissorRectangle = Rectangle.Intersect(layout.History, Main.instance.GraphicsDevice.Viewport.Bounds);
+		Main.instance.GraphicsDevice.ScissorRectangle = HistoryClip(layout.History);
 		historyClip ??= new RasterizerState { ScissorTestEnable = true, CullMode = CullMode.None };
 		Main.spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp, DepthStencilState.None, historyClip);
 		try {

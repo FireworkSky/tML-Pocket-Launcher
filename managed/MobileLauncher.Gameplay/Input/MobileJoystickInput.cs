@@ -199,6 +199,7 @@ internal static partial class MobileJoystickInput
 	private static bool mouseWasDown;
 	private static bool waitForMouseRelease;
 	private static bool gameplayUseWasDown;
+	internal static bool AimUseMouseNeedsRelease { get; private set; }
 	private static readonly Dictionary<int, MobileRadialControl> radialsByContact = new();
 	// Keep released contacts reserved until all input handlers have finished this frame.
 	private static readonly HashSet<int> radialContactsThisFrame = new();
@@ -274,7 +275,7 @@ internal static partial class MobileJoystickInput
 	{
 		ResetLauncherControls();
 		parkedCursor = null;
-		gameplayUseWasDown = false;
+		gameplayUseWasDown = AimUseMouseNeedsRelease = false;
 		MobileMouseButtons.Reset();
 		MobileWorldInteraction.Reset();
 		ResetInteractAim();
@@ -324,9 +325,11 @@ internal static partial class MobileJoystickInput
 	private static readonly HashSet<string> lowerHudButtonIds = lowerHudActions
 		.Select(action => "button-" + action).ToHashSet(StringComparer.Ordinal);
 
-	private static bool DefaultInventoryButtonVisibility(string id, MobileControlAction action, bool mobileInventory)
-		=> id == null ? lowerHudActions.Contains(action) || action == MobileControlAction.Inventory && !mobileInventory
-			: lowerHudButtonIds.Contains(id) || id == "button-Inventory" && !mobileInventory;
+	private static bool DefaultInventoryButtonVisibility(string id, MobileControlAction action, bool mobileInventory,
+		string modKeybind, MobileLauncherControl launcher)
+		=> MobileModKeybinds.ButtonKey(action, modKeybind, launcher) is "ImproveGame/MasterControl" or "ImproveGame/HugeInventory"
+			|| (id == null ? lowerHudActions.Contains(action) || action == MobileControlAction.Inventory && !mobileInventory
+				: lowerHudButtonIds.Contains(id) || id == "button-Inventory" && !mobileInventory);
 
 	private static bool DefaultInventoryStickVisibility(string id)
 		=> id is null or "joystick-move" or "joystick-aim";
@@ -336,13 +339,16 @@ internal static partial class MobileJoystickInput
 		if (control.ShowInInventory is bool visible) return visible;
 		if (control.Kind == MobileCustomControlKind.Joystick && control.Launcher == null && control.JoystickRole != MobileJoystickRole.Grapple)
 			return DefaultInventoryStickVisibility(control.Id);
-		return DefaultInventoryButtonVisibility(control.Id, control.Action, MobileInventorySystem.Enabled);
+		return DefaultInventoryButtonVisibility(control.Id, control.Action, MobileInventorySystem.Enabled,
+			control.Kind == MobileCustomControlKind.Button ? control.ModKeybind : null,
+			control.Kind == MobileCustomControlKind.Button ? control.Launcher : null);
 	}
 
 	internal static bool ShowOnInventoryOverlay(MobileControlButton button)
 		=> !ControlsHidden && !MobileKeyboardButton.IsDedicated(button)
 			&& (button.Launcher?.Flag("isVisible", true) ?? true)
-			&& (button.ShowInInventory ?? DefaultInventoryButtonVisibility(button.Id, button.Action, MobileInventorySystem.Active));
+			&& (button.ShowInInventory ?? DefaultInventoryButtonVisibility(button.Id, button.Action, MobileInventorySystem.Active,
+				button.ModKeybind, button.Launcher));
 
 	internal static bool IsButtonAvailable(MobileControlButton button)
 	{
@@ -766,11 +772,12 @@ internal static partial class MobileJoystickInput
 				AttackKnobOffset = knobDelta;
 				Vector2 dragDelta = contact.Position - previousAttackTouchPosition;
 				if (AimOnlyWorld) {
-					ParkAimOnlyCursor(AimOnlyCursor + dragDelta * config.CursorSensitivity);
+					MoveAimOnlyStickCursor(dragDelta * config.CursorSensitivity);
 					previousAttackTouchPosition = contact.Position;
 					HasAnyControlTouch = true;
 					continue;
 				}
+				aimOnlyStickPosition = null;
 				// Clamp the current stick aim, not an accumulated drag that loses distance at the edge.
 				Vector2 origin = MobileWorldInteraction.ToScreen(Main.LocalPlayer.MountedCenter);
 				touchAimPosition = ClampCursor(origin + (contact.Position - AimStick.Center) * config.CursorSensitivity);
@@ -803,6 +810,7 @@ internal static partial class MobileJoystickInput
 
 	private static void ResetTouchAim()
 	{
+		aimOnlyStickPosition = null;
 		MobileInteractionTarget.Reset();
 		touchAimPosition = Vector2.Zero;
 		previousAttackTouchPosition = Vector2.Zero;
@@ -912,6 +920,16 @@ internal static partial class MobileJoystickInput
 
     internal static void ApplyGameplayTriggers()
     {
+        // A real aim-stick finger can leave SDL's primary mouse button down after it releases.
+        if (!EnabledThisFrame || MobileTrackpad.Enabled || !MobileTrackpad.EmulatesTouchMouse
+            || MobileTouchInput.UsingKeyboardMouse
+            || PlayerInput.MouseInfo.LeftButton != Microsoft.Xna.Framework.Input.ButtonState.Pressed) {
+            AimUseMouseNeedsRelease = false;
+        }
+        else if (AttackHeld && AimAndUseMode && attackFingerId >= 0) {
+            AimUseMouseNeedsRelease = true;
+        }
+
         // Held projectiles (including InnoVault ranged weapons) read the native
         // trigger directly, after SetControls. Keep it down for the entire drag
         // without synthesizing Main.mouseLeft, which would also click UI.
@@ -922,8 +940,13 @@ internal static partial class MobileJoystickInput
             PlayerInput.Triggers.JustPressed.MouseLeft |= !gameplayUseWasDown;
             PlayerInput.Triggers.JustReleased.MouseLeft = false;
         }
-        else if (gameplayUseWasDown && !PlayerInput.Triggers.Current.MouseLeft) {
-            PlayerInput.Triggers.JustReleased.MouseLeft = true;
+        else {
+            if (AimUseMouseNeedsRelease && !HasExternalUiTouch && !MobileJoystickPlayer.KeyboardUseItemHeld()) {
+                Main.mouseLeft = PlayerInput.Triggers.Current.MouseLeft = false;
+                PlayerInput.Triggers.JustPressed.MouseLeft = false;
+            }
+            if (gameplayUseWasDown && !PlayerInput.Triggers.Current.MouseLeft)
+                PlayerInput.Triggers.JustReleased.MouseLeft = true;
         }
         gameplayUseWasDown = use;
         if (!EnabledThisFrame || Main.mapFullscreen) return;

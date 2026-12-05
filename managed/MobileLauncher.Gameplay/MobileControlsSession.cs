@@ -129,7 +129,19 @@ public sealed class MobileControlsSession : IDisposable
         return result;
     }
 
-    private void PostInput(Action next) => After(next, system => system.PostUpdateInput());
+    private void PostInput(Action next)
+    {
+        // Publish the current touch sample before mods read mouse buttons and triggers.
+        if (ready)
+            foreach (var system in loaded)
+                if (system is MobileJoystickSystem) system.PostUpdateInput();
+
+        next();
+
+        if (ready)
+            foreach (var system in loaded)
+                if (system is not MobileJoystickSystem) system.PostUpdateInput();
+    }
 
     private void ModifyLayers(Action<List<GameInterfaceLayer>> next, List<GameInterfaceLayer> layers)
     {

@@ -81,10 +81,10 @@ public sealed partial class MobileCalamityUiSystem
 		int index = fromBag ? Array.FindIndex(inventory, item => ReferenceEquals(item, source)) : -1;
 		if (fromBag && (index < 0 || !cursor.IsAir || source.IsAir)) return true;
 
-		// Calamity consumes/switches the entire cursor for a schematic. Offer one
-		// to an empty dock, and only swap occupied docks with individual schematics.
+		// Calamity consumes or replaces the entire offered cursor item. For an
+		// occupied dock, only split off one when the player explicitly selected it.
 		if (schematic && source.stack > 1) {
-			if ((int)api.HeldSchematic.GetValue(entity) != 0) return true;
+			if ((int)api.HeldSchematic.GetValue(entity) != 0 && (!fromBag || amount != 1)) return true;
 			amount = 1;
 		}
 		bool split = amount > 0 && amount < source.stack;
@@ -105,7 +105,11 @@ public sealed partial class MobileCalamityUiSystem
 			Main.mouseLeft = left;
 			Main.mouseLeftRelease = release;
 			if (split) {
-				if (!Main.mouseItem.IsAir) source.stack += Main.mouseItem.stack;
+				if (!Main.mouseItem.IsAir) {
+					// A swapped-out schematic is a different item, not a rejected split.
+					if (schematic && fromBag && Main.mouseItem.type != source.type) cursor = Main.mouseItem;
+					else source.stack += Main.mouseItem.stack;
+				}
 			} else if (fromBag) inventory[index] = Main.mouseItem;
 			if (split || fromBag) Main.mouseItem = cursor;
 		}

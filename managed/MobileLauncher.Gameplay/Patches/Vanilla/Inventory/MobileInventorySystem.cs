@@ -205,12 +205,30 @@ public partial class MobileInventorySystem : MobileSystem
 		// SDL's mouse follows one finger, which may still be holding a joystick.
 		// Real contacts own their press/release edges; do not mix in that mouse.
 		if (!trackpadEnabled && hasTouch) pointerNeedsRelease = true;
+		bool StartsOnInventory(MobileTouchContact contact) => contact.Id >= 0
+			&& contact.State == Microsoft.Xna.Framework.Input.Touch.TouchLocationState.Pressed
+			&& (HitArea(contact.Position) || IsHousingRoomPosition(contact.Position));
+
 		pointerDown = !hasTouch && !previousTouch && !pointerNeedsRelease && mouse.LeftButton == ButtonState.Pressed;
 		touchInput = false;
+		if (!trackpadEnabled && touchId >= 0) {
+			bool ownerPresent = false, replacementPressed = false;
+			foreach (var contact in MobileJoystickInput.ActiveContacts) {
+				if (MobileJoystickInput.ContactBelongsToControl(contact)) continue;
+				if (contact.Id == touchId) { ownerPresent = true; break; }
+				replacementPressed |= StartsOnInventory(contact);
+			}
+			if (!ownerPresent && replacementPressed) {
+				// Cancel the vanished contact before the fresh press reaches the slot.
+				touchId = -1;
+				pointerDown = pointerPressed = pointerReleased = false;
+				pendingTouchPress = null;
+				CancelInventoryGesture();
+			}
+		}
 		foreach (var contact in MobileJoystickInput.ActiveContacts) {
 			if (MobileJoystickInput.ContactBelongsToControl(contact)) continue;
-			if (contact.Id < 0 || (touchId < 0 && (contact.State != Microsoft.Xna.Framework.Input.Touch.TouchLocationState.Pressed
-				|| !HitArea(contact.Position) && !IsHousingRoomPosition(contact.Position)))
+			if (contact.Id < 0 || (touchId < 0 && !StartsOnInventory(contact))
 				|| (touchId >= 0 && touchId != contact.Id)) continue;
 			if (touchId < 0) previous = false;
 			touchId = contact.Id;

@@ -304,12 +304,15 @@ internal static class MobileWorldInteraction
 			if (MobileJoystickInput.AimRightClickHeld) MobileJoystickPlayer.ApplyTouchAim();
 			else if (MobileJoystickInput.HasTouchAimPosition) SetPointer(MobileJoystickInput.TouchAimPosition);
 		}
-		player.controlUseItem = false;
+		// A separate HUD use button may stay held while another control supplies right-click.
+		bool keepPrimaryUse = player.controlUseItem && !GuardLeft && !OwnsWorldPress && !MobileInventorySystem.WorldUseHeld
+			&& MobileJoystickInput.IsActionDown(MobileControlAction.UseItem);
+		player.controlUseItem = keepPrimaryUse;
 		player.controlUseTile = !OwnsWorldPress || tilePending || worldAltUse;
 		if (DirectRight) SuppressLeftTrigger();
 		if (rightPressed) {
 			player.releaseUseTile = true;
-			if (DirectRight || MobileJoystickInput.AimRightClickHeld) player.releaseUseItem = true;
+			if (!keepPrimaryUse && (DirectRight || MobileJoystickInput.AimRightClickHeld)) player.releaseUseItem = true;
 		}
 		player.mouseInterface = false;
 		Main.blockMouse = false;

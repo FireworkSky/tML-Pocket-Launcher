@@ -190,7 +190,7 @@ internal static class MobileTouchInput
             // press at the recorded down edge, not at the latest drag position.
             bool startsOnHud = MobilePerformanceHud.CanGrab && MobilePerformanceHud.Drag.Hit(Normalized(press.Value));
             var position = press.Value;
-            if (!Main.playerInventory && !startsOnHud && !MobileTrackpad.Enabled
+            if (!Main.playerInventory && !startsOnHud && !MobileTrackpad.Enabled && !MobileTitleEditor.Active
                 && scratchContacts.TryGetValue(press.Key, out var touch)
                 && touch.State is TouchLocationState.Pressed or TouchLocationState.Moved
                 && touch.Position != press.Value
@@ -340,7 +340,7 @@ internal static class MobileTouchInput
     {
         cancelled = !Main.hasFocus;
         if (cancelled) { id = -1; return false; }
-        if (MobileTrackpad.Enabled && !MobileMenuSystem.UsesDirectEditorTouch) {
+        if (MobileTrackpad.Enabled && !MobileTitleEditor.Active && !MobileMenuSystem.UsesDirectEditorTouch) {
             id = -1;
             suppressMouseUntilRelease = false;
             return MobileTrackpad.ReadPointer(ref position);

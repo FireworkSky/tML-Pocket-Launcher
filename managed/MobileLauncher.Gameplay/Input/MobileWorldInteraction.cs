@@ -131,7 +131,7 @@ internal static partial class MobileWorldInteraction
 			aimOnlyTouchHeld = heldAimFinger || MobileJoystickInput.AimOnlyStickHeld;
 			if (!MobileJoystickInput.HasExternalUiTouch) {
 				Vector2 cursor = MobileJoystickInput.AimOnlyCursor;
-				MobileJoystickInput.ParkAimOnlyCursor(cursor);
+				MobileJoystickInput.KeepAimOnlyCursorParked();
 				SetPointer(cursor);
 			}
 		}

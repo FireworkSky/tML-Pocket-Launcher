@@ -138,6 +138,9 @@ public sealed class MobileTextInputSystem : MobileSystem
             fnaField = false;
             if (owner == null && !RecentField && !HasNativeTextField) { Stop(); return; }
         }
+        // A foreign field can still report activity after an external FNA stop.
+        // Keep text capture alive until that signal expires, without reopening the IME.
+        if (!managingFna && AutoInput && owner == null && !HasNativeTextField && RecentField) return;
         original();
     }
 
