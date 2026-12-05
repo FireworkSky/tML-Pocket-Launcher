@@ -122,6 +122,13 @@ public sealed class MobileTextInputSystem : MobileSystem
         lastReadFrame = inputFrame;
         readByField = true;
         if (!started || retryOnFieldSignal) OpenSession(default);
+        else if (!TextInputEXT.IsTextInputActive()) {
+            // A stop can leave the Android session open. Restore text events
+            // without explicitly reopening a keyboard the user may have dismissed.
+            managingFna = true;
+            try { TextInputEXT.StartTextInput(); }
+            finally { managingFna = false; }
+        }
     }
 
     private static void StartFnaInput(Action original)
