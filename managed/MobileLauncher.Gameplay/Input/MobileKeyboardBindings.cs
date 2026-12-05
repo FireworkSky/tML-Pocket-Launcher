@@ -89,7 +89,17 @@ internal static class MobileKeyboardBindings
 
 	internal static string Validate(string name) => name != null && byName.ContainsKey(name) ? name : string.Empty;
 	internal static void BeginFrame() => held.Clear();
-	internal static void Hold(string name) { if (name != null && byName.TryGetValue(name, out Keys key)) held.Add(key); }
+	internal static void Hold(string name)
+	{
+		if (name == null || !byName.TryGetValue(name, out Keys key) || !held.Add(key)) return;
+		var profile = PlayerInput.CurrentProfile;
+		if (profile == null) return;
+		// The synthetic keyboard state is merged after native trigger processing.
+		foreach (var binding in profile.InputModes[InputMode.Keyboard].KeyStatus) {
+			if (binding.Key.Contains('/') && binding.Value.Contains(name, StringComparer.OrdinalIgnoreCase))
+				MobileModKeybinds.Hold(binding.Key);
+		}
+	}
 	internal static bool IsHeld(string name) => name != null && byName.TryGetValue(name, out Keys key) && held.Contains(key);
 	internal static KeyboardState Merge(KeyboardState keyboard, IEnumerable<Keys> keys)
 	{
