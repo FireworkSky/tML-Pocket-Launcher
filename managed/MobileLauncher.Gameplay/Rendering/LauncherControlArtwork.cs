@@ -221,7 +221,7 @@ internal static class LauncherControlArtwork
 				if (sectors != null && i < sectors.Count) Label(batch, sectors[i].Value<string>("label") ?? (i + 1).ToString(), position, dimensions * .7f, color);
 				if (data.Flag("showDividers", true)) {
 					float angle = (i + .5f) * MathHelper.TwoPi / count + MathHelper.ToRadians(rotation) - MathHelper.PiOver2;
-					batch.Draw(TextureAssets.MagicPixel.Value, center, null, ColorValue(data.Data, "dividerColor", 0x66FFFFFF), angle, Vector2.Zero,
+					batch.Draw(TextureAssets.MagicPixel.Value, center, new Rectangle(0, 0, 1, 1), ColorValue(data.Data, "dividerColor", 0x66FFFFFF), angle, Vector2.Zero,
 						new Vector2(Math.Min(expanded.X, expanded.Y) / 2, 1), SpriteEffects.None, 0);
 				}
 			}
