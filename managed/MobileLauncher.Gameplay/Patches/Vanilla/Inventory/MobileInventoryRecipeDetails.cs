@@ -261,7 +261,8 @@ public partial class MobileInventorySystem
 
 		Rectangle oldClip = Main.instance.GraphicsDevice.ScissorRectangle;
 		Main.spriteBatch.End();
-		Main.instance.GraphicsDevice.ScissorRectangle = Rectangle.Intersect(new Rectangle(panel.X, panel.Y + (int)header, panel.Width, Math.Max(1, panel.Height - (int)header)), Main.instance.GraphicsDevice.Viewport.Bounds);
+		Rectangle textClip = Rectangle.Intersect(new Rectangle(panel.X, panel.Y + (int)header, panel.Width, Math.Max(1, panel.Height - (int)header)), Main.instance.GraphicsDevice.Viewport.Bounds);
+		Main.instance.GraphicsDevice.ScissorRectangle = textClip;
 		Main.spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp,
 			DepthStencilState.None, recipeDetailsClip, null, Matrix.CreateScale(scale, scale, 1f));
 		KeyboardState tooltipPreviousKeys = Main.keyState;
@@ -285,10 +286,31 @@ public partial class MobileInventorySystem
 				recipeDetailDrawables.Add(drawable);
 				int offset = 0;
 				bool useStaticName = drawStaticItemName && tooltipLine.Mod == "Terraria" && tooltipLine.Name == "ItemName";
+				int defaultX = drawable.X;
+				Vector2 defaultScale = drawable.BaseScale;
 				bool drawLine;
 				using (new MobileItemDrawing(Main.spriteBatch))
 					drawLine = useStaticName || ItemLoader.PreDrawTooltipLine(item, drawable, ref offset);
+				if (drawLine && draw && !drawable.OneDropLogo && drawable.Rotation == 0f && drawable.Origin == Vector2.Zero
+					&& drawable.MaxWidth <= 0f && drawable.BaseScale.X > 0f
+					&& (drawable.X != defaultX || drawable.BaseScale.X != defaultScale.X)) {
+					// Wrapping happened before the hook. Compare the final text span and the scissor in pixels.
+					float left = drawable.X * scale;
+					float width = ChatManager.GetStringSize(drawable.Font, drawable.Text, drawable.BaseScale * scale).X;
+					if (left < textClip.Left || left + width > textClip.Right) {
+						float defaultLeft = defaultX * scale;
+						float defaultWidth = ChatManager.GetStringSize(drawable.Font, drawable.Text, defaultScale * scale).X;
+						if (defaultLeft >= textClip.Left && defaultLeft + defaultWidth <= textClip.Right) {
+							drawable.X = defaultX;
+							drawable.BaseScale = defaultScale;
+						}
+					}
+				}
 				if (drawLine && draw) {
+					// Lines were wrapped to this column before the hook could shift them.
+					int textLeft = originX + (int)MathF.Round(padding / scale);
+					int textRight = (int)MathF.Floor((panel.Right - padding - recipeDetailSizes[i].X) / scale);
+					drawable.X = Math.Clamp(drawable.X, textLeft, Math.Max(textLeft, textRight));
 					using var textState = new MobileItemDrawing(Main.spriteBatch);
 					Color color = (drawable.OverrideColor ?? drawable.Color) * opacity;
 					if (drawable.OneDropLogo) Main.spriteBatch.Draw(TextureAssets.OneDropLogo.Value, new Vector2(drawable.X, drawable.Y), null,
