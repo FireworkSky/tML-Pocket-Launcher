@@ -81,7 +81,7 @@ public sealed partial class MobileExternalUiSystem
 	{
 		improveTouchHook?.Dispose();
 		improveTouchHook = null;
-		improveFinger = -1;
+		ResetImproveTouchPointer();
 		masterHintVisible = null;
 		setMasterHintVisible = null;
 		masterPinned = masterOpened = null;
