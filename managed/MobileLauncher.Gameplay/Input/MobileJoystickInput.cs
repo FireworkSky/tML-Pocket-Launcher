@@ -199,6 +199,7 @@ internal static partial class MobileJoystickInput
 	private static bool mouseWasDown;
 	private static bool waitForMouseRelease;
 	private static bool gameplayUseWasDown;
+	internal static bool AimUseMouseNeedsRelease { get; private set; }
 	private static readonly Dictionary<int, MobileRadialControl> radialsByContact = new();
 	// Keep released contacts reserved until all input handlers have finished this frame.
 	private static readonly HashSet<int> radialContactsThisFrame = new();
@@ -274,7 +275,7 @@ internal static partial class MobileJoystickInput
 	{
 		ResetLauncherControls();
 		parkedCursor = null;
-		gameplayUseWasDown = false;
+		gameplayUseWasDown = AimUseMouseNeedsRelease = false;
 		MobileMouseButtons.Reset();
 		MobileWorldInteraction.Reset();
 		ResetInteractAim();
@@ -912,6 +913,16 @@ internal static partial class MobileJoystickInput
 
     internal static void ApplyGameplayTriggers()
     {
+        // A real aim-stick finger can leave SDL's primary mouse button down after it releases.
+        if (!EnabledThisFrame || MobileTrackpad.Enabled || !MobileTrackpad.EmulatesTouchMouse
+            || MobileTouchInput.UsingKeyboardMouse
+            || PlayerInput.MouseInfo.LeftButton != Microsoft.Xna.Framework.Input.ButtonState.Pressed) {
+            AimUseMouseNeedsRelease = false;
+        }
+        else if (AttackHeld && AimAndUseMode && attackFingerId >= 0) {
+            AimUseMouseNeedsRelease = true;
+        }
+
         // Held projectiles (including InnoVault ranged weapons) read the native
         // trigger directly, after SetControls. Keep it down for the entire drag
         // without synthesizing Main.mouseLeft, which would also click UI.
@@ -922,8 +933,13 @@ internal static partial class MobileJoystickInput
             PlayerInput.Triggers.JustPressed.MouseLeft |= !gameplayUseWasDown;
             PlayerInput.Triggers.JustReleased.MouseLeft = false;
         }
-        else if (gameplayUseWasDown && !PlayerInput.Triggers.Current.MouseLeft) {
-            PlayerInput.Triggers.JustReleased.MouseLeft = true;
+        else {
+            if (AimUseMouseNeedsRelease && !HasExternalUiTouch && !MobileJoystickPlayer.KeyboardUseItemHeld()) {
+                Main.mouseLeft = PlayerInput.Triggers.Current.MouseLeft = false;
+                PlayerInput.Triggers.JustPressed.MouseLeft = false;
+            }
+            if (gameplayUseWasDown && !PlayerInput.Triggers.Current.MouseLeft)
+                PlayerInput.Triggers.JustReleased.MouseLeft = true;
         }
         gameplayUseWasDown = use;
         if (!EnabledThisFrame || Main.mapFullscreen) return;

@@ -144,7 +144,7 @@ public class MobileJoystickPlayer
 	private static string[] cachedBindingsRaw = System.Array.Empty<string>();
 	private static Keys[] cachedBindingKeys = System.Array.Empty<Keys>();
 
-	private static bool KeyboardUseItemHeld()
+	internal static bool KeyboardUseItemHeld()
 	{
 		var bindings = PlayerInput.CurrentProfile.InputModes[InputMode.Keyboard].KeyStatus["MouseLeft"];
 		bool unchanged = ReferenceEquals(bindings, cachedBindingsRef) && cachedBindingsRaw.Length == bindings.Count;
