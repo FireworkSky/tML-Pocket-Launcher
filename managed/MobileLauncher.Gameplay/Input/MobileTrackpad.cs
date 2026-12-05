@@ -97,8 +97,10 @@ internal static class MobileTrackpad
             return null;
         }
         if (!active) {
-            // A finger held across a mode/focus change must lift before it can click.
-            foreach (var touch in touches) directControls[touch.Id] = false;
+            // Suppress carried-over contacts, but hit-test fresh presses normally.
+            foreach (var touch in touches)
+                if (touch.State != TouchLocationState.Pressed)
+                    directControls[touch.Id] = false;
             active = true;
         }
 
