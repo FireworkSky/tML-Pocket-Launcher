@@ -1,5 +1,7 @@
 package app.com.tmlpocket.core.runtime
 
+import app.com.tmlpocket.feature.installation.TerrariaSource
+
 data class PreparedGame(
     val assemblyPath: String,
     val runtimeRoot: String,
@@ -7,6 +9,7 @@ data class PreparedGame(
     val arguments: Array<String>,
     val tmlAssembly: String,
     val contentDirectory: String,
+    val terrariaSource: TerrariaSource,
     val terrariaDirectory: String,
     val controlArtDirectory: String,
     val layoutArtDirectory: String,
