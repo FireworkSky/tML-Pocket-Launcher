@@ -443,7 +443,7 @@ public partial class MobileJoystickSystem : MobileSystem
 	private static void DrawItemInSlot(SpriteBatch spriteBatch, Item item, Rectangle slot, float scale)
 	{
 		Vector2 center = slot.Center.ToVector2();
-		ItemSlot.DrawItemIcon(item, ItemSlot.Context.InventoryItem, spriteBatch, center, slot.Width / 52f * .9f, 32f, Color.White);
+		MobileItemDrawing.DrawIcon(item, ItemSlot.Context.InventoryItem, spriteBatch, center, slot.Width / 52f * .9f, 32f, Color.White);
 
 		if (item.stack > 1) {
 			Utils.DrawBorderString(spriteBatch, item.stack.ToString(), new Vector2(slot.X + 3f * scale, slot.Bottom - 15f * scale), Color.White, 0.72f * scale);
