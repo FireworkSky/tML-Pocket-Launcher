@@ -106,7 +106,9 @@ public class MobileTitleSystem : MobileSystem
 			finally { Main.mouseLeft = pressed; }
 		} else orig(main, time);
 		if (UiTextureAssets.Available && fromTitle && Main.gameMenu && Main.menuMode == 11
-			&& MobileJoystickConfig.Instance?.EnableMobileControls == true && !PlayerInput.UsingGamepad)
+			&& MobileJoystickConfig.Instance?.EnableMobileControls == true && !PlayerInput.UsingGamepad
+			&& !(Environment.GetEnvironmentVariable("TML_GAME_SETTINGS_STYLE") == "vanilla"
+				&& (Environment.GetEnvironmentVariable("TML_ANDROID_TERRARIA_SOURCE") is "STEAM" or "GOG")))
 			MobileTitleSettingsSystem.Open();
 		if (MobileTitleSettingsSystem.Active) {
 			MobileTitleSettingsSystem.DrawOverlay();

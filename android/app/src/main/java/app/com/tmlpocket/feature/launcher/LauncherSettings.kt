@@ -73,6 +73,7 @@ class LauncherSettings(private val context: Context) {
             val value = patch.get(key)
             when (key) {
                 "controlTextureSource" -> require(value in listOf("drawn", "pe"))
+                "gameSettingsStyle" -> require(value == "mobile" || value == "vanilla")
                 "dotnetRuntime" -> require(DotnetRuntime.supported.any { it.major == value })
                 "cpuScheduling" -> require(value in listOf("system", "performance"))
                 "performanceProfile" -> require(value in PERFORMANCE_PROFILES)
@@ -226,6 +227,7 @@ class LauncherSettings(private val context: Context) {
             "highRefreshRate", "vulkanDiagnostics",
             "glesDiscardTargets", "textureMemorySaving", "textureOriginalsOnDisk", "managedMemoryMode",
             "dotnetRuntime", "cpuScheduling", "performanceProfile", "launchArguments", "autoBackup", "controlTextureSource",
+            "gameSettingsStyle",
         )
     }
 }

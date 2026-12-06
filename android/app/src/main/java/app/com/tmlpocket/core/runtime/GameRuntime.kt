@@ -64,6 +64,8 @@ object GameRuntime {
         setEnvironment("TML_MOD_DEVELOPMENT_REFS", ModDevelopmentPack(context.filesDir).references.absolutePath)
         setEnvironment("TML_TMODLOADER_ASSEMBLY", prepared.tmlAssembly)
         setEnvironment("TML_ANDROID_CONTENT", prepared.contentDirectory)
+        setEnvironment("TML_ANDROID_TERRARIA_SOURCE", prepared.terrariaSource.name)
+        setEnvironment("TML_GAME_SETTINGS_STYLE", if (preferences.optString("gameSettingsStyle") == "vanilla") "vanilla" else "mobile")
         setEnvironment("TML_ANDROID_TERRARIA_ROOT", prepared.terrariaDirectory)
         setEnvironment("TML_MOBILE_CONTROL_ART", prepared.controlArtDirectory)
         setEnvironment("TML_LAYOUT_CONTROL_ART", prepared.layoutArtDirectory)
