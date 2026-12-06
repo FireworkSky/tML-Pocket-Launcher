@@ -23,6 +23,7 @@ internal static class UiTextureAssets
     // Prepared once before CoreCLR startup; caching avoids per-frame Directory.Exists() stat() syscalls.
     private static readonly bool IsAvailable =
         (!string.IsNullOrEmpty(DrawnRoot) && Directory.Exists(DrawnRoot)) ||
+        (!string.IsNullOrEmpty(LayoutRoot) && Directory.Exists(LayoutRoot)) ||
         (!string.IsNullOrEmpty(RootDirectory) && Directory.Exists(RootDirectory));
     internal static bool Available => IsAvailable;
 
