@@ -74,6 +74,7 @@ object GameRuntime {
             setEnvironment("COREHOST_TRACE", "1")
         }
         setEnvironment("TML_ANDROID", "1")
+        setEnvironment("TML_LAUNCHER_VERSION", "${BuildConfig.VERSION_NAME}:${BuildConfig.VERSION_CODE}")
         val metrics = context.resources.displayMetrics
         val landscapeHeight = minOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1)
         val verticalDpi = if (metrics.heightPixels <= metrics.widthPixels) metrics.ydpi else metrics.xdpi
@@ -308,6 +309,7 @@ object GameRuntime {
         val mib = 1024L * 1024L
         val fourGbClass = 3328L * mib
         val sixGbClass = 5120L * mib
+        val tenGbClass = 9216L * mib
         val autoMiB = autoManagedHeapLimitMiB(totalMem, memInfo.availMem)
         val safeMaxMiB = safeMaxManagedHeapLimitMiB(totalMem)
         val effectiveMiB = if (requestedHeapLimitMiB > 0) {
@@ -338,17 +340,20 @@ object GameRuntime {
         val gen0 = when (gcConserveMemory) {
             "0" -> when (performanceProfile) {
                 "max" -> when {
-                    totalMem >= sixGbClass -> "1000000" // 16 MiB Gen0 floor
+                    totalMem >= tenGbClass -> "1800000"  // 24 MiB Gen0 floor on 12-16 GB devices
+                    totalMem >= sixGbClass -> "1000000"  // 16 MiB Gen0 floor
                     totalMem >= fourGbClass -> "800000"  // 8 MiB Gen0 floor
                     else -> null
                 }
                 "high" -> when {
-                    totalMem >= sixGbClass -> "c00000"  // 12 MiB Gen0 floor
+                    totalMem >= tenGbClass -> "1400000"  // 20 MiB Gen0 floor on 12-16 GB devices
+                    totalMem >= sixGbClass -> "c00000"   // 12 MiB Gen0 floor
                     totalMem >= fourGbClass -> "600000"  // 6 MiB Gen0 floor
                     else -> null
                 }
                 else -> when {
-                    totalMem >= sixGbClass -> "800000"  // 8 MiB Gen0 floor
+                    totalMem >= tenGbClass -> "c00000"   // 12 MiB Gen0 floor on 12-16 GB devices
+                    totalMem >= sixGbClass -> "800000"   // 8 MiB Gen0 floor
                     totalMem >= fourGbClass -> "400000"  // 4 MiB Gen0 floor
                     else -> null
                 }
