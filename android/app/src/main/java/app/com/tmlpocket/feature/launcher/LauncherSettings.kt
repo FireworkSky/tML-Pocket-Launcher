@@ -108,6 +108,10 @@ class LauncherSettings(private val context: Context) {
                 "liquidVariant" -> require(value in listOf("regular", "clear"))
                 "liquidLensing" -> require(value is Boolean)
                 "liquidTint" -> require(value is String && (value.isEmpty() || Regex("^#[0-9a-fA-F]{6}$").matches(value)))
+                "glassFlowSpeed" -> require(value is Int && value in 0..200)
+                "glassFlowFade" -> require(value is Int && value in 0..100)
+                "glassFlowColor0", "glassFlowColor1", "glassFlowColor2", "glassFlowColor3" ->
+                    require(value is String && (value.isEmpty() || value.matches(Regex("^#[a-fA-F0-9]{6}$"))))
                 "liquidBlur" -> require(value is Int && value in 0..32)
                 "liquidHighlight", "liquidTransparency", "liquidRefraction", "liquidDispersion" -> require(value is Int && value in 0..100)
                 "orientation" -> require(value in listOf("landscape", "portrait"))

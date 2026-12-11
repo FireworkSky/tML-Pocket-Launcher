@@ -26,9 +26,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.com.tmlpocket.feature.mods.WorkshopContentInstaller
+import java.io.File
 import java.text.Normalizer
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -219,14 +223,52 @@ internal fun StoreWorkshop(ui: LauncherUi, initialApp: Int, accountKey: String =
     var page by remember(query) { mutableIntStateOf(1) }
     var revision by remember(query) { mutableIntStateOf(0) }
     var results by remember(query) { mutableStateOf(emptyList<JSONObject>()) }
-    var total by remember(query) { mutableIntStateOf(0) }
     var more by remember(query) { mutableStateOf(false) }
     var busy by remember(query) { mutableStateOf(true) }
     var failure by remember(query) { mutableStateOf("") }
     var detailId by rememberSaveable(app) { mutableStateOf("") }
     val grid = rememberLazyGridState()
     val isMod = app == MODS
-    val installedMods = ui.state.optJSONArray("mods").objects()
+    val instance = ui.state.optString("activeInstance")
+    val queue = LocalStoreDownloads.current
+    val completed = remember(queue.tasks.toList(), instance, app) {
+        queue.tasks.filter { it.instance == instance && it.method == "workshop.download" &&
+            it.args.optInt("appId") == app && it.status == "completed" }
+    }
+    val mods = ui.state.optJSONArray("mods")
+    val installedNames = remember(mods, isMod) {
+        if (!isMod) emptySet() else mods.objects().filter { it.isNull("error") || it.optString("error").isEmpty() }
+            .map { it.optString("id").lowercase(Locale.ROOT) }.filter(String::isNotBlank).toSet()
+    }
+    val installedIds = if (isMod) remember(installedNames, completed) {
+        completed.filter { it.modId.lowercase(Locale.ROOT) in installedNames }
+            .map { it.args.optString("id") }.filter(String::isNotBlank).toSet()
+    } else {
+        val directory = ui.state.optJSONArray("instances").objects().firstOrNull { it.optString("id") == instance }
+            ?.optString("directory").orEmpty()
+        val worlds = query.resourceType == "worlds"
+        var ids by remember(directory, worlds) { mutableStateOf<Set<String>?>(null) }
+        val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+        var resumed by remember { mutableIntStateOf(0) }
+        DisposableEffect(lifecycle) {
+            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumed++
+            }
+            lifecycle.addObserver(observer)
+            onDispose { lifecycle.removeObserver(observer) }
+        }
+        LaunchedEffect(directory, worlds, completed, resumed) {
+            ids = if (directory.isBlank()) emptySet() else withContext(Dispatchers.IO) {
+                WorkshopContentInstaller.installedResourceIds(File(directory), worlds)
+            }
+        }
+        ids
+    }
+    val visible = remember(results, installedNames, installedIds) {
+        if (installedIds == null) emptyList() else results.filterNot {
+            it.optString("id") in installedIds || (isMod && it.tag("name").lowercase(Locale.ROOT) in installedNames)
+        }
+    }
 
     LaunchedEffect(query, page, revision) {
         busy = true
@@ -255,7 +297,7 @@ internal fun StoreWorkshop(ui: LauncherUi, initialApp: Int, accountKey: String =
             val newItems = items.filter { seen.add(it.optString("id")) }
             val combined = results + newItems
             results = rankWorkshop(combined, query.search, keepServerSort = query.sort != "popular")
-            total = result.optInt("total")
+            val total = result.optInt("total")
             more = items.isNotEmpty() && results.size < total && page * PAGE_SIZE < total
         } catch (e: CancellationException) {
             throw e
@@ -373,8 +415,8 @@ internal fun StoreWorkshop(ui: LauncherUi, initialApp: Int, accountKey: String =
                             )
                         }
                         val countText = when {
-                            busy && results.isEmpty() -> "…"
-                            failure.isBlank() -> formatCompactCount(total.toLong())
+                            installedIds == null || busy && visible.isEmpty() -> "…"
+                            failure.isBlank() -> formatCompactCount(visible.size.toLong()) + if (more) "+" else ""
                             else -> ""
                         }
                         if (countText.isNotEmpty()) {
@@ -502,21 +544,18 @@ internal fun StoreWorkshop(ui: LauncherUi, initialApp: Int, accountKey: String =
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(results, key = { it.optString("id") }) { item ->
+                items(visible, key = { it.optString("id") }) { item ->
                     val id = item.optString("id")
                     val rawName = item.optString("title").ifBlank { id }
                     val name = stripTerrariaAndBbCode(rawName).ifBlank { id }
                     val richName = remember(rawName) { formatTerrariaRichText(rawName, darkSurface = true, accentColor = colors.primary) }
                     val tags = item.optJSONArray("tags").storeStrings()
-                    val internalName = item.tag("name")
                     val author = item.optString("author").ifBlank { item.tag("author") }
                     val bannerUrl = item.optString("bannerUrl").ifBlank { item.optString("previewUrl") }
                     val iconUrl = item.optString("previewUrl").ifBlank { bannerUrl }
                     val commentCount = item.optLong("commentCount")
                     val previewCount = item.optInt("previewCount")
                     val modSide = item.optString("modSide").ifBlank { item.tag("modside") }
-                    val alreadyInstalled = internalName.isNotBlank() &&
-                        installedMods.any { it.optString("id").equals(internalName, ignoreCase = true) }
                     val bg = if (liquidWorkshop) colors.surface.copy(alpha = 0.72f) else colors.surface
 
                     // Rich Visual Banner Card matching launcher-adaptive-ui.html
@@ -651,19 +690,8 @@ internal fun StoreWorkshop(ui: LauncherUi, initialApp: Int, accountKey: String =
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f).padding(end = 6.dp),
                             )
-                            if (alreadyInstalled) {
-                                Text(
-                                    "✓ ${ui.t("已安装")}",
-                                    Modifier
-                                        .clip(if (liquidWorkshop) RoundedCornerShape(999.dp) else cardShape)
-                                        .background(colors.surfaceVariant)
-                                        .padding(horizontal = 9.dp, vertical = 4.dp),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = colors.onSurfaceVariant,
-                                )
-                            } else if (isMod) {
-                                Box(if (item === results.firstOrNull()) Modifier.tutorialTarget(TutorialStep.DownloadMod) else Modifier) {
+                            if (isMod) {
+                                Box(if (item === visible.firstOrNull()) Modifier.tutorialTarget(TutorialStep.DownloadMod) else Modifier) {
                                     StoreWorkshopDownload(
                                         ui,
                                         params("appId" to MODS, "id" to id),
@@ -678,13 +706,13 @@ internal fun StoreWorkshop(ui: LauncherUi, initialApp: Int, accountKey: String =
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         when {
-                            busy -> CatalogLoading(ui.t("正在读取 Steam 创意工坊…"))
+                            busy || installedIds == null -> CatalogLoading(ui.t("正在读取 Steam 创意工坊…"))
                             failure.isNotBlank() -> {
                                 Text(ui.t(failure), color = colors.error)
                                 StoreAction(onClick = { revision++ }) { Text(ui.t("重试")) }
                             }
-                            results.isEmpty() -> BrowserEmptyState(ui, "search", "没有找到项目", "试试其他关键词或分类。")
                             more -> StoreAction(onClick = { page++ }) { Text(ui.t("加载更多")) }
+                            visible.isEmpty() -> BrowserEmptyState(ui, "search", "没有找到项目", "试试其他关键词或分类。")
                         }
                         Text(
                             ui.t("模组、世界与资源包会先下载到暂存区，再按工坊内容类型校验并安装。匿名访问受 Steam 项目权限限制。"),

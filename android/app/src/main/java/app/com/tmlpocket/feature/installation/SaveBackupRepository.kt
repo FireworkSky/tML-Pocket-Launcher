@@ -170,6 +170,12 @@ internal class SaveBackupRepository(private val userData: File, private val back
         }
     }
 
+    /** Share the undo/recovery boundary with individual save imports and removals. */
+    fun <T> withSaveAccess(action: (Path) -> T): T = locked { data, backups ->
+        recoverLocked(data, backups)
+        action(data)
+    }
+
     fun recover() {
         locked { data, backups -> recoverLocked(data, backups) }
     }
@@ -263,6 +269,7 @@ internal class SaveBackupRepository(private val userData: File, private val back
 
     private fun recoverLocked(data: Path, backups: Path) {
         recoverTransaction(data)
+        SaveFiles(data.toFile()).recover()
         var scanned = 0
         Files.newDirectoryStream(backups).use { entries ->
             for (entry in entries) {

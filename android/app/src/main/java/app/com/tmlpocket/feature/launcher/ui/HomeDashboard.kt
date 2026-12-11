@@ -154,7 +154,7 @@ internal fun HomeDashboard(ui: LauncherUi,tab: String,narrow: Boolean) {
             val mods = state.optJSONArray("mods").objects()
             val tasks = LocalStoreDownloads.current.tasks.count { it.active }
             Row(Modifier.fillMaxWidth().padding(if (liquidHome) 14.dp else 12.dp),horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf("mods" to "启用模组","controls" to "控制布局包","downloads" to "下载任务").forEach { (id,label) ->
+                listOf("manage" to "启用模组","controls" to "控制布局包","downloads" to "下载任务").forEach { (id,label) ->
                     LauncherButton(
                         onClick = { ui.navigate(id) },
                         modifier = Modifier.weight(1f),
@@ -163,7 +163,7 @@ internal fun HomeDashboard(ui: LauncherUi,tab: String,narrow: Boolean) {
                     ) {
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (id == "controls") Icon(painterResource(routeIcon(id)),null,Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-                            else Text(if (id == "mods") "${mods.count { it.optBoolean("enabled") }} / ${mods.size}" else tasks.toString(),style = MaterialTheme.typography.titleLarge)
+                            else Text(if (id == "manage") "${mods.count { it.optBoolean("enabled") }} / ${mods.size}" else tasks.toString(),style = MaterialTheme.typography.titleLarge)
                             Text(ui.t(label),style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
