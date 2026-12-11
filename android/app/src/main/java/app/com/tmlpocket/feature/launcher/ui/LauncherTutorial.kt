@@ -39,19 +39,27 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-internal enum class TutorialStep(val page: String, val title: String, val description: String) {
+internal const val PERFORMANCE_GUIDE = "低中端设备先选「均衡模式」。长时间游玩容易发热时，试试「省电模式」。高端设备运行大型模组或打 Boss 时，可以试「高性能」。"
+internal const val MEMORY_GUIDE = "在「游戏与运行」里查看「内存建议配置」。更换大型模组后再看一次，有「一键应用」时可按当前设备和模组调整内存。游戏主线程核心建议先选「跟随性能模式」。"
+internal const val RENDERER_GUIDE = "首次运行先用系统原生 OpenGL ES。支持 Vulkan 的设备可试 Vulkan；若卡顿、黑屏或贴图异常，切换到另一种渲染器。列表中有 ANGLE 时也可试用。每次切换后重启游戏，在同一场景比较。"
+internal const val RESOLUTION_GUIDE = "低中端设备建议选 1600 × 720。高端设备可在「自定义分辨率」中按屏幕比例设置 2K（短边 1440，例如 16:9 屏幕填 2560 × 1440）。如果掉帧，先降到 1080p，仍卡顿再试 1600 × 720。下次启动游戏生效。"
+
+internal enum class TutorialStep(val page: String, val title: String, vararg val paragraphs: String) {
     Launch("home", "准备游戏", "首次使用时点这里准备 tModLoader 和 Terraria 资源。准备完成后，同一个按钮会启动游戏。"),
     ModsEntry("home", "模组管理", "在模组管理中启用已安装的模组。要找新模组，可以从首页的下载模组入口进入模组浏览器。"),
     SettingsEntry("home", "设置", "在设置里调整游戏分辨率、性能和启动器外观。"),
-    Versions("versions", "tModLoader 版本", "展开版本目录，选择与模组兼容的版本并下载安装，也可以导入已有的 ZIP。"),
-    Assets("games", "Terraria 资源", "选择你拥有的 Steam、GOG 或 Android 版。已安装兼容手机版时，可以直接选择使用 Android 版。"),
+    AssetsEntry("home", "游戏本体", "点首页「游戏准备」里的 Terraria，可查看启动器识别到的本体版本。首页已显示「启动游戏」时，就可以直接进入游戏。"),
+    Assets("games", "Terraria 资源", "已在启动器安装 GOG 版，或已通过启动器下载 Steam 版？选用该版本即可启动，后续游玩无需再次登录、下载或导入。通过 ZIP 导入的 Steam 版在启动时需要验证所有权。",
+        "手机上已安装兼容的 Google Play 版 Terraria 时，启动器可以直接使用它。需要切换来源时点「使用 Android 版」。首次启动会在本机准备资源，无需登录 Steam 或 GOG，也无需另外下载或导入本体。"),
     SearchMods("workshop", "下载模组", "输入模组名称或工坊项目编号并搜索。"),
     DownloadMod("workshop", "下载并安装", "点结果旁的下载按钮安装模组。如果提示缺少前置模组，请查看列表并确认。"),
     QueueEntry("workshop", "下载任务", "点这里查看下载进度。安装完成后，到模组管理启用想玩的模组。"),
     ManageMods("manage", "模组管理", "按名称或作者查找已安装的模组，再切换启用状态。"),
     Tasks("downloads", "下载任务", "在这里查看排队和运行中的任务。下载失败时，可以查看原因并重试。"),
     SearchSettings("settings", "搜索设置…", "输入关键词查找设置，例如分辨率或语言。点搜索结果可打开对应分类。"),
-    Rendering("settings", "游戏渲染", "在这个分类调整渲染器和游戏内部的分辨率，下次启动游戏时生效。"),
+    Performance("settings", "性能与运行", PERFORMANCE_GUIDE, MEMORY_GUIDE),
+    Rendering("settings", "游戏渲染", RENDERER_GUIDE, RESOLUTION_GUIDE),
+    Versions("versions", "tModLoader 版本", "首次安装推荐最新稳定版。点「前往下载」，在按发行时间排序的稳定版列表中选最上方的版本，再点「下载并安装」。如果模组要求特定版本，请按模组要求选择。"),
 }
 
 private const val TOUR_PROGRESS = "launcher-tour"
@@ -103,6 +111,7 @@ internal fun LauncherTutorialHost(ui: LauncherUi, content: @Composable () -> Uni
         if (index == NOT_STARTED && ui.page == "home") move(0)
         val step = steps.getOrNull(index) ?: return@LaunchedEffect
         if (step == TutorialStep.Assets) ui.gameTab = "terraria"
+        if (step == TutorialStep.Performance || step == TutorialStep.Rendering) ui.settingSection = step.title
         if (ui.page != step.page) ui.navigate(step.page)
     }
     val step = if (ready) steps.getOrNull(index) else null
@@ -163,18 +172,36 @@ private fun TutorialOverlay(ui: LauncherUi, step: TutorialStep, bounds: Rect?, i
                     }
                     LinearProgressIndicator(progress = { (index + 1f) / count }, modifier = Modifier.fillMaxWidth().height(3.dp),
                         color = colors.primary, trackColor = colors.outline.copy(alpha = .18f), drawStopIndicator = {})
-                    Text(ui.t(step.description), Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
-                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
+                    step.paragraphs.forEach { paragraph ->
+                        Text(ui.t(paragraph), Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+                            style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
+                    }
+                    if (step == TutorialStep.AssetsEntry && ui.state.optBoolean("ready")) {
+                        OutlinedButton(
+                            onClick = {
+                                finish()
+                                ui.action("launch")
+                            },
+                            enabled = !ui.launching && !ui.state.optBoolean("launchBlocked", ui.state.optBoolean("busy")),
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        ) { Text(ui.t("启动游戏")) }
+                    }
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         if (index < count - 1) TextButton(onClick = finish) { Text(ui.t("跳过教程"), color = colors.onSurfaceVariant) }
+                        if (step == TutorialStep.Versions) TextButton(onClick = finish) { Text(ui.t("完成")) }
                         Spacer(Modifier.weight(1f))
                         if (index > 0) TextButton(onClick = { move(index - 1) }) { Text(ui.t("上一步")) }
-                        Button(onClick = { move(index + 1) }, shape = RoundedCornerShape(10.dp),
+                        Button(onClick = {
+                            if (step == TutorialStep.Versions) {
+                                finish()
+                                ui.chooseGuidedTml()
+                            } else move(index + 1)
+                        }, shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
-                            Text(ui.t(if (index + 1 == count) "完成" else "下一步"))
+                            Text(ui.t(if (step == TutorialStep.Versions) "前往下载" else "下一步"))
                             Spacer(Modifier.width(4.dp))
-                            Icon(painterResource(if (index + 1 == count) R.drawable.launcher_check else R.drawable.launcher_chevron),
+                            Icon(painterResource(R.drawable.launcher_chevron),
                                 null, Modifier.size(14.dp))
                         }
                     }

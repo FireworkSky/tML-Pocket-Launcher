@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -110,14 +111,15 @@ private val settingDescriptions = mapOf(
     "GLES 离屏渲染优化（实验）" to "允许 GPU 跳过读取即将重绘的临时画面。下次启动游戏时生效。",
     "节省纹理内存（实验）" to "支持 ASTC 的设备可压缩游戏和模组纹理。首次启动可能较慢，贴图细节可能略有变化。重启游戏后生效。",
     "Vulkan 性能日志" to "每 120 帧记录上传量、跳过的空提交和等待耗时。下次启动游戏时生效。",
-    "内部渲染分辨率" to "降低分辨率可减轻绘制负担，画面会变软，视野也可能缩小。下次启动生效。",
+    "渲染模式" to RENDERER_GUIDE,
+    "内部渲染分辨率" to RESOLUTION_GUIDE,
     "游戏帧率上限" to "按实例保存，重启游戏后生效。",
     "解锁高刷新率" to "请求屏幕支持的最高刷新率",
     ".NET 内存回收" to "提高内存回收频率，减少游戏和模组的内存占用。回收更频繁时可能出现短暂停顿。",
     ".NET 堆内存上限" to "限制 .NET 托管堆最大内存，不含 GPU 纹理与原生内存。下次启动生效。",
     "ADPF 性能提示" to "向系统电源管理器报告帧耗时与游戏状态。部分新机型若出现帧率随时间衰减，可关闭此项以恢复系统默认调度。下次启动生效。",
     "Swappy 帧步调控制" to "使用 Android Game SDK 控制垂直同步与呈现节奏。若帧率异常偏低或卡顿，可关闭此项以直出渲染。下次启动生效。",
-    "快速加载模组（实验）" to "启动时跳过全量模组预编译（JITModsAsync），改为游玩时按需编译，可显著缩短大型模组包的加载时间并降低启动发热。首次触发部分模组特效可能有短暂微卡顿；排查模组崩溃时请关闭。下次启动生效。",
+    "模组加速加载" to "加速模组预编译与资源加载，缩短启动时间并降低加载发热。排查模组崩溃时可关闭。下次启动生效。",
     "Discord 游戏状态" to "游玩时通过本机 Discord 应用显示正在游玩的模组状态。下次启动游戏时生效。",
     "纹理备份存到磁盘（实验）" to "将原版及模组纹理的无损备份写入临时缓存，减少常驻内存。读取原像素时会产生额外磁盘访问。",
     "文本输入" to "游戏内使用 Android 系统键盘。",
@@ -652,11 +654,11 @@ private fun recommendRamSettings(
         !is64Bit || (totalRamMiB in 1..4608) ->
             if (heavyModCount > 0 || enabledMods >= 8) "aggressive" else "balanced"
         totalRamMiB in 4609..6656 -> when {
-            heavyModCount >= 2 || enabledMods >= 15 -> "aggressive"
-            heavyModCount >= 1 || enabledMods >= 8 -> "balanced"
+            heavyModCount >= 3 || enabledMods >= 20 -> "aggressive"
+            heavyModCount >= 2 || enabledMods >= 12 -> "balanced"
             else -> "default"
         }
-        else -> if (heavyModCount >= 3 || enabledMods >= 25) "balanced" else "default"
+        else -> if (enabledMods >= 40) "balanced" else "default"
     }
     val heapLimitMiB = if (is64Bit && totalRamMiB > 6656 && (heavyModCount >= 3 || enabledMods >= 25)) {
         val target = (((totalRamMiB * 65L) / 100L) / 1024L * 1024L).toInt()
@@ -727,6 +729,8 @@ private fun RuntimeSettings(ui: LauncherUi) {
     Spacer(Modifier.height(12.dp))
     SettingsPanel {
         SettingsHeading(ui.t("游戏与运行"))
+        Text(ui.t(MEMORY_GUIDE), Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SettingsRow(ui, "设备与内存信息", deviceSummary) {
             LauncherButton(onClick = {
                 val mobilePerfOn = ui.state.optJSONArray("patches").objects()
@@ -748,8 +752,8 @@ private fun RuntimeSettings(ui: LauncherUi) {
                 val report = buildString {
                     appendLine("Device: $deviceLine")
                     if (totalRamMiB > 0) appendLine("RAM: ${formatMiB(totalRamMiB)} total (${formatMiB(availRamMiB)} free)")
-                    appendLine("Profile: ${p.optString("performanceProfile", "balanced")} | FPS Cap: $fpsCapText | ADPF: ${if (p.optBoolean("adpfEnabled", true)) "on" else "off"} | Swappy: ${if (p.optBoolean("swappyEnabled", true)) "on" else "off"} | FastLoad: ${if (p.optBoolean("fastModLoad", false)) "on" else "off"}")
-                    appendLine("Renderer: $rendererName$vkDriverSuffix [sdl3] | Res: $resText | ASTC: ${if (p.optBoolean("textureMemorySaving", false)) "on" else "off"} | HighHz: ${if (p.optBoolean("highRefreshRate", false)) "on" else "off"}")
+                    appendLine("Profile: ${p.optString("performanceProfile", "balanced")} | FPS Cap: $fpsCapText | ADPF: ${if (p.optBoolean("adpfEnabled", true)) "on" else "off"} | Swappy: ${if (p.optBoolean("swappyEnabled", true)) "on" else "off"} | FastLoad: ${if (p.optBoolean("modLoadFastPath", true)) "on" else "off"}")
+                    appendLine("Renderer: $rendererName$vkDriverSuffix [sdl3] | Res: $resText | ASTC: ${if (p.optBoolean("textureMemorySaving", false)) "on" else "off"} | HighHz: ${if (p.optBoolean("highRefreshRate", true)) "on" else "off"}")
                     appendLine("Game Effects: ${if (mobilePerfOn) "on ($effectsTier)" else "off"} (recommended: $recTier)")
                     appendLine("GC mode: $currentMemoryMode | Heap limit: ${if (savedHeapMiB > 0) "${savedHeapMiB} MiB" else "auto (${autoHeapMiB} MiB)"}")
                     appendLine("Mods: ${enabledMods.size} enabled" + if (heavyNames.isNotEmpty()) " (heavy: ${heavyNames.joinToString(", ")})" else "")
@@ -809,7 +813,6 @@ private fun RuntimeSettings(ui: LauncherUi) {
         SettingToggle(ui,"adpfEnabled","ADPF 性能提示",true)
         SettingToggle(ui,"swappyEnabled","Swappy 帧步调控制",true)
         SettingToggle(ui,"modLoadFastPath","模组加速加载",true)
-        SettingToggle(ui,"fastModLoad","快速加载模组（实验）",false)
         SettingsRow(ui,"启动前校验") { SettingsBadge(ui.t("始终启用")) }
         if (supported.length() == 1) SettingsRow(ui,".NET 运行时") { Text(".NET " + supported.getString(0)) }
         else if (supported.length() > 1) {
@@ -866,11 +869,17 @@ private fun RendererSettings(ui: LauncherUi) {
     val renderer = p.optString("rendererPlugin","native").takeIf { it in renderers } ?: "native"
     val isAngle = rendererOptions.any { it.optString("identity") == renderer && it.optString("backend") == "angle" }
     val customEnabled = p.optBoolean("customResolutionEnabled")
-    val savedCustomW = p.optInt("customResolutionWidth", 1920)
-        .takeIf { it in LauncherSettings.MIN_CUSTOM_RESOLUTION_WIDTH..LauncherSettings.MAX_CUSTOM_RESOLUTION_WIDTH } ?: 1920
-    val savedCustomH = p.optInt("customResolutionHeight", 1080)
-        .takeIf { it in LauncherSettings.MIN_CUSTOM_RESOLUTION_HEIGHT..LauncherSettings.MAX_CUSTOM_RESOLUTION_HEIGHT } ?: 1080
+    val savedCustomW = p.optInt("customResolutionWidth")
+        .takeIf { it in LauncherSettings.MIN_CUSTOM_RESOLUTION_WIDTH..LauncherSettings.MAX_CUSTOM_RESOLUTION_WIDTH }
+        ?: LauncherSettings.DEFAULT_CUSTOM_RESOLUTION_WIDTH
+    val savedCustomH = p.optInt("customResolutionHeight")
+        .takeIf { it in LauncherSettings.MIN_CUSTOM_RESOLUTION_HEIGHT..LauncherSettings.MAX_CUSTOM_RESOLUTION_HEIGHT }
+        ?: LauncherSettings.DEFAULT_CUSTOM_RESOLUTION_HEIGHT
+    val defaultWidth = LauncherSettings.DEFAULT_CUSTOM_RESOLUTION_WIDTH
+    val defaultHeight = LauncherSettings.DEFAULT_CUSTOM_RESOLUTION_HEIGHT
     val resolutionMode = when {
+        customEnabled && p.optInt("customResolutionWidth") == defaultWidth &&
+            p.optInt("customResolutionHeight") == defaultHeight -> "1600x720"
         customEnabled -> "custom"
         p.optBoolean("fixed1080p") -> "fixed"
         else -> p.optString("renderResolutionPercent", "100")
@@ -878,9 +887,14 @@ private fun RendererSettings(ui: LauncherUi) {
     var editCustomResolution by rememberSaveable { mutableStateOf(false) }
     var draftWidth by rememberSaveable { mutableStateOf(savedCustomW.toString()) }
     var draftHeight by rememberSaveable { mutableStateOf(savedCustomH.toString()) }
+    var managePlugins by rememberSaveable { mutableStateOf(false) }
+    val rendererPlugins = ui.state.optJSONArray("rendererPlugins").objects()
     SettingsPanel {
         SettingsHeading(ui.t("游戏渲染"))
         Choice(ui,"渲染模式",renderer,renderers) { ui.save("rendererPlugin",it) }
+        if (rendererPlugins.isNotEmpty()) {
+            RendererPluginsRow(ui, rendererPlugins) { managePlugins = true }
+        }
         if (renderer == "native" || isAngle) SettingToggle(ui,"glesDiscardTargets","GLES 离屏渲染优化（实验）")
         if (renderer in setOf("native","vulkan") || isAngle) SettingToggle(ui,"textureMemorySaving","节省纹理内存（实验）")
         val dxvk = rendererOptions.any { it.optString("identity") == renderer && it.optString("backend") == "dxvk" }
@@ -891,14 +905,25 @@ private fun RendererSettings(ui: LauncherUi) {
             if (compatible) ui.state.optJSONArray("customVulkanDrivers").objects().forEach {
                 drivers[it.getString("id")] = it.getString("name")
             }
-            Choice(ui, "Vulkan 驱动", p.optString("vulkanDriver", "system").takeIf { it in drivers } ?: "system", drivers) {
+            val selectedDriver = p.optString("vulkanDriver", "system").takeIf { it in drivers } ?: "system"
+            Choice(ui, "Vulkan 驱动", selectedDriver, drivers) {
                 ui.save("vulkanDriver", it)
             }
+            if (compatible && selectedDriver != "system")
+                SettingToggle(ui, "turnipSysmem", "Turnip 系统内存渲染（实验）")
             if (compatible) SettingsRow(ui, "自定义 Vulkan 驱动") {
-                LibraryImportButton(ui, "vulkan-driver", "导入驱动 ZIP")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    LibraryImportButton(ui, "vulkan-driver", "导入驱动 ZIP")
+                    if (selectedDriver != "system" && selectedDriver != "turnip") {
+                        SettingAction(ui, "删除") {
+                            ui.run {
+                                ui.request("turnip.delete", params("key" to selectedDriver))
+                                ui.notify("已删除自定义驱动。")
+                            }
+                        }
+                    }
+                }
             }
-            if (compatible && p.optString("vulkanDriver") == "turnip")
-                SettingToggle(ui,"turnipSysmem","Turnip 系统内存渲染（实验）")
             if (renderer == "vulkan") SettingToggle(ui,"vulkanDiagnostics","Vulkan 性能日志")
         }
         Toggle(ui, "仅诊断下次游戏启动", ui.state.optBoolean("renderDiagnosticsArmed")) {
@@ -909,32 +934,50 @@ private fun RendererSettings(ui: LauncherUi) {
                 LauncherButton(onClick = { ui.action("renderDiagnostics.share") }) { Text(ui.t("导出报告")) }
             }
         }
-        Choice(ui,"内部渲染分辨率",resolutionMode,
-            linkedMapOf("100" to "原始分辨率（关闭）","fixed" to "2400 × 1080","75" to "75%","60" to "60%（受游戏最低分辨率限制）","custom" to "自定义分辨率")) {
-            if (it == "custom") {
+        MorphingResolutionSlider(
+            ui = ui,
+            currentPercent = p.optInt("renderResolutionPercent", 100),
+            fixed1080p = p.optBoolean("fixed1080p"),
+            customEnabled = customEnabled,
+            customWidth = savedCustomW,
+            customHeight = savedCustomH,
+            onSelectPercent = { pct ->
+                ui.action("settings.save", params("preferences" to params(
+                    "fixed1080p" to false,
+                    "customResolutionEnabled" to false,
+                    "renderResolutionPercent" to pct,
+                )))
+            },
+            onSelectPreset1600 = {
+                ui.action("settings.save", params("preferences" to params(
+                    "customResolutionEnabled" to true,
+                    "customResolutionWidth" to defaultWidth,
+                    "customResolutionHeight" to defaultHeight,
+                )))
+            },
+            onSelectPreset1080p = {
+                ui.action("settings.save", params("preferences" to params(
+                    "fixed1080p" to true,
+                    "customResolutionEnabled" to false,
+                )))
+            },
+            onEditCustom = {
                 draftWidth = savedCustomW.toString()
                 draftHeight = savedCustomH.toString()
                 editCustomResolution = true
-            } else {
-                val patch = params("fixed1080p" to (it == "fixed"), "customResolutionEnabled" to false)
-                if (it != "fixed") patch.put("renderResolutionPercent", it.toInt())
-                ui.action("settings.save", params("preferences" to patch))
-            }
-        }
-        if (customEnabled) {
-            SettingsRow(ui, "自定义分辨率", "${savedCustomW} × ${savedCustomH}") {
-                LauncherButton(onClick = {
-                    draftWidth = savedCustomW.toString()
-                    draftHeight = savedCustomH.toString()
-                    editCustomResolution = true
-                }) { Text(ui.t("编辑分辨率")) }
-            }
-        }
+            },
+        )
         Choice(ui, "游戏帧率上限", p.optString("gameFrameRateCap", "60"),
             linkedMapOf("60" to "60 FPS", "120" to "120 FPS", "0" to "无限制")) {
             ui.save("gameFrameRateCap", it.toInt())
         }
         SettingToggle(ui,"highRefreshRate","解锁高刷新率",true)
+    }
+    LaunchedEffect(Unit) {
+        runCatching { ui.request("renderers.catalog", params("force" to false)) }
+    }
+    if (managePlugins) {
+        RendererPluginsSheet(ui, rendererPlugins) { managePlugins = false }
     }
     if (editCustomResolution) {
         val parsedW = draftWidth.trim().toIntOrNull()
@@ -1081,7 +1124,6 @@ private fun StorageSettings(ui: LauncherUi) {
     }
     if(sheet.isNotEmpty()) SettingsSheet(ui,sheet,if(sheet=="存档备份") "备份或恢复当前实例中的角色和世界。" else "查看游戏资源、存档和模组的位置。",{ sheet="" }, scroll=sheet!="存档备份") {
         if(sheet=="存档备份") {
-            SettingToggle(ui,"autoBackup","启动前自动备份")
             LibraryPage("backups",ui)
         } else StorageDetails(ui,sheet=="缓存管理")
     }
@@ -1130,9 +1172,9 @@ private fun AboutSection(ui: LauncherUi) {
     }
     SettingsPanel {
         SettingsHeading(ui.t("支持我们"))
-        SettingsRow(ui,"赞助地址","可以通过爱发电或 UniFans 自愿赞助项目。") { Column {
+        SettingsRow(ui,"赞助地址","可以通过爱发电或 Patreon 自愿赞助项目。") { Column {
             SettingAction(ui,"前往爱发电") { ui.open("https://ifdian.net/a/FireworkSky") }
-            SettingAction(ui,"前往 UniFans") { ui.open("https://app.unifans.net/c/tmlpocket123456") }
+            SettingAction(ui,"前往 Patreon") { ui.open("https://www.patreon.com/cw/tMLPocketLauncher") }
         } }
         AboutLinkRow(ui,"参与项目","发现文档漏了一步，或已经修好了一个问题？可以提交文档修改、代码补丁和设备测试结果。","阅读贡献指南","$projectSite/blob/HEAD/CONTRIBUTING.md")
         SettingsRow(ui,"支持者名单","感谢支持开发的玩家。这里展示愿意公开署名的支持者昵称。") { Text(ui.t("暂无公开名单"),fontSize=12.sp) }
@@ -1146,10 +1188,242 @@ private fun AboutSection(ui: LauncherUi) {
     }
     if(sheet=="诊断日志") SettingsSheet(ui,sheet,"读取本机最近的运行日志。",{ sheet="" }) { DiagnosticLogs(ui) }
     if(sheet=="开源与许可") LauncherAlertDialog({ sheet="" },title={ Text(ui.t(sheet)) },text={ Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        listOf("Animate UI: MIT + Commons Clause。","Inspira UI: MIT。","SteamKit2: LGPL-2.1-only。未修改的独立程序集，源码来自 SteamRE/SteamKit。",
+        listOf("SteamKit2: LGPL-2.1-only。未修改的独立程序集，源码来自 SteamRE/SteamKit。",
             "RotatingartLauncher 触摸、显示、帧率、控制台与联机适配：GPL-3.0，源码位于 external/tML-Pocket-Patches。MobileJoystick 作者为 yu，游戏补丁源码和素材来源见 managed/MobileLauncher.Gameplay。",
             "完整许可文件随 APK 提供。").forEach { Text(ui.t(it)) }
     } },confirmButton={ SettingAction(ui,"关闭") { sheet="" } })
+}
+
+@Composable
+private fun RendererPluginsRow(
+    ui: LauncherUi,
+    plugins: List<JSONObject>,
+    onManage: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    SettingsRow(ui, "渲染器插件", "应用内下载额外渲染器，无需单独安装 APK。") {
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            plugins.forEach { plugin ->
+                val id = plugin.optString("id")
+                val name = plugin.optString("name", id)
+                val identity = plugin.optString("identity")
+                val sizeBytes = plugin.optLong("sizeBytes", 0L)
+                val installed = plugin.optBoolean("installed")
+                val active = plugin.optBoolean("active")
+                val downloading = plugin.optBoolean("downloading")
+                val progress = plugin.optInt("progress", -1).coerceIn(0, 100)
+                val sizeMb = if (sizeBytes > 0L) String.format(Locale.US, "%.1fM", sizeBytes / (1024.0 * 1024.0)) else ""
+                val label = when {
+                    downloading -> "$name ${progress}%"
+                    active -> "● $name"
+                    installed -> "✓ $name"
+                    sizeMb.isNotEmpty() -> "↓ $name · $sizeMb"
+                    else -> "↓ $name"
+                }
+                val shape = RoundedCornerShape(9.dp)
+                val borderColor = when {
+                    active -> colors.primary
+                    downloading -> colors.primary.copy(alpha = 0.7f)
+                    installed -> colors.primary.copy(alpha = 0.45f)
+                    else -> colors.outlineVariant
+                }
+                val containerColor = when {
+                    active -> colors.primaryContainer.copy(alpha = 0.85f)
+                    installed -> colors.primaryContainer.copy(alpha = 0.35f)
+                    else -> colors.surfaceVariant.copy(alpha = 0.45f)
+                }
+                val contentColor = when {
+                    active -> colors.onPrimaryContainer
+                    installed -> colors.primary
+                    else -> colors.onSurface
+                }
+                Box(
+                    Modifier
+                        .height(30.dp)
+                        .clip(shape)
+                        .background(containerColor)
+                        .border(1.dp, borderColor, shape)
+                        .clickable(enabled = !downloading) {
+                            if (installed) {
+                                ui.save("rendererPlugin", identity)
+                            } else {
+                                ui.run {
+                                    ui.request("renderers.download", params("id" to id))
+                                    ui.notify(ui.t("渲染器插件已就绪") + "：$name")
+                                }
+                            }
+                        },
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (downloading) {
+                        Box(
+                            Modifier
+                                .matchParentSize()
+                                .drawBehind {
+                                    drawRect(
+                                        color = colors.primary.copy(alpha = 0.28f),
+                                        size = size.copy(width = size.width * (progress / 100f)),
+                                    )
+                                },
+                        )
+                    }
+                    Text(
+                        label,
+                        Modifier.padding(horizontal = 10.dp),
+                        fontSize = 11.sp,
+                        fontWeight = if (active || installed) FontWeight.SemiBold else FontWeight.Medium,
+                        color = contentColor,
+                        maxLines = 1,
+                    )
+                }
+            }
+            Box(
+                Modifier
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .border(1.dp, colors.outlineVariant, RoundedCornerShape(9.dp))
+                    .clickable(onClick = onManage)
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    ui.t("管理"),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RendererPluginsSheet(
+    ui: LauncherUi,
+    plugins: List<JSONObject>,
+    close: () -> Unit,
+) {
+    var refreshing by remember { mutableStateOf(false) }
+    val anyDownloading = plugins.any { it.optBoolean("downloading") }
+    val anyMissing = plugins.any { !it.optBoolean("installed") }
+    val colors = MaterialTheme.colorScheme
+    SettingsSheet(ui, "渲染器插件", "从官方仓库直接下载并校验渲染器插件，无需单独安装 APK。", close) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (anyMissing) {
+                TextButton(
+                    enabled = !anyDownloading,
+                    onClick = {
+                        ui.run {
+                            ui.request("renderers.download", params("all" to true))
+                            ui.notify(ui.t("全部渲染器插件已下载完成。"))
+                        }
+                    },
+                ) { Text(ui.t("下载全部"), fontSize = 12.sp) }
+            }
+            TextButton(
+                enabled = !refreshing && !anyDownloading,
+                onClick = {
+                    refreshing = true
+                    ui.run {
+                        try {
+                            ui.request("renderers.catalog", params("force" to true))
+                        } finally {
+                            refreshing = false
+                        }
+                    }
+                },
+            ) { Text(ui.t(if (refreshing) "刷新中…" else "刷新列表"), fontSize = 12.sp) }
+        }
+        plugins.forEach { plugin ->
+            val id = plugin.optString("id")
+            val name = plugin.optString("name", id)
+            val pkg = plugin.optString("packageName")
+            val identity = plugin.optString("identity")
+            val tag = plugin.optString("tag")
+            val sizeBytes = plugin.optLong("sizeBytes", 0L)
+            val note = plugin.optString("note")
+            val installed = plugin.optBoolean("installed")
+            val downloaded = plugin.optBoolean("downloaded")
+            val externalInstalled = plugin.optBoolean("externalInstalled")
+            val active = plugin.optBoolean("active")
+            val downloading = plugin.optBoolean("downloading")
+            val progress = plugin.optInt("progress", -1).coerceIn(0, 100)
+            val shape = RoundedCornerShape(12.dp)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(colors.surfaceVariant.copy(alpha = 0.35f))
+                    .border(
+                        1.dp,
+                        if (active) colors.primary else colors.outlineVariant.copy(alpha = 0.6f),
+                        shape,
+                    )
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        if (tag.isNotEmpty()) {
+                            Text(tag, fontSize = 11.sp, color = colors.onSurfaceVariant)
+                        }
+                        if (sizeBytes > 0L) {
+                            Text(librarySize(sizeBytes), fontSize = 11.sp, color = colors.onSurfaceVariant)
+                        }
+                        if (active) SettingsBadge(ui.t("使用中"))
+                        else if (externalInstalled && !downloaded) SettingsBadge(ui.t("外部安装"))
+                    }
+                    if (note.isNotEmpty()) {
+                        Text(ui.t(note), fontSize = 11.sp, color = colors.onSurfaceVariant)
+                    }
+                    if (downloading) {
+                        LinearProgressIndicator(
+                            progress = { progress / 100f },
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        )
+                    }
+                }
+                when {
+                    downloading -> Text("${progress}%", fontSize = 12.sp, color = colors.primary)
+                    installed -> {
+                        if (!active) {
+                            SettingAction(ui, "使用") { ui.save("rendererPlugin", identity) }
+                        }
+                        if (downloaded) {
+                            SettingAction(ui, "删除") {
+                                ui.run {
+                                    ui.request("renderers.delete", params("packageName" to pkg))
+                                    ui.notify(ui.t("已删除渲染器插件") + "：$name")
+                                }
+                            }
+                        }
+                    }
+                    else -> {
+                        SettingAction(ui, "下载") {
+                            ui.run {
+                                ui.request("renderers.download", params("id" to id))
+                                ui.notify(ui.t("渲染器插件已就绪") + "：$name")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

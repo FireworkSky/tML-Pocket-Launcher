@@ -226,6 +226,7 @@ private fun SteamAccount(
         }
     }
     val enabled = !pending && !ui.state.optBoolean("busy")
+    var cloudImportOpen by rememberSaveable { mutableStateOf(false) }
     if (phase == "ready" && account != null) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
@@ -251,12 +252,33 @@ private fun SteamAccount(
                 }
             }
             HorizontalDivider(color = Color.White.copy(alpha = .09f))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(ui.t("Steam 云存档与订阅导入"), fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                    Text(
+                        ui.t("从 Steam Cloud 单向导入世界/角色（覆盖前自动备份），或批量下载已订阅工坊模组。"),
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                LauncherButton(onClick = { cloudImportOpen = true }, enabled = enabled) {
+                    Text(ui.t("云导入"), fontSize = 12.sp)
+                }
+            }
+            HorizontalDivider(color = Color.White.copy(alpha = .09f))
             if (failure.isNotEmpty() || connectionError.isNotEmpty())
                 Text(
                     ui.t(failure.ifEmpty { connectionError }),
                     color = MaterialTheme.colorScheme.error,
                 )
             SteamLibrary(ui, account)
+        }
+        if (cloudImportOpen) {
+            SteamCloudImportSheet(ui) { cloudImportOpen = false }
         }
         return
     }
@@ -611,7 +633,21 @@ private val workshopImages =
     }
 
 @Composable
-internal fun StoreImage(address: String, description: String?, modifier: Modifier, placeholder: @Composable () -> Unit = {}) {
+internal fun StoreImage(
+    address: String,
+    description: String?,
+    modifier: Modifier,
+    placeholder: @Composable () -> Unit = {},
+) = StoreImage(address, description, modifier, ContentScale.Crop, placeholder)
+
+@Composable
+internal fun StoreImage(
+    address: String,
+    description: String?,
+    modifier: Modifier,
+    contentScale: ContentScale,
+    placeholder: @Composable () -> Unit = {},
+) {
     key(address) {
         val bitmap by
             produceState<android.graphics.Bitmap?>(null, address) {
@@ -656,7 +692,7 @@ internal fun StoreImage(address: String, description: String?, modifier: Modifie
             }
         if (bitmap == null) placeholder()
         bitmap?.let {
-            Image(it.asImageBitmap(), description, modifier, contentScale = ContentScale.Crop)
+            Image(it.asImageBitmap(), description, modifier, contentScale = contentScale)
         }
     }
 }

@@ -106,8 +106,6 @@ internal static class MobileSettingsCatalog
 				Choice("PerformanceHudDetail", () => new[] { Text("HudMinimal"), Text("HudStandard"), Text("HudDetailed") },
 					() => Math.Clamp(c.PerformanceHudDetail, 0, 2), v => c.PerformanceHudDetail = v);
 				items[^1].ModSetting = true;
-				Toggle("KeyboardPanel", () => InputDeviceHud.KeyboardOpen, v => InputDeviceHud.KeyboardOpen = v);
-				Toggle("MousePanel", () => InputDeviceHud.MouseOpen, v => InputDeviceHud.MouseOpen = v);
 				Slider("UIScale", () => MobileUiScale.SliderValue, v => Main.UIScale = MobileUiScale.Preference(MathF.Round(v * 100f) / 100f),
 					MobileUiScale.Minimum, MobileUiScale.Maximum);
 				Slider("ModUIScale", () => c.ModUiScale, v => c.ModUiScale = v, MobileUiScale.Minimum, MobileUiScale.Maximum, true);
@@ -118,6 +116,7 @@ internal static class MobileSettingsCatalog
 				Choice("MinimapSize", () => new[] { Text("Small"), Text("Large") },
 					() => c.LargeMinimap ? 1 : 0, v => c.LargeMinimap = v == 1);
 				items[^1].ModSetting = true;
+				Toggle("InventoryCameraShift", () => c.InventoryCameraShift, v => c.InventoryCameraShift = v, true);
 				Toggle("ItemNames", () => Main.showItemText, v => Main.showItemText = v);
 				Toggle("HighlightNewItems", () => ItemSlot.Options.HighlightNewItems, v => ItemSlot.Options.HighlightNewItems = v);
 				Toggle("OpaqueTooltips", () => Main.SettingsEnabled_OpaqueBoxBehindTooltips, v => Main.SettingsEnabled_OpaqueBoxBehindTooltips = v);
@@ -196,6 +195,7 @@ internal static class MobileSettingsCatalog
 				Slider("ControlOpacity", () => c.Opacity, v => c.Opacity = v, .35f, 1, true);
 				Slider("StickDeadzone", () => c.JoystickDeadzone, v => c.JoystickDeadzone = v, .05f, .55f, true);
 				Slider("CursorSensitivity", () => c.CursorSensitivity, v => c.CursorSensitivity = v, .25f, 3f, true);
+				Slider("CrosshairSensitivity", () => c.CrosshairSensitivity, v => c.CrosshairSensitivity = v, .25f, 3f, true);
 				Slider("CursorOpacity", () => c.CursorOpacity, v => c.CursorOpacity = v, .4f, 1f, true);
 				Slider("StatusTextOffsetX", () => c.StatusTextOffsetX, v => c.StatusTextOffsetX = v, -.5f, .5f, true);
 				Slider("StatusTextOffsetY", () => c.StatusTextOffsetY, v => c.StatusTextOffsetY = v, -.705f, .295f, true);

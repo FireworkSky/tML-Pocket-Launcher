@@ -300,9 +300,9 @@ const settings: Record<string, string> = {
   报告问题或提出建议: 'Report a problem or suggest a change',
   '遇到能重复出现的问题，可以在 GitHub Issues 留下操作步骤和诊断日志，并在同一条记录里跟进进展。':
     'If you can reproduce a problem, post the steps and diagnostic logs in a GitHub issue and follow its progress there.',
-  '可以通过爱发电或 UniFans 自愿赞助项目。':
-    'You can support the project on Afdian or UniFans.',
-  '前往 UniFans': 'Support on UniFans',
+  '可以通过爱发电或 Patreon 自愿赞助项目。':
+    'You can support the project on Afdian or Patreon.',
+  '前往 Patreon': 'Support on Patreon',
   前往爱发电: 'Support on Afdian',
   参与项目: 'Contribute to the project',
   '发现文档漏了一步，或已经修好了一个问题？可以提交文档修改、代码补丁和设备测试结果。':
@@ -467,8 +467,8 @@ const settings: Record<string, string> = {
   'OpenGL ES 3、SDL GPU Vulkan 或 MobileGlues 渲染插件':
     'OpenGL ES 3, SDL GPU Vulkan, or MobileGlues renderer plugins',
   'ASTC 纹理压缩以减少显存和内存占用': 'ASTC texture compression to reduce GPU and RAM usage',
-  '独立调节渲染分辨率（原始、2400×1080、75%、60%、自定义）':
-    'Independently adjust render resolution (Original, 2400×1080, 75%, 60%, Custom)',
+  '独立调节渲染分辨率（原始、2400×1080、1600×720、75%、60%、自定义）':
+    'Independently adjust render resolution (Original, 2400×1080, 1600×720, 75%, 60%, Custom)',
   请求屏幕支持的最高刷新率: 'Request the highest display refresh rate supported',
   将纹理备份写入磁盘缓存以节省常驻内存: 'Store texture backups on disk to reduce resident RAM',
   '管理必要适配、120 FPS 渲染、性能优化套件与导入补丁':

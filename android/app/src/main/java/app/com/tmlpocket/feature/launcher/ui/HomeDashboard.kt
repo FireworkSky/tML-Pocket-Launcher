@@ -446,7 +446,7 @@ private fun GameSetupPanel(ui: LauncherUi, modifier: Modifier, fillHeight: Boole
             val rowMod =
                 if (fillHeight) Modifier.fillMaxWidth().weight(1f)
                 else Modifier.fillMaxWidth().heightIn(min = rowHeight - if (index > 0) 1.dp else 0.dp)
-            Row(rowMod.clickable {
+            Row((if (index == 0) rowMod.tutorialTarget(TutorialStep.AssetsEntry) else rowMod).clickable {
                 when (index) {
                     0 -> { ui.gameTab = "terraria"; ui.navigate("games") }
                     1 -> ui.navigate("versions")

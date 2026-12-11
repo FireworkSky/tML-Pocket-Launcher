@@ -29,6 +29,8 @@ internal static class MobilePerformanceHud
 	private static bool hasBounds;
 	private static Rectangle measuredDefault;
 	private static Point measuredViewport;
+	private static Point cachedSafeViewportSize;
+	private static Rectangle cachedSafeViewport;
 	private static bool ShowInWorld => Visible && !Main.gameMenu && !Main.hideUI && Main.hasFocus
 		&& (!Main.ingameOptionsWindow || MobileMenuSystem.DrawingEditorHud) && !Main.inFancyUI && !Main.playerInventory && !Main.mapFullscreen
 		&& !Main.drawingPlayerChat && !MobileChatSystem.IsOpen && !Main.editSign && !Main.editChest
@@ -67,8 +69,11 @@ internal static class MobilePerformanceHud
 		}
 
 		int w = PlayerInput.RealScreenWidth, h = PlayerInput.RealScreenHeight;
-		var layout = new MobileInventoryLayout(w, h);
-		var safe = layout.SafeViewport;
+		if (cachedSafeViewportSize.X != w || cachedSafeViewportSize.Y != h) {
+			cachedSafeViewport = new MobileInventoryLayout(w, h).SafeViewport;
+			cachedSafeViewportSize = new Point(w, h);
+		}
+		var safe = cachedSafeViewport;
 		if (safe.Width <= 0 || safe.Height <= 0) { ClearBounds(); return; }
 		var config = MobileJoystickConfig.Instance;
 		int detail = Math.Clamp(config.PerformanceHudDetail, 0, 2);
@@ -100,12 +105,7 @@ internal static class MobilePerformanceHud
 		var desired = SizeAt(scale * (edited ? entry.Scale : 1f));
 		desired.X = edited ? (int)(entry.CenterX * w) - desired.Width / 2 : safe.Center.X - desired.Width / 2;
 		desired.Y = edited ? (int)(entry.CenterY * h) - desired.Height / 2 : measuredDefault.Y;
-		desired = Drag.Place(desired, w, h, safe, edited ? new Vector3(entry.CenterX, entry.CenterY, entry.Scale) : null);
-		PerformanceHudPlacement.Gather(layout);
-		PerformanceHudPlacement.ReservePanel(InputDeviceHud.KeyboardBounds);
-		PerformanceHudPlacement.ReservePanel(InputDeviceHud.MouseBounds);
-		var bounds = PerformanceHudPlacement.Place(desired, safe);
-		if (bounds.IsEmpty) { ClearBounds(); return; }
+		var bounds = Drag.Place(desired, w, h, safe, edited ? new Vector3(entry.CenterX, entry.CenterY, entry.Scale) : null);
 		Drag.SetDisplayedBounds(bounds, circle);
 		if (!edited) measuredDefault = bounds;
 		MobileMenuSystem.RecordHudRegion(MobileInterfaceRegion.PerformanceHud, bounds);

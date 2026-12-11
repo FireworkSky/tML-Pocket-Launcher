@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
 import android.os.SystemClock
+import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.system.StructPollfd
@@ -110,7 +111,7 @@ internal object StoreRuntime {
             })
             val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
             val partial = java.io.ByteArrayOutputStream()
-            val responseLimit = if (method == "tml.resources") 2_000_000 else 100_000
+            val responseLimit = 2_000_000
             val deadline =
                 SystemClock.elapsedRealtime() +
                     if (method.endsWith("download") || method == "gog.import") 7_500_000
@@ -121,7 +122,13 @@ internal object StoreRuntime {
                     if (transferId == null) throw java.io.InterruptedIOException("操作已取消")
                     cancelSent = request(context, "cancel", JSONObject().put("transferId", transferId)) == true
                 }
-                if (Os.poll(poll, 1000) == 0) continue
+                val readyCount = try {
+                    Os.poll(poll, 1000)
+                } catch (e: ErrnoException) {
+                    if (e.errno == OsConstants.EINTR) continue
+                    throw e
+                }
+                if (readyCount == 0) continue
                 val count = input.read(buffer)
                 if (count < 0) throw IOException("商店连接已关闭，请重试")
                 for (index in 0 until count) {

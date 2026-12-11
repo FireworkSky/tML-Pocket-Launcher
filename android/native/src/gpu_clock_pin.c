@@ -10,11 +10,14 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "kgsl.h"
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t wake_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t wake_cond = PTHREAD_COND_INITIALIZER;
 static pthread_t worker;
 static bool joinable;
 static atomic_bool running;
@@ -95,13 +98,15 @@ static bool prepare_pin(void) {
         .sizebytes = sizeof(constraint),
     };
     if (ioctl(pin.fd, IOCTL_KGSL_SETPROPERTY, &property) < 0) return false;
-    struct kgsl_gpumem_alloc_id memory = { .size = 4096 };
+    long page_size = sysconf(_SC_PAGESIZE);
+    if (page_size <= 0) page_size = 4096;
+    struct kgsl_gpumem_alloc_id memory = { .size = (size_t)page_size };
     if (ioctl(pin.fd, IOCTL_KGSL_GPUMEM_ALLOC_ID, &memory) < 0) return false;
     pin.memory = memory.id;
     pin.gpuaddr = memory.gpuaddr;
     pin.size = memory.mmapsize;
     void *commands = mmap(NULL, pin.size, PROT_READ | PROT_WRITE, MAP_SHARED, pin.fd,
-                          (off_t)pin.memory << 12);
+                          (off_t)pin.memory * (off_t)page_size);
     if (commands == MAP_FAILED) return false;
     pin.commands = commands;
     uint32_t *words = commands;
@@ -118,13 +123,24 @@ static void *hold_pin(void *unused) {
         struct kgsl_device_waittimestamp_ctxtid wait = {
             .context_id = pin.context,
             .timestamp = pin.timestamp,
-            .timeout = 100,
+            .timeout = 15,
         };
         if (ioctl(pin.fd, IOCTL_KGSL_DEVICE_WAITTIMESTAMP_CTXTID, &wait) < 0) {
             if (errno == EINTR || errno == ETIMEDOUT) continue;
             break;
         }
-        usleep(25000);
+        pthread_mutex_lock(&wake_lock);
+        if (atomic_load(&running)) {
+            struct timespec ts;
+            clock_gettime(CLOCK_REALTIME, &ts);
+            ts.tv_nsec += 25000000L;
+            if (ts.tv_nsec >= 1000000000L) {
+                ts.tv_sec += 1;
+                ts.tv_nsec -= 1000000000L;
+            }
+            pthread_cond_timedwait(&wake_cond, &wake_lock, &ts);
+        }
+        pthread_mutex_unlock(&wake_lock);
         if (atomic_load(&running) && !submit_pin()) break;
     }
     if (atomic_exchange(&running, false))
@@ -140,7 +156,10 @@ bool gpu_clock_pin_set(bool on) {
             pthread_mutex_unlock(&lock);
             return true;
         }
+        pthread_mutex_lock(&wake_lock);
         atomic_store(&running, false);
+        pthread_cond_signal(&wake_cond);
+        pthread_mutex_unlock(&wake_lock);
         pthread_join(worker, NULL);
         joinable = false;
     }

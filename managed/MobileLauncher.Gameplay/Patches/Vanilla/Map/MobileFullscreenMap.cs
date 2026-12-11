@@ -1,5 +1,4 @@
 using System;
-using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Mono.Cecil.Cil;
@@ -14,9 +13,8 @@ namespace MobileJoystick;
 
 public partial class MobileMinimapSystem
 {
-	private static readonly Action<Main> DrawResources = typeof(Main).GetMethod("GUIBarsDraw", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance)
-		?.CreateDelegate<Action<Main>>();
-	internal static bool UseMobileFullscreen => Main.mapFullscreen && MobileJoystickConfig.Instance?.EnableMobileControls == true && !PlayerInput.UsingGamepad && !Main.gameMenu;
+	internal static bool UseMobileFullscreen => Main.mapFullscreen && MobileJoystickConfig.Instance?.EnableMobileControls == true
+		&& !PlayerInput.UsingGamepad && !MobileJoystickInput.AutoHiddenForKeyboardMouse && !Main.gameMenu;
 
 	private void DrawFullscreenBackground(On_Main.orig_DrawMapFullscreenBackground orig, Vector2 screenPosition, int width, int height)
 	{
@@ -45,10 +43,6 @@ public partial class MobileMinimapSystem
 
 	private void DrawFullscreenControls()
 	{
-		Main.spriteBatch.End();
-		Main.spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,
-			DepthStencilState.None, RasterizerState.CullCounterClockwise, null, Main.UIScaleMatrix);
-		DrawResources?.Invoke(Main.instance);
 		Main.spriteBatch.End();
 		Main.spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp,
 			DepthStencilState.None, RasterizerState.CullCounterClockwise);

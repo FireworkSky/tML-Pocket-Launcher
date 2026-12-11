@@ -18,12 +18,13 @@ internal static class MobileMouseButtons
 	private static bool maskTouchLeft;
 	private static bool rightSnapshot;
 
-	internal static void RightClickInventoryItem(Player player, int slot)
-		=> RightClickInventorySlot(player.inventory, Terraria.UI.ItemSlot.Context.InventoryItem, slot, null);
+	internal static void RightClickInventoryItem(Player player, int slot, bool withShift = false)
+		=> RightClickInventorySlot(player.inventory, Terraria.UI.ItemSlot.Context.InventoryItem, slot, null, withShift);
 
-	internal static void RightClickInventorySlot(Item[] items, int context, int slot, Vector2? position)
+	internal static void RightClickInventorySlot(Item[] items, int context, int slot, Vector2? position, bool withShift = false)
 	{
 		var mouse = PlayerInput.MouseInfo;
+		var previousKeys = Main.keyState;
 		Vector2? savedPointer = controlPointer;
 		int x = Main.mouseX, y = Main.mouseY;
 		Item hover = Main.HoverItem;
@@ -31,6 +32,7 @@ internal static class MobileMouseButtons
 		bool right = Main.mouseRight, release = Main.mouseRightRelease, snapshot = rightSnapshot;
 		try {
 			rightSnapshot = Main.mouseRight = Main.mouseRightRelease = true;
+			if (withShift) Main.keyState = MobileInventorySystem.WithLeftShift(previousKeys);
 			if (position is { } point) {
 				controlPointer = point;
 				Main.mouseX = (int)point.X;
@@ -42,6 +44,7 @@ internal static class MobileMouseButtons
 			Terraria.UI.ItemSlot.RightClick(items, context, slot);
 		}
 		finally {
+			Main.keyState = previousKeys;
 			rightSnapshot = snapshot;
 			controlPointer = savedPointer;
 			Main.mouseX = x;
@@ -105,7 +108,7 @@ internal static class MobileMouseButtons
 			(Func<Func<MouseState>, MouseState>)ReadMouse, new DetourConfig("app.com.tmlpocket.ui.mouse"));
 
 	internal static void BeginFrame() { previous = active; active = Buttons.None; controlPointer = null; maskTouchLeft = rightSnapshot = false; }
-	internal static void Reset() { active = previous = heldControlButtons = Buttons.None; controlPointer = lastPointer = null; maskTouchLeft = rightSnapshot = false; }
+	internal static void Reset() { active = previous = heldControlButtons = Buttons.None; controlPointer = lastPointer = null; maskTouchLeft = rightSnapshot = lastWorldLeft = false; worldLeft = null; }
 
 	[ThreadStatic] internal static MouseState? ScopedUiMouse;
 
@@ -114,8 +117,76 @@ internal static class MobileMouseButtons
 			state.MiddleButton, state.RightButton, state.XButton1, state.XButton2);
 
 	private static Buttons SnapshotButtons => active | (rightSnapshot ? Buttons.Right : Buttons.None);
+
+	// Some weapon mods cache the primary button in PostUpdateInput, before DoUpdateInWorld.
+	// Give those callbacks the same press, hold and release as the later projectile update.
+	internal static void PollModInput(Action poll)
+	{
+		bool down = WorldLeftDown;
+		if (!WorldLeftEligible || !down && !lastWorldLeft) { poll(); return; }
+		using var mouse = new WorldMouseScope(down, lastWorldLeft);
+		poll();
+	}
+
+	private readonly struct WorldMouseScope : IDisposable
+	{
+		private readonly bool left, release;
+		private readonly bool? outer;
+		private readonly MouseState current, previousMouse;
+
+		internal WorldMouseScope(bool down, bool wasDown)
+		{
+			left = Main.mouseLeft; release = Main.mouseLeftRelease; outer = worldLeft;
+			current = PlayerInput.MouseInfo; previousMouse = PlayerInput.MouseInfoOld;
+			bool effective = down || (active & Buttons.Left) != 0 || MobileTouchInput.UsingKeyboardMouse && left;
+			worldLeft = Main.mouseLeft = effective;
+			Main.mouseLeftRelease = !effective || !wasDown;
+			PlayerInput.MouseInfo = WithUiPointer(current, new Vector2(current.X, current.Y), effective);
+			PlayerInput.MouseInfoOld = WithUiPointer(previousMouse, new Vector2(previousMouse.X, previousMouse.Y), wasDown);
+		}
+
+		public void Dispose()
+		{
+			worldLeft = outer;
+			PlayerInput.MouseInfo = current; PlayerInput.MouseInfoOld = previousMouse;
+			Main.mouseLeft = left; Main.mouseLeftRelease = release;
+		}
+	}
+
+	private static bool WorldLeftEligible => Main.hasFocus && !Main.gameMenu && !Main.playerInventory && Main.LocalPlayer.talkNPC < 0
+		&& MobileJoystickInput.CanUseWorldItem && !MobileExternalUiSystem.BlocksWorldClickThrough;
+	private static bool WorldLeftDown => (MobileWorldInteraction.DirectUseHeld || MobileWorldInteraction.LeftControlHeld)
+		&& (!MobileWorldInteraction.UsesRightTrigger || MobileWorldInteraction.ControlMouseChord);
+	[ThreadStatic] private static bool? worldLeft;
+	private static bool lastWorldLeft;
 	private static MouseState ReadMouse(Func<MouseState> original)
-		=> ScopedUiMouse ?? Merge(original(), SnapshotButtons);
+	{
+		if (ScopedUiMouse is { } ui) return ui;
+		var state = Merge(original(), SnapshotButtons);
+		return worldLeft is { } down ? WithUiPointer(state, new Vector2(state.X, state.Y), down) : state;
+	}
+
+	// ModPlayer and held projectiles can poll the mouse on every simulation tick,
+	// independently of Player.controlUseItem. A separate left press after an alt-use
+	// must reach those readers even if the two contacts never formed a chord.
+	internal static void UpdateWorld(On_Main.orig_DoUpdateInWorld next, Main main, System.Diagnostics.Stopwatch timer)
+	{
+		bool eligible = WorldLeftEligible;
+		bool down = eligible && WorldLeftDown;
+		bool wasDown = lastWorldLeft;
+		lastWorldLeft = down;
+		if (!eligible || !down && !wasDown) { next(main, timer); return; }
+
+		var player = Main.LocalPlayer;
+		// CopyInto and mod ProcessTriggers precede SetControls. A captured weapon HUD finger
+		// is marked mouseInterface by the HUD pass, but is a world attack for this update.
+		if (down) {
+			player.mouseInterface = false;
+			Main.blockMouse = false;
+		}
+		using var mouse = new WorldMouseScope(down, wasDown);
+		next(main, timer);
+	}
 
 	private static MouseState Merge(MouseState state, Buttons buttons)
 	{
@@ -142,10 +213,7 @@ internal static class MobileMouseButtons
 		var selectionPoint = MobileInventorySystem.SelectedRightPointer;
 		if (selectionPoint is { } point) PositionPointer(point);
 		active = heldControlButtons | InputDeviceHud.ApplyMouse() | (middle ? Buttons.Middle : Buttons.None) | (both ? Buttons.Left | Buttons.Right : Buttons.None);
-		// SDL can keep reporting its primary touch as a left click while another HUD finger remains.
-		maskTouchLeft = MobileWorldInteraction.MaskAimTouchMouse || MobileTrackpad.EmulatesTouchMouse && MobileJoystickInput.CanUseWorldItem
-			&& (MobileJoystickInput.HasAnyControlTouch || MobileJoystickInput.SuppressReleasedAimMouse || previous != Buttons.None)
-			&& !PlayerInput.Triggers.Current.MouseLeft;
+		maskTouchLeft = MobileWorldInteraction.MaskAimTouchMouse;
 		// World interaction already publishes the logical right-click edges, including repeats.
 		// Mirror the hold only in the mouse snapshots so those edges are not recomputed.
 		rightSnapshot = MobileWorldInteraction.RightControlHeld || selectionPoint.HasValue;

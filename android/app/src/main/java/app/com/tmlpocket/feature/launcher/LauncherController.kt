@@ -37,7 +37,11 @@ import app.com.tmlpocket.feature.releases.readReleaseCatalog
 import app.com.tmlpocket.feature.releases.TmlReleaseSource
 import app.com.tmlpocket.feature.releases.TmlReleaseClient
 import app.com.tmlpocket.feature.renderers.AndroidRendererPluginPackageSource
+import app.com.tmlpocket.feature.renderers.CombinedRendererPluginPackageSource
+import app.com.tmlpocket.feature.renderers.DownloadedRendererPluginPackageSource
+import app.com.tmlpocket.feature.renderers.RemoteRendererPlugin
 import app.com.tmlpocket.feature.renderers.RendererPluginAssetStager
+import app.com.tmlpocket.feature.renderers.RendererPluginDownloader
 import app.com.tmlpocket.feature.renderers.RendererPluginOption
 import app.com.tmlpocket.feature.renderers.RendererPluginRepository
 import app.com.tmlpocket.feature.renderers.RendererSelection
@@ -75,10 +79,14 @@ internal class LauncherController(private val context: Context) {
     private fun currentInstallation() = installer.installation(instances.versionId())
     private var migratedTouchMod: File? = null
     private val patches = PatchRepository(context)
-    private val client get() = TmlReleaseClient(TmlReleaseSource.forCountry(
-        runCatching { context.getSystemService(TelephonyManager::class.java)?.networkCountryIso }.getOrNull(),
-        Resources.getSystem().configuration.locales[0].country,
-    ))
+    @Volatile private var cachedReleaseSource: TmlReleaseSource? = null
+    private fun resolveReleaseSource(): TmlReleaseSource =
+        TmlReleaseSource.forCountry(
+            runCatching { context.getSystemService(TelephonyManager::class.java)?.networkCountryIso }.getOrNull(),
+            Resources.getSystem().configuration.locales[0].country,
+        ).also { cachedReleaseSource = it }
+    private val releaseSource get() = cachedReleaseSource ?: resolveReleaseSource()
+    private val client get() = TmlReleaseClient(releaseSource)
     private val releases = java.util.concurrent.ConcurrentHashMap<String, TmlRelease>()
     private val stores = StoreRepository(context)
     private val steamDetails = SteamGameDetailsClient(File(context.cacheDir, "steam-details"))
@@ -88,8 +96,12 @@ internal class LauncherController(private val context: Context) {
     private val filesWorker = Executors.newSingleThreadExecutor()
     private val fileBrowser = FileBrowserAccess(context)
     val settings = LauncherSettings(context)
+    private val externalRendererSource = AndroidRendererPluginPackageSource(context)
+    private val downloadedRendererSource = DownloadedRendererPluginPackageSource(context)
+    private val rendererDownloader = RendererPluginDownloader(context)
+    private val rendererDownloadWorker = Executors.newSingleThreadExecutor()
     private val rendererRepository = RendererPluginRepository(
-        AndroidRendererPluginPackageSource(context),
+        CombinedRendererPluginPackageSource(externalRendererSource, downloadedRendererSource),
         RendererPluginAssetStager(File(context.filesDir, "renderers")),
         android.os.Build.VERSION.SDK_INT,
         RendererPluginRepository.processAbis(),
@@ -121,8 +133,17 @@ internal class LauncherController(private val context: Context) {
     private var lastProgressNanos = 0L
     private var storeState = JSONObject()
     @Volatile private var rendererOptions = emptyList<RendererPluginOption>()
+    @Volatile private var externalRendererPackages = emptySet<String>()
+    @Volatile private var downloadedRendererPackages = emptySet<String>()
+    @Volatile private var remoteRendererCatalog: List<RemoteRendererPlugin> = rendererDownloader.cachedOrDefaultCatalog()
+    private val rendererDownloadProgress = java.util.concurrent.ConcurrentHashMap<String, Int>()
     @Volatile private var cachedPreferences: JSONObject? = null
     private val preferencesVersion = AtomicLong(0L)
+    @Volatile private var cachedMemInfo: ActivityManager.MemoryInfo? = null
+    @Volatile private var cachedMemInfoNanos = 0L
+    @Volatile private var cachedRenderDiagnosticsArmed = false
+    @Volatile private var cachedHasRenderReport = false
+    @Volatile private var cachedDiagnosticsNanos = 0L
     private val deviceTotalRamMiB: Long by lazy {
         runCatching {
             val am = context.getSystemService(ActivityManager::class.java) ?: return@runCatching 0L
@@ -146,6 +167,32 @@ internal class LauncherController(private val context: Context) {
                     emit()
                 }
             }
+            // Silent post-update launcher prep: verify/extract .NET runtime, launcher host DLLs,
+            // and active renderer plugin on a background thread so the first Play tap after an
+            // APK update skips cold extraction delays.
+            runSilentPostUpdatePrep()
+        }
+    }
+
+    private fun runSilentPostUpdatePrep() {
+        if (closed) return
+        runCatching {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            val prefs = currentPreferences()
+            val runtime = DotnetRuntime.forLaunch(prefs.optString("dotnetRuntime")) {
+                AssetBootstrap.net11Installed(context)
+            }
+            if (runtime != DotnetRuntime.NET11_ARM64 || AssetBootstrap.net11Installed(context)) {
+                AssetBootstrap.prepareLauncher(context, runtime)
+            }
+            if (closed) return
+            val selectedRenderer = prefs.optString("rendererPlugin", "native")
+            if (selectedRenderer.contains(':')) {
+                runCatching { rendererRepository.stage(selectedRenderer) }
+            }
+            Log.i("tMLPocketLauncher", "Background launcher prep ready (runtime=${runtime.major})")
+        }.onFailure { error ->
+            Log.w("tMLPocketLauncher", "Background launcher prep skipped: ${error.message}")
         }
     }
 
@@ -235,12 +282,23 @@ internal class LauncherController(private val context: Context) {
         val preferences = currentPreferences()
         val effectiveRuntime = DotnetRuntime.forLaunch(preferences.optString("dotnetRuntime")) { data.optBoolean("net11Installed") }
         val runtime = data.optJSONObject("runtimeAvailability")?.optBoolean(effectiveRuntime.major) == true
-        val memInfo = readMemoryInfo()
+        val nowNanos = System.nanoTime()
+        val memInfo = cachedMemInfo?.takeIf { busy && nowNanos - cachedMemInfoNanos < 2_000_000_000L }
+            ?: readMemoryInfo().also {
+                cachedMemInfo = it
+                cachedMemInfoNanos = nowNanos
+            }
+        if (!busy || nowNanos - cachedDiagnosticsNanos >= 2_000_000_000L) {
+            cachedRenderDiagnosticsArmed = GameCrashReports.armed(context)
+            cachedHasRenderReport = GameCrashReports.latestDiagnostics(context) != null
+            cachedDiagnosticsNanos = nowNanos
+        }
         return result
             .put("runtime", runtime)
+            .put("gameRunning", gameRunning())
             .put("ready", data.optBoolean("ready") && runtime)
             .put("effectiveRuntime", effectiveRuntime.major)
-            .put("releaseSource", client.source.label)
+            .put("releaseSource", releaseSource.label)
             .put("systemLocale", context.resources.configuration.locales[0].toLanguageTag())
             .put("busy", busy)
             .put("operationBusy", operationBusy)
@@ -257,10 +315,11 @@ internal class LauncherController(private val context: Context) {
             .put("launchStage", launchStage ?: JSONObject.NULL)
             .put("storageGranted", gameStorage.granted)
             .put("preferences", preferences)
-            .put("renderDiagnosticsArmed", GameCrashReports.armed(context))
-            .put("hasRenderReport", GameCrashReports.latestDiagnostics(context) != null)
+            .put("renderDiagnosticsArmed", cachedRenderDiagnosticsArmed)
+            .put("hasRenderReport", cachedHasRenderReport)
             .put("dotnetRuntimes", JSONArray(DotnetRuntime.supported.map { it.major }))
             .put("renderers", rendererOptionsJson())
+            .put("rendererPlugins", rendererPluginsCatalogJson(preferences))
             .put("deviceTotalRamMiB", deviceTotalRamMiB)
             .put("discordPresenceAvailable", app.com.tmlpocket.BuildConfig.DISCORD_APP_ID != 0L)
             .put("deviceInfo", deviceInfoJson(memInfo))
@@ -274,6 +333,8 @@ internal class LauncherController(private val context: Context) {
 
     fun launcherResumed() {
         handedOff = false
+        cachedReleaseSource = null
+        cachedDiagnosticsNanos = 0L
         emit()
         val instance = data.optString("activeInstance")
         if (closed || busy) return
@@ -312,29 +373,69 @@ internal class LauncherController(private val context: Context) {
 
     fun refreshRendererCatalog() {
         if (!closed) worker.execute {
-            val result = runCatching { rendererRepository.discover() }
-            result.onSuccess { catalog ->
-                rendererOptions = catalog.options
-                if (catalog.diagnostics.isNotEmpty()) {
-                    android.util.Log.w("tMLPocketRenderers", catalog.diagnostics.joinToString("; "))
-                }
-            }.onFailure { android.util.Log.e("tMLPocketRenderers", "Renderer discovery failed", it) }
+            refreshDiscoveredRenderers()
             main.post { if (!closed) emit() }
         }
     }
 
+    private fun refreshDiscoveredRenderers() {
+        val result = runCatching { rendererRepository.discover() }
+        result.onSuccess { catalog ->
+            rendererOptions = catalog.options
+            if (catalog.diagnostics.isNotEmpty()) {
+                android.util.Log.w("tMLPocketRenderers", catalog.diagnostics.joinToString("; "))
+            }
+        }.onFailure { android.util.Log.e("tMLPocketRenderers", "Renderer discovery failed", it) }
+        externalRendererPackages = runCatching {
+            externalRendererSource.queryInstalled().map { it.packageName }.toSet()
+        }.getOrDefault(externalRendererPackages)
+        downloadedRendererPackages = runCatching {
+            downloadedRendererSource.downloadedPackageFiles().keys
+        }.getOrDefault(downloadedRendererPackages)
+    }
+
     fun request(name: String, params: JSONObject, reply: (Result<Any>) -> Unit) {
-        if (name in setOf("releases", "workshop.query", "workshop.details", "store.gog.installers")) {
+        if (name in setOf(
+                "releases",
+                "workshop.query",
+                "workshop.details",
+                "workshop.changeHistory",
+                "workshop.comments.get",
+                "workshop.comments.post",
+                "workshop.vote",
+                "steam.cloud.list",
+                "mods.configs.schema",
+                "store.gog.installers",
+            )) {
             if (!closed) workshopReadWorker.execute {
                 val result = runCatching {
-                    if (name == "releases") readReleaseCatalog(params, client, releases) { closed }
-                    else stores.request(name.removePrefix("store."), params, { closed })
+                    when (name) {
+                        "releases" -> readReleaseCatalog(params, client, releases) { closed }
+                        "mods.configs.schema" -> {
+                            val modId = params.getString("modId")
+                            val tmodFile = mods.findModFile(modId)
+                            val cfgDir = File(gameStorage.userData(), "ModConfigs")
+                            if (tmodFile != null && tmodFile.isFile) {
+                                stores.request(
+                                    "mods.configSchema",
+                                    JSONObject()
+                                        .put("tmodPath", tmodFile.absolutePath)
+                                        .put("modConfigsDir", cfgDir.absolutePath)
+                                        .put("language", currentPreferences().optString("language")),
+                                    { closed },
+                                )
+                            } else {
+                                JSONObject().put("modName", modId).put("configs", JSONArray())
+                            }
+                        }
+                        else -> stores.request(name.removePrefix("store."), params, { closed })
+                    }
                 }
                 main.post { if (!closed) reply(result) }
             }
             return
         }
-        if (name in setOf("files.roots", "files.list", "files.image", "files.export", "mods.icons", "textures.list", "import", "controls.read", "controls.packs.list", "controls.packs.preview")) {
+        if (name in setOf("files.roots", "files.list", "files.image", "files.export", "mods.icons", "mods.configs.list", "mods.configs.read", "textures.list", "import", "controls.read", "controls.packs.list", "controls.packs.preview")) {
             if (!closed)
                 filesWorker.execute {
                     if (name == "import") {
@@ -368,6 +469,14 @@ internal class LauncherController(private val context: Context) {
                                         app.com.tmlpocket.feature.mods.DownloadedTextures(gameStorage.userData()).list()
                                     }
                                     "mods.icons" -> mods.icons(params.getJSONArray("ids").strings())
+                                    "mods.configs.list" -> app.com.tmlpocket.feature.mods.ModConfigRepository.list(
+                                        gameStorage.userData(),
+                                        params.optString("modId").takeIf { it.isNotBlank() },
+                                    )
+                                    "mods.configs.read" -> app.com.tmlpocket.feature.mods.ModConfigRepository.read(
+                                        gameStorage.userData(),
+                                        params.getString("file"),
+                                    )
                                     "controls.read" -> mobileControls.read()
                                     "controls.packs.preview" -> controlPacks.preview(params.getString("id"), mobileControls)
                                     "controls.packs.list" -> controlPacks.list(mobileControls)
@@ -508,6 +617,132 @@ internal class LauncherController(private val context: Context) {
                     saved
                 })
                 emit()
+                return
+            }
+            "turnip.delete" -> {
+                reply(runCatching {
+                    check(!busy) { "已有任务正在执行，请等待或取消" }
+                    val key = params.getString("key")
+                    TurnipDriver.clearCrashFallback(context, key)
+                    val deleted = ImportedVulkanDrivers(context).delete(key)
+                    if (deleted && currentPreferences().optString("vulkanDriver") == key) {
+                        preferencesVersion.incrementAndGet()
+                        try {
+                            settings.save(JSONObject().put("vulkanDriver", "system")).also { cachedPreferences = it }
+                        } finally {
+                            preferencesVersion.incrementAndGet()
+                        }
+                    }
+                    data.put("customVulkanDrivers", JSONArray(ImportedVulkanDrivers(context).list().map { driver ->
+                        JSONObject().put("id", driver.id).put("name", driver.name)
+                    }))
+                    deleted
+                })
+                emit()
+                return
+            }
+            "renderers.catalog" -> {
+                val force = params.optBoolean("force", false)
+                if (!closed) {
+                    rendererDownloadWorker.execute {
+                        val result = runCatching {
+                            val fetched = rendererDownloader.fetchCatalog(forceRefresh = force) { closed }
+                            remoteRendererCatalog = fetched
+                            refreshDiscoveredRenderers()
+                            fetched.size
+                        }
+                        main.post {
+                            if (!closed) {
+                                emit()
+                                reply(result)
+                            }
+                        }
+                    }
+                }
+                return
+            }
+            "renderers.download" -> {
+                val targetId = params.optString("id").trim()
+                val downloadAll = params.optBoolean("all", false)
+                if (!closed) {
+                    rendererDownloadWorker.execute {
+                        val result = runCatching {
+                            val catalog = rendererDownloader.fetchCatalog(forceRefresh = false) { closed }
+                            remoteRendererCatalog = catalog
+                            val installedIds = rendererOptions.map { it.rendererId.lowercase() }.toSet()
+                            val queue = if (downloadAll) {
+                                catalog.filter { it.id.lowercase() !in installedIds }
+                            } else {
+                                listOfNotNull(catalog.firstOrNull { it.id.equals(targetId, ignoreCase = true) })
+                            }
+                            check(queue.isNotEmpty()) { if (downloadAll) "所有渲染器插件均已下载" else "未找到对应的渲染器插件" }
+                            val installed = mutableListOf<String>()
+                            for (plugin in queue) {
+                                if (closed) throw InterruptedIOException("已取消")
+                                rendererDownloadProgress[plugin.id] = 0
+                                main.post { if (!closed) emit() }
+                                var lastEmitMs = 0L
+                                try {
+                                    val option = rendererDownloader.downloadAndVerify(
+                                        plugin = plugin,
+                                        repository = rendererRepository,
+                                        cancelled = { closed },
+                                    ) { pct ->
+                                        rendererDownloadProgress[plugin.id] = pct
+                                        val now = SystemClock.elapsedRealtime()
+                                        if (pct == 100 || now - lastEmitMs >= 150L) {
+                                            lastEmitMs = now
+                                            main.post { if (!closed) emit() }
+                                        }
+                                    }
+                                    installed += option.displayName
+                                    refreshDiscoveredRenderers()
+                                } finally {
+                                    rendererDownloadProgress.remove(plugin.id)
+                                    main.post { if (!closed) emit() }
+                                }
+                            }
+                            JSONObject().put("installed", JSONArray(installed))
+                        }
+                        main.post {
+                            if (!closed) {
+                                emit()
+                                reply(result)
+                            }
+                        }
+                    }
+                }
+                return
+            }
+            "renderers.delete" -> {
+                val packageName = params.optString("packageName").trim()
+                if (!closed) {
+                    rendererDownloadWorker.execute {
+                        val result = runCatching {
+                            check(packageName.isNotBlank()) { "插件包名为空" }
+                            val deleted = downloadedRendererSource.deletePackage(packageName)
+                            refreshDiscoveredRenderers()
+                            val updated = rendererOptions
+                            val selected = currentPreferences().optString("rendererPlugin", "native")
+                            if (selected.startsWith("$packageName:") && updated.none { it.identity == selected }) {
+                                preferencesVersion.incrementAndGet()
+                                try {
+                                    settings.save(JSONObject().put("rendererPlugin", "native"))
+                                        .also { cachedPreferences = it }
+                                } finally {
+                                    preferencesVersion.incrementAndGet()
+                                }
+                            }
+                            deleted
+                        }
+                        main.post {
+                            if (!closed) {
+                                emit()
+                                reply(result)
+                            }
+                        }
+                    }
+                }
                 return
             }
             "retry" -> {
@@ -714,6 +949,25 @@ internal class LauncherController(private val context: Context) {
                 "mods.delete" -> {
                     mods.delete(params.getString("id"))
                     true
+                }
+                "mods.configs.save" -> {
+                    check(!gameRunning()) { "游戏正在运行，请先关闭游戏再保存模组配置" }
+                    app.com.tmlpocket.feature.mods.ModConfigRepository.save(
+                        gameStorage.userData(),
+                        params.getString("file"),
+                        params.getString("content"),
+                    )
+                }
+                "mods.configs.reset" -> {
+                    check(!gameRunning()) { "游戏正在运行，请先关闭游戏再重置模组配置" }
+                    app.com.tmlpocket.feature.mods.ModConfigRepository.reset(
+                        gameStorage.userData(),
+                        params.getString("file"),
+                    )
+                }
+                "steam.cloud.import" -> {
+                    check(!gameRunning()) { "游戏正在运行，请先关闭游戏再导入 Steam 云存档" }
+                    importSteamCloudFiles(params.getJSONArray("files"), cancelled)
                 }
                 "packs.save" -> {
                     val name = params.getString("name")
@@ -1003,10 +1257,6 @@ internal class LauncherController(private val context: Context) {
             installed.legacySteamTransaction?.let(installer::rememberLegacySteamVerification)
         }
         check(!cancelled()) { "启动已取消" }
-        if (settings.read().optBoolean("autoBackup", false) && backups.hasSaves()) {
-            launchProgress("resources", "正在备份角色和世界…")
-            backups.create(cancelled)
-        }
         launchProgress("controls", "正在准备触控布局与启动参数…")
         controlPacks.prepareBundled(mobileControls)
         val args =
@@ -1144,7 +1394,16 @@ internal class LauncherController(private val context: Context) {
                             }
                         }
                         "texture" -> app.com.tmlpocket.feature.mods.DownloadedTextures(gameStorage.userData()).importZip(file)
-                        "vulkan-driver" -> ImportedVulkanDrivers(context).install(file, cancelled)
+                        "vulkan-driver" -> {
+                            val imported = ImportedVulkanDrivers(context).install(file, cancelled)
+                            TurnipDriver.clearCrashFallback(context, imported.id)
+                            preferencesVersion.incrementAndGet()
+                            try {
+                                settings.save(JSONObject().put("vulkanDriver", imported.id)).also { cachedPreferences = it }
+                            } finally {
+                                preferencesVersion.incrementAndGet()
+                            }
+                        }
                         "mod" -> mods.importFile(file)
                         "patch" -> {
                             val filename = if (uri.scheme == "file") File(requireNotNull(uri.path)).name else
@@ -1196,6 +1455,7 @@ internal class LauncherController(private val context: Context) {
         detailsWorker.shutdownNow()
         modUpdateWorker.shutdownNow()
         filesWorker.shutdownNow()
+        rendererDownloadWorker.shutdownNow()
     }
 
     private fun execute(
@@ -1486,6 +1746,105 @@ internal class LauncherController(private val context: Context) {
                 .put("backend", option.backend.id))
         }
         return result
+    }
+
+    private fun rendererPluginsCatalogJson(preferences: JSONObject): JSONArray {
+        val selectedIdentity = preferences.optString("rendererPlugin", "native")
+        val externalPkgs = externalRendererPackages
+        val downloadedPkgs = downloadedRendererPackages
+        val discoveredById = rendererOptions.associateBy { it.rendererId.lowercase() }
+        val result = JSONArray()
+        remoteRendererCatalog.forEach { plugin ->
+            val discovered = discoveredById[plugin.id.lowercase()]
+            val pkg = discovered?.packageName ?: plugin.packageName
+            val identity = discovered?.identity ?: "$pkg:${plugin.id}"
+            val progressVal = rendererDownloadProgress[plugin.id]
+            result.put(
+                JSONObject()
+                    .put("id", plugin.id)
+                    .put("name", plugin.name)
+                    .put("packageName", pkg)
+                    .put("identity", identity)
+                    .put("tag", plugin.tag)
+                    .put("sizeBytes", plugin.sizeBytes)
+                    .put("note", plugin.note)
+                    .put("installed", discovered != null)
+                    .put("downloaded", pkg in downloadedPkgs)
+                    .put("externalInstalled", pkg in externalPkgs)
+                    .put("active", discovered != null && selectedIdentity == discovered.identity)
+                    .put("downloading", progressVal != null)
+                    .put("progress", progressVal ?: -1),
+            )
+        }
+        return result
+    }
+
+    private fun importSteamCloudFiles(files: JSONArray, cancelled: () -> Boolean): JSONObject {
+        val userData = gameStorage.userData()
+        val stagingRoot = File(context.cacheDir, "steam-cloud-import").apply { mkdirs() }
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
+        val backupRoot = File(userData, "CloudBackups/$stamp")
+        var imported = 0
+        var backedUp = 0
+        val errors = JSONArray()
+        for (i in 0 until files.length()) {
+            if (cancelled()) throw java.io.InterruptedIOException("已取消")
+            val entry = files.optJSONObject(i) ?: continue
+            val appId = entry.optInt("appId")
+            val filename = entry.optString("filename")
+            val kind = entry.optString("kind")
+            val leaf = File(filename.replace('\\', '/')).name
+            val lower = leaf.lowercase(java.util.Locale.ROOT)
+            val validExt = lower.endsWith(".wld") || lower.endsWith(".twld") || lower.endsWith(".plr") || lower.endsWith(".tplr")
+            if (leaf.isBlank() || leaf == "." || leaf == ".." || !validExt) {
+                errors.put("跳过无效文件名：$filename")
+                continue
+            }
+            val subDir = if (kind == "world" || lower.endsWith(".wld") || lower.endsWith(".twld")) "Worlds" else "Players"
+            val staged = File(stagingRoot, "${System.nanoTime()}-$leaf")
+            try {
+                progress("正在导入云存档 (${i + 1}/${files.length()})：$leaf", ((i * 100) / files.length().coerceAtLeast(1)))
+                stores.request(
+                    "steam.cloud.download",
+                    JSONObject()
+                        .put("appId", appId)
+                        .put("filename", filename)
+                        .put("destination", staged.absolutePath)
+                        .put("url", entry.optString("url")),
+                    cancelled,
+                )
+                val destDir = File(userData, subDir).apply { mkdirs() }
+                val dest = File(destDir, leaf)
+                if (dest.isFile) {
+                    val backupDir = File(backupRoot, subDir).apply { mkdirs() }
+                    dest.copyTo(File(backupDir, leaf), overwrite = true)
+                    backedUp++
+                }
+                val tmpDest = File(destDir, ".cloud-${System.nanoTime()}-$leaf.tmp")
+                try {
+                    staged.copyTo(tmpDest, overwrite = true)
+                    if (!tmpDest.renameTo(dest)) {
+                        java.nio.file.Files.move(
+                            tmpDest.toPath(),
+                            dest.toPath(),
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        )
+                    }
+                } finally {
+                    if (tmpDest.exists()) tmpDest.delete()
+                }
+                imported++
+            } catch (err: Throwable) {
+                errors.put("$leaf: ${err.message ?: "导入失败"}")
+            } finally {
+                if (staged.exists()) staged.delete()
+            }
+        }
+        return JSONObject()
+            .put("imported", imported)
+            .put("backedUp", backedUp)
+            .put("backupDir", if (backedUp > 0) backupRoot.absolutePath else "")
+            .put("errors", errors)
     }
 
     private fun gameRunning(): Boolean =

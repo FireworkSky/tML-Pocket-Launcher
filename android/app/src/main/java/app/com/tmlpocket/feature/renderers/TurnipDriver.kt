@@ -9,21 +9,32 @@ import android.os.Process
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
+import app.com.tmlpocket.feature.launcher.EngineEffectsConfig
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.FutureTask
 
 object TurnipDriver {
+    private const val TAG = "tMLPocketTurnip"
     private const val DRIVER_TAG = "turnip-51359de9"
+
+    @Volatile private var libraryLoaded = false
+    @Volatile private var turboRequested = false
+    @Volatile private var activeMarker: File? = null
 
     // The custom loader is currently enabled on 4 KiB page-size devices.
     val compatible: Boolean by lazy {
         Process.is64Bit() && Build.SUPPORTED_64_BIT_ABIS.firstOrNull() == "arm64-v8a" &&
             Os.sysconf(OsConstants._SC_PAGESIZE) == 4096L && runCatching {
-                // Leave SDL's render thread and Compose's EGL context untouched.
-                val probe = FutureTask { isAdreno() }
-                Thread(probe, "Turnip GPU check").start()
-                probe.get()
+                val knownRenderer = EngineEffectsConfig.cachedGpuRenderer
+                if (knownRenderer.isNotEmpty()) {
+                    knownRenderer.contains("Adreno", ignoreCase = true)
+                } else {
+                    // Leave SDL's render thread and Compose's EGL context untouched.
+                    val probe = FutureTask { isAdreno() }
+                    Thread(probe, "Turnip GPU check").start()
+                    probe.get()
+                }
             }.getOrDefault(false)
     }
 
@@ -57,28 +68,52 @@ object TurnipDriver {
 
     private external fun prepare(nativeDir: String, driverDir: String, libraryName: String): Boolean
 
-    @Volatile private var activeMarker: File? = null
+    private external fun setTurbo(enabled: Boolean): Boolean
 
     private fun pendingMarker(context: Context, id: String): File =
         if (id == "turnip") File(File(context.codeCacheDir, DRIVER_TAG), ".launch-pending")
         else File(context.codeCacheDir, "$id.launch-pending")
 
+    private fun pendingToken(): String = "${Build.FINGERPRINT}:vk11"
+
     fun markFirstFrame() {
-        activeMarker?.delete()
+        runCatching { activeMarker?.delete() }
         activeMarker = null
     }
 
     fun clearCrashFallback(context: Context, id: String) {
-        if (id == "turnip" || ImportedVulkanDrivers(context).find(id) != null) pendingMarker(context, id).delete()
+        if (id == "turnip" || ImportedVulkanDrivers(context).find(id) != null) {
+            runCatching { pendingMarker(context, id).delete() }
+        }
+    }
+
+    fun setGpuTurbo(enabled: Boolean) {
+        turboRequested = enabled
+        if (libraryLoaded) runCatching { setTurbo(enabled) }
+    }
+
+    fun onActivityPaused() {
+        if (libraryLoaded && turboRequested) runCatching { setTurbo(false) }
+    }
+
+    fun onActivityResumed() {
+        if (libraryLoaded && turboRequested) runCatching { setTurbo(true) }
+    }
+
+    fun onActivityDestroyed() {
+        val wasActive = libraryLoaded && turboRequested
+        turboRequested = false
+        if (wasActive) runCatching { setTurbo(false) }
     }
 
     fun enable(context: Context, id: String): Boolean {
-        if (!compatible) return false
+        if (!compatible || id == "system") return false
         val imported = if (id == "turnip") null else ImportedVulkanDrivers(context).find(id) ?: return false
         val dir = imported?.library?.parentFile ?: File(context.codeCacheDir, DRIVER_TAG)
         val pending = pendingMarker(context, id)
-        if (pending.isFile && runCatching { pending.readText().trim() == Build.FINGERPRINT }.getOrDefault(false)) {
-            Log.w("tMLPocketTurnip", "Turnip crashed before first frame on previous launch; falling back to system Vulkan")
+        val token = pendingToken()
+        if (pending.isFile && runCatching { pending.readText().trim() == token }.getOrDefault(false)) {
+            Log.w(TAG, "Vulkan driver '$id' crashed before first frame on previous launch; falling back to system Vulkan")
             return false
         }
         val driver = imported?.library ?: File(dir, "libvulkan_freedreno.so")
@@ -94,19 +129,23 @@ object TurnipDriver {
                 } finally { tmp.delete() }
             }
             // Turnip reads Mesa options during the Vulkan probe. Preserve explicit overrides.
+            val safeId = id.ifBlank { "turnip" }.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val cacheDir = File(File(context.cacheDir, "turnip-shader-cache"), safeId).apply { mkdirs() }
             Os.setenv("MESA_SHADER_CACHE_DISABLE", "false", false)
-            Os.setenv("MESA_DISK_CACHE_DATABASE", "1", false)
-            Os.setenv("MESA_SHADER_CACHE_DIR", context.cacheDir.absolutePath, false)
+            Os.setenv("MESA_DISK_CACHE_SINGLE_FILE", "1", false)
+            Os.setenv("MESA_SHADER_CACHE_DIR", cacheDir.absolutePath, false)
             System.loadLibrary("tml_turnip")
-            pending.writeText(Build.FINGERPRINT)
+            pending.parentFile?.mkdirs()
+            runCatching { pending.writeText(token) }
             val ok = prepare(context.applicationInfo.nativeLibraryDir + "/", dir.absolutePath + "/", driver.name)
-            if (ok) activeMarker = pending else pending.delete()
+            libraryLoaded = ok
+            if (ok) activeMarker = pending else runCatching { pending.delete() }
             ok
         } catch (failure: LinkageError) {
-            Log.w("tMLPocketTurnip", "Turnip loader unavailable", failure)
+            Log.w(TAG, "Turnip loader unavailable", failure)
             false
         } catch (failure: Exception) {
-            Log.w("tMLPocketTurnip", "Turnip driver unavailable", failure)
+            Log.w(TAG, "Turnip driver unavailable", failure)
             false
         }
     }

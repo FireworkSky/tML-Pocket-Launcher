@@ -2,9 +2,11 @@ package app.com.tmlpocket.core.runtime
 
 import android.app.ActivityManager
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.system.Os
 import android.util.Log
+import android.view.Display
 import app.com.tmlpocket.feature.installation.GameInstances
 import app.com.tmlpocket.feature.installation.TouchDrawings
 import app.com.tmlpocket.R
@@ -15,7 +17,7 @@ import app.com.tmlpocket.feature.launcher.EngineEffectsConfig
 import app.com.tmlpocket.feature.launcher.LauncherSettings
 import app.com.tmlpocket.feature.mods.ModDevelopmentPack
 import app.com.tmlpocket.feature.patches.PatchRepository
-import app.com.tmlpocket.feature.renderers.AndroidRendererPluginPackageSource
+import app.com.tmlpocket.feature.renderers.CombinedRendererPluginPackageSource
 import app.com.tmlpocket.feature.renderers.RendererBackend
 import app.com.tmlpocket.feature.renderers.RendererLaunchEnvironment
 import app.com.tmlpocket.feature.renderers.RendererPluginAssetStager
@@ -23,6 +25,7 @@ import app.com.tmlpocket.feature.renderers.RendererPluginRepository
 import app.com.tmlpocket.feature.renderers.TurnipDriver
 import app.com.tmlpocket.feature.renderers.RendererSelection
 import java.io.File
+import kotlin.math.roundToInt
 
 object GameRuntime {
     const val THREAD_STACK_BYTES = 8L * 1024 * 1024
@@ -51,6 +54,7 @@ object GameRuntime {
             }
             true
         }
+        app.com.tmlpocket.feature.game.GameBackupRuntime.attach(File(prepared.userDataDirectory))
         loadAndroidCryptoProvider(prepared.runtimeRoot, runtime)
         AndroidBridge.setStartupStatus(
             strings.getString(R.string.launch_ready),
@@ -70,11 +74,18 @@ object GameRuntime {
             setEnvironment("COREHOST_TRACE", "1")
         }
         setEnvironment("TML_ANDROID", "1")
+        setEnvironment("TML_LAUNCHER_VERSION", "${BuildConfig.VERSION_NAME}:${BuildConfig.VERSION_CODE}")
         val metrics = context.resources.displayMetrics
         val landscapeHeight = minOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1)
         val verticalDpi = if (metrics.heightPixels <= metrics.widthPixels) metrics.ydpi else metrics.xdpi
         val dpi = verticalDpi.takeIf { it.isFinite() && it > 0 } ?: metrics.densityDpi.toFloat()
         setEnvironment("TML_SCREEN_HEIGHT_CM", (landscapeHeight * 2.54f / dpi).toString())
+        val displayRefreshHz = runCatching {
+            val display = context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
+            val rate = display?.refreshRate ?: 0f
+            if (rate.isFinite() && rate >= 30f && rate <= 240f) rate.roundToInt() else 60
+        }.getOrDefault(60)
+        setEnvironment("TML_DISPLAY_REFRESH_HZ", displayRefreshHz.toString())
         setEnvironment("TML_SERVER_HOST", prepared.assemblyPath)
         setEnvironment("TML_SERVER_CRYPTO", File(prepared.runtimeRoot, runtime.cryptoLibrary).absolutePath)
         val patchRepository = PatchRepository(context)
@@ -83,17 +94,18 @@ object GameRuntime {
         setEnvironment("TML_LOG_PLATFORM_CONFIG", if (builtinOptions.optJSONObject("mobile-base")?.optBoolean("logPlatform", true) == false) "0" else "1")
         setEnvironment("TML_EXTERNAL_PATCH_PLAN", patchRepository.codePlan(prepared.tmlVersion))
         setEnvironment("TML_DISABLED_GAMEPLAY_SYSTEMS", patchRepository.disabledGameplaySystems().joinToString(","))
+        val deviceMemInfo = ActivityManager.MemoryInfo()
+        runCatching { context.getSystemService(ActivityManager::class.java)?.getMemoryInfo(deviceMemInfo) }
+        val totalRamMiB = deviceMemInfo.totalMem.coerceAtLeast(0L) / (1024L * 1024L)
+        val recommendedTier = EngineEffectsConfig.recommendTier(
+            soc = EngineEffectsConfig.currentSocName(),
+            gpu = EngineEffectsConfig.readCachedGpuRenderer(context),
+            cpuCores = Runtime.getRuntime().availableProcessors(),
+            totalRamMiB = totalRamMiB,
+            is64Bit = android.os.Process.is64Bit(),
+        )
         val enabledBuiltinPatches = patchRepository.enabledBuiltinIds()
         if ("mobile-perf" in enabledBuiltinPatches) {
-            val memInfo = ActivityManager.MemoryInfo()
-            runCatching { context.getSystemService(ActivityManager::class.java)?.getMemoryInfo(memInfo) }
-            val recommendedTier = EngineEffectsConfig.recommendTier(
-                soc = EngineEffectsConfig.currentSocName(),
-                gpu = EngineEffectsConfig.readCachedGpuRenderer(context),
-                cpuCores = Runtime.getRuntime().availableProcessors(),
-                totalRamMiB = memInfo.totalMem.coerceAtLeast(0L) / (1024L * 1024L),
-                is64Bit = android.os.Process.is64Bit(),
-            )
             EngineEffectsConfig.ensureDefaultOnLaunch(File(prepared.userDataDirectory), recommendedTier)
         }
         setEnvironment("TML_MOBILE_PATCHES", enabledBuiltinPatches.joinToString(","))
@@ -129,8 +141,10 @@ object GameRuntime {
         setEnvironment("TML_GPU_HIGH_CLOCK", if (preferences.optBoolean("gpuHighClock")) "1" else "0")
         setEnvironment("TML_PERF_ADPF", if (adpfEnabled) "1" else "0")
         setEnvironment("TML_PERF_SWAPPY", if (swappyEnabled) "1" else "0")
-        setEnvironment("TML_FAST_MOD_LOAD", if (preferences.optBoolean("fastModLoad", false)) "1" else "0")
-        setEnvironment("TML_PERF_MOD_LOAD", if (preferences.optBoolean("modLoadFastPath", true)) "1" else "0")
+        setEnvironment("TML_PERF_SWAPPY_VK", "1")
+        val fasterModLoading = preferences.optBoolean("modLoadFastPath", true)
+        setEnvironment("TML_FAST_MOD_LOAD", if (fasterModLoading) "1" else "0")
+        setEnvironment("TML_PERF_MOD_LOAD", if (fasterModLoading) "1" else "0")
         AndroidBridge.setPerformanceProfile(performanceProfile)
         AndroidBridge.setAdpfEnabled(adpfEnabled)
         val managedMemoryMode = preferences.optString("managedMemoryMode", "default")
@@ -154,12 +168,16 @@ object GameRuntime {
         // Recompiling a hooked method on ARMv7 can leave its Thumb entry invalid.
         val tiering = if (android.os.Process.is64Bit()) "1" else "0"
         setEnvironment("DOTNET_TieredCompilation", tiering)
+        setEnvironment("DOTNET_TC_QuickJitForLoops", tiering)
         setEnvironment("DOTNET_TieredPGO", tiering)
         configureXiaomiStartup(context, forStore = false)
+        val frameRateCap = preferences.getInt("gameFrameRateCap")
         val hyperOs = isHyperOs()
+        val useVulkanMailbox = frameRateCap == 0 || hyperOs
         setEnvironment("TML_HYPEROS_VULKAN_MAILBOX", if (hyperOs) "1" else "0")
-        if (hyperOs) {
-            Log.i(TAG, "HyperOS detected (model=${Build.MODEL}, SDK=${Build.VERSION.SDK_INT}); enabled Vulkan MAILBOX fallback for uncapped mode")
+        setEnvironment("TML_VULKAN_MAILBOX", if (useVulkanMailbox) "1" else "0")
+        if (useVulkanMailbox) {
+            Log.i(TAG, "Vulkan MAILBOX fallback enabled (frameRateCap=$frameRateCap, hyperOs=$hyperOs, model=${Build.MODEL}, SDK=${Build.VERSION.SDK_INT})")
         }
         val renderResolution = preferences.optInt("renderResolutionPercent", 100)
             .coerceIn(LauncherSettings.MIN_RENDER_RESOLUTION_PERCENT, LauncherSettings.MAX_RENDER_RESOLUTION_PERCENT)
@@ -193,11 +211,22 @@ object GameRuntime {
         setEnvironment("FNA3D_MOJOSHADER_PROFILE", "glsles3")
         // A renderer can fall back to GLES after selection. The driver checks ES3 support.
         setEnvironment("TML_RENDER_DIAGNOSTICS", if (diagnose) "1" else "0")
-        val supportsAstc = applyRendererSelection(context, preferences, diagnose)
+        val supportsAstc = applyRendererSelection(context, preferences, performanceProfile, diagnose)
         val glesDiscardTargets = supportsAstc && preferences.optBoolean("glesDiscardTargets", true)
         setEnvironment("TML_GLES_DISCARD_TARGETS", if (glesDiscardTargets) "1" else "0")
         setEnvironment("TML_GLES_DISCARD_DEPTH", if (supportsAstc) "1" else "0")
-        val textureMemorySaving = supportsAstc && preferences.optBoolean("textureMemorySaving")
+        val explicitTextureMemorySaving = if (preferences.has("textureMemorySaving")) {
+            preferences.optBoolean("textureMemorySaving")
+        } else {
+            null
+        }
+        val autoTextureMemorySaving = explicitTextureMemorySaving == null &&
+            supportsAstc &&
+            (recommendedTier == "low" || totalRamMiB in 1L..6144L || !android.os.Process.is64Bit())
+        val textureMemorySaving = supportsAstc && (explicitTextureMemorySaving ?: autoTextureMemorySaving)
+        if (autoTextureMemorySaving) {
+            Log.i(TAG, "Auto-enabled ASTC texture memory saving (tier=$recommendedTier, ram=${totalRamMiB}MiB, 64bit=${android.os.Process.is64Bit()})")
+        }
         setEnvironment("TML_TEXTURE_MEMORY_SAVING", if (textureMemorySaving) "1" else "0")
         setEnvironment("TML_ASTC_ORIGINALS_ON_DISK", if (textureMemorySaving && preferences.optBoolean("textureOriginalsOnDisk", true)) "1" else "0")
         if (textureMemorySaving) {
@@ -207,6 +236,7 @@ object GameRuntime {
         setEnvironment("SDL_TOUCH_MOUSE_EVENTS", "0")
         setEnvironment("SDL_MOUSE_TOUCH_EVENTS", "0")
         setEnvironment("SDL_AUDIODRIVER", if (Build.VERSION.SDK_INT >= 27) "aaudio" else "openslES")
+        setEnvironment("TML_ANDROID_SDK_INT", Build.VERSION.SDK_INT.toString())
 
         check(NativeCoreClr.nativeChdir(prepared.workingDirectory) == 0) {
             "runtime: failed to change working directory to ${prepared.workingDirectory}"
@@ -279,6 +309,7 @@ object GameRuntime {
         val mib = 1024L * 1024L
         val fourGbClass = 3328L * mib
         val sixGbClass = 5120L * mib
+        val tenGbClass = 9216L * mib
         val autoMiB = autoManagedHeapLimitMiB(totalMem, memInfo.availMem)
         val safeMaxMiB = safeMaxManagedHeapLimitMiB(totalMem)
         val effectiveMiB = if (requestedHeapLimitMiB > 0) {
@@ -295,34 +326,53 @@ object GameRuntime {
             "0x$hex"
         } else "default"
 
-        // Respect explicit managed memory conservation modes ("balanced"/"aggressive") and power-saving
-        // so tight-RAM or battery-focused runs do not raise the GC high-memory threshold or Gen0 floor.
-        var highMemHex = "default"
-        var gen0Hex = "default"
-        if (gcConserveMemory == "0") {
-            highMemHex = "62" // 0x62 = 98%
-            setEnvironment("DOTNET_GCHighMemPercent", highMemHex)
-            val gen0 = when (performanceProfile) {
+        // Android's Linux page-cache/zram reporting makes CoreCLR read ~95% system memory pressure
+        // even with gigabytes available, shrinking Gen0 to ~256-512 KiB and triggering 300-550 Gen0
+        // GCs/sec. Always configure a mode-appropriate high-memory threshold and Gen0 floor so
+        // balanced/aggressive/power-saving modes conserve memory without Gen0 thrashing.
+        val highMemHex = when (gcConserveMemory) {
+            "0" -> "62"  // 0x62 = 98%
+            "7" -> "5a"  // 0x5a = 90%
+            else -> "5f" // 0x5f = 95% (power-saving / balanced)
+        }
+        setEnvironment("DOTNET_GCHighMemPercent", highMemHex)
+
+        val gen0 = when (gcConserveMemory) {
+            "0" -> when (performanceProfile) {
                 "max" -> when {
-                    totalMem >= sixGbClass -> "1000000" // 16 MiB Gen0 floor
+                    totalMem >= tenGbClass -> "1800000"  // 24 MiB Gen0 floor on 12-16 GB devices
+                    totalMem >= sixGbClass -> "1000000"  // 16 MiB Gen0 floor
                     totalMem >= fourGbClass -> "800000"  // 8 MiB Gen0 floor
                     else -> null
                 }
                 "high" -> when {
-                    totalMem >= sixGbClass -> "c00000"  // 12 MiB Gen0 floor
+                    totalMem >= tenGbClass -> "1400000"  // 20 MiB Gen0 floor on 12-16 GB devices
+                    totalMem >= sixGbClass -> "c00000"   // 12 MiB Gen0 floor
                     totalMem >= fourGbClass -> "600000"  // 6 MiB Gen0 floor
                     else -> null
                 }
                 else -> when {
-                    totalMem >= sixGbClass -> "800000"  // 8 MiB Gen0 floor
+                    totalMem >= tenGbClass -> "c00000"   // 12 MiB Gen0 floor on 12-16 GB devices
+                    totalMem >= sixGbClass -> "800000"   // 8 MiB Gen0 floor
                     totalMem >= fourGbClass -> "400000"  // 4 MiB Gen0 floor
                     else -> null
                 }
             }
-            if (gen0 != null) {
-                gen0Hex = gen0
-                setEnvironment("DOTNET_GCgen0size", gen0)
+            "7" -> when {
+                totalMem >= fourGbClass -> "200000" // 2 MiB Gen0 floor (prevents Gen0 thrashing in aggressive mode)
+                else -> null
             }
+            else -> when {
+                totalMem >= sixGbClass -> "400000"  // 4 MiB Gen0 floor (balanced / power-saving)
+                totalMem >= fourGbClass -> "200000" // 2 MiB Gen0 floor
+                else -> null
+            }
+        }
+        val gen0Hex = if (gen0 != null) {
+            setEnvironment("DOTNET_GCgen0size", gen0)
+            gen0
+        } else {
+            "default"
         }
         Log.i(TAG, "CoreCLR GC limits: profile=$performanceProfile conserve=$gcConserveMemory hardLimit=$hardLimit ($hardLimitSource) highMemPct=$highMemHex gen0Size=$gen0Hex")
     }
@@ -343,6 +393,48 @@ object GameRuntime {
 
     private fun setEnvironment(name: String, value: String) {
         check(NativeCoreClr.nativeSetEnv(name, value) == 0) { "runtime: failed to set $name" }
+    }
+
+    private fun unsetEnvironment(name: String) {
+        runCatching { Os.unsetenv(name) }
+    }
+
+    private fun clearTurnipEnvironment() {
+        for (name in listOf(
+            "MESA_SHADER_CACHE_DIR",
+            "MESA_SHADER_CACHE_DISABLE",
+            "MESA_SHADER_CACHE_MAX_SIZE",
+            "MESA_DISK_CACHE_SINGLE_FILE",
+            "MESA_DISK_CACHE_DATABASE",
+            "TU_DEBUG",
+        )) {
+            unsetEnvironment(name)
+        }
+    }
+
+    private fun clearPluginFallbackEnvironment() {
+        clearTurnipEnvironment()
+        for (name in listOf(
+            "DXVK_DXGI_PATH",
+            "DXVK_D3D11_PATH",
+            "DXVK_CONFIG",
+            "DXVK_LOG_LEVEL",
+            "DXVK_LOG_PATH",
+            "TML_VULKAN_GLES_FALLBACK",
+            "SDL_GPU_DRIVER",
+            "FNA3D_OPENGL_DRIVER",
+            "FNA3D_OPENGL_LIBRARY",
+            "FNA3D_OPENGL_FORCE_CORE_PROFILE",
+            "FNA3D_OPENGL_USE_MAP_BUFFER_RANGE",
+            "RALCORE_NATIVEDIR",
+            "LIBGL_ES",
+            "LIBGL_NOERROR",
+            "LIBGL_PSA_FOLDER",
+            "MOBILEGL_BACKEND_TYPE",
+            "MG_DIR_PATH",
+        )) {
+            unsetEnvironment(name)
+        }
     }
 
     private val xiaomiBrands = setOf("xiaomi", "redmi", "poco")
@@ -387,31 +479,61 @@ object GameRuntime {
         setEnvironment("DOTNET_EnableDiagnostics", "0")
         setEnvironment("DOTNET_gcConcurrent", "0")
         setEnvironment("DOTNET_TieredCompilation", "0")
+        setEnvironment("DOTNET_TC_QuickJitForLoops", "0")
         setEnvironment("DOTNET_Thread_DefaultStackSize", "100000") // 1 MiB for CoreCLR-created threads
         Log.i(TAG, "Xiaomi CoreCLR startup profile enabled (store=$forStore, model=${Build.MODEL}, SDK=${Build.VERSION.SDK_INT}, managed thread stack=1 MiB)")
     }
 
-    private fun enableTurnip(context: Context, preferences: org.json.JSONObject, dxvk: Boolean): Boolean {
+    private fun configureTurnipEnvironment(context: Context, driverId: String) {
+        val safeId = driverId.ifBlank { "turnip" }.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val shaderCache = File(File(context.cacheDir, "turnip-shader-cache"), safeId)
+        if (shaderCache.isDirectory || shaderCache.mkdirs()) {
+            setEnvironment("MESA_SHADER_CACHE_DIR", shaderCache.absolutePath)
+            setEnvironment("MESA_DISK_CACHE_SINGLE_FILE", "1")
+            setEnvironment("MESA_SHADER_CACHE_MAX_SIZE", "256M")
+        }
+    }
+
+    private fun enableTurnip(
+        context: Context,
+        preferences: org.json.JSONObject,
+        selectedDriver: String,
+        dxvk: Boolean,
+    ): Boolean {
+        configureTurnipEnvironment(context, selectedDriver)
         val options = System.getenv("TU_DEBUG").orEmpty().split(',').filterTo(linkedSetOf()) { it.isNotBlank() }
         // Preserve the Adreno DXVK tiled-frame workaround alongside the sysmem option.
         if (dxvk) options.add("noubwc")
         if (preferences.optBoolean("turnipSysmem")) options.add("sysmem")
         if (options.isNotEmpty()) setEnvironment("TU_DEBUG", options.joinToString(","))
-        return TurnipDriver.enable(context, preferences.getString("vulkanDriver"))
+        val enabled = TurnipDriver.enable(context, selectedDriver)
+        if (!enabled) clearTurnipEnvironment()
+        return enabled
     }
 
-    private fun applyRendererSelection(context: Context, preferences: org.json.JSONObject, diagnose: Boolean): Boolean {
+    private fun applyRendererSelection(
+        context: Context,
+        preferences: org.json.JSONObject,
+        performanceProfile: String,
+        diagnose: Boolean,
+    ): Boolean {
         val identity = preferences.optString("rendererPlugin", "native")
         if (identity == "native") {
             return true
         }
+        val selectedDriver = preferences.optString("vulkanDriver", "system")
+        // adrenotools_set_turbo uses KGSL_PROP_PWRCTRL (distinct from gpu_clock_pin's PWR_CONSTRAINT).
+        val wantTurbo = preferences.optBoolean("gpuHighClock") ||
+            performanceProfile == "high" || performanceProfile == "max"
         if (identity == RendererSelection.VULKAN) {
-            if (preferences.optString("vulkanDriver", "system") != "system") {
-                if (enableTurnip(context, preferences, dxvk = false)) {
-                    // Swappy resolves device functions from Android's system Vulkan loader.
-                    setEnvironment("TML_PERF_SWAPPY", "0")
-                    Log.i(TAG, "Vulkan driver: ${preferences.optString("vulkanDriver")} (SDL presentation)")
-                } else Log.w(TAG, "Selected Vulkan driver unavailable; requesting system Vulkan")
+            if (selectedDriver != "system") {
+                if (enableTurnip(context, preferences, selectedDriver, dxvk = false)) {
+                    // SwappyVk resolves device functions from Android's system Vulkan loader.
+                    // Disable SwappyVk only so a runtime fallback to GLES3 still preserves SwappyGL.
+                    setEnvironment("TML_PERF_SWAPPY_VK", "0")
+                    if (wantTurbo) TurnipDriver.setGpuTurbo(true)
+                    Log.i(TAG, "Vulkan driver: $selectedDriver (shaderCache=foz, gpuTurbo=$wantTurbo, SDL presentation)")
+                } else Log.w(TAG, "Vulkan driver '$selectedDriver' unavailable; requesting system Vulkan")
             }
             setEnvironment("FNA3D_FORCE_DRIVER", "Vulkan")
             setEnvironment("SDL_GPU_DRIVER", "vulkan")
@@ -422,28 +544,38 @@ object GameRuntime {
         }
         try {
             val repository = RendererPluginRepository(
-                AndroidRendererPluginPackageSource(context),
+                CombinedRendererPluginPackageSource(context),
                 RendererPluginAssetStager(File(context.filesDir, "renderers")),
                 android.os.Build.VERSION.SDK_INT,
                 RendererPluginRepository.processAbis(),
             )
             val staged = repository.stage(identity)
+            RendererLaunchEnvironment.forRenderer(staged, cacheRoot = context.cacheDir, diagnostics = diagnose).forEach { (name, value) ->
+                setEnvironment(name, value)
+            }
             if (staged.backend == RendererBackend.DXVK) {
-                // Load in SONAME dependency order from the verified staging directory.
+                if (selectedDriver != "system") {
+                    if (enableTurnip(context, preferences, selectedDriver, dxvk = true)) {
+                        setEnvironment("TML_PERF_SWAPPY_VK", "0")
+                        if (wantTurbo) TurnipDriver.setGpuTurbo(true)
+                        Log.i(TAG, "DXVK Vulkan driver: $selectedDriver (shaderCache=foz, gpuTurbo=$wantTurbo)")
+                    } else Log.w(TAG, "DXVK Vulkan driver '$selectedDriver' unavailable; requesting system Vulkan")
+                }
+                // Load in SONAME dependency order from the verified staging directory
+                // after renderer environment variables and custom Vulkan loader are configured.
                 for (library in staged.backend.requiredLibraries) {
                     System.load(File(staged.libraryDirectory, library).absolutePath)
                 }
-                if (preferences.optString("vulkanDriver", "system") != "system") {
-                    if (enableTurnip(context, preferences, dxvk = true)) setEnvironment("TML_PERF_SWAPPY", "0")
-                }
-            }
-            RendererLaunchEnvironment.forRenderer(staged).forEach { (name, value) ->
-                setEnvironment(name, value)
             }
             Log.i(TAG, "Using renderer plugin $identity from ${staged.libraryDirectory.absolutePath}")
             return staged.backend == RendererBackend.ANGLE
         } catch (failure: Throwable) {
             Log.e(TAG, "Renderer plugin $identity unavailable; using native OpenGL ES 3", failure)
+            clearPluginFallbackEnvironment()
+            setEnvironment("FNA3D_FORCE_DRIVER", "OpenGL")
+            setEnvironment("FNA3D_OPENGL_FORCE_ES3", "1")
+            setEnvironment("FNA3D_MOJOSHADER_PROFILE", "glsles3")
+            setEnvironment("TML_PERF_SWAPPY_VK", "1")
             AndroidBridge.setStartupStatus(
                 "使用系统渲染器",
                 "所选渲染器不可用，已回退到 OpenGL ES 3：${failure.message ?: "未知错误"}",

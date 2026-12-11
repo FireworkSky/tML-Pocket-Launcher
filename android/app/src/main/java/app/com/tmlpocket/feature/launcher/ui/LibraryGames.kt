@@ -349,12 +349,6 @@ private fun LibraryCatalogPane(
 ) {
     var expanded by expansion
     var requested by rememberSaveable { mutableStateOf(onClose != null || guidedChoose) }
-    LaunchedEffect(guidedChoose) {
-        if (guidedChoose) {
-            expanded = true
-            requested = true
-        }
-    }
     val prefs = LocalContext.current.getSharedPreferences("launcher-catalog", Context.MODE_PRIVATE)
     var source by rememberSaveable { mutableStateOf(prefs.getString("source", "auto") ?: "auto") }
     var resolved by remember(source) { mutableStateOf(source) }
@@ -402,6 +396,20 @@ private fun LibraryCatalogPane(
         }.sortedWith { a, b -> order.getValue(a).compare(order.getValue(b), sort) }
     }
     val listState = rememberLazyListState()
+    LaunchedEffect(guidedChoose) {
+        if (guidedChoose) {
+            channel = "stable"
+            sort = "latest"
+            query = ""
+            expanded = true
+            requested = true
+            listState.requestScrollToItem(0)
+        }
+    }
+    val recommended = remember(order, pinned) {
+        if (pinned) null else order.keys.filterNot { it.optBoolean("preview") }
+            .minWithOrNull { a, b -> order.getValue(a).compare(order.getValue(b), "latest") }
+    }
     Column(Modifier.fillMaxSize()) {
         LauncherPanel(Modifier.fillMaxWidth().tutorialTarget(TutorialStep.Versions)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -479,7 +487,11 @@ private fun LibraryCatalogPane(
                     val subtitle = buildAnnotatedString {
                         append("$tag · ")
                         withStyle(SpanStyle(color = if (preview) previewInk else stableInk)) {
-                            append(ui.t(if (preview) "预览版" else "稳定版"))
+                            append(ui.t(when {
+                                release == recommended -> "推荐稳定版"
+                                preview -> "预览版"
+                                else -> "稳定版"
+                            }))
                         }
                         order.getValue(release).published?.let { append(" · ${it.toString().substringBefore('T')}") }
                         append(" · $provider")

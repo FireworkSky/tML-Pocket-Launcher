@@ -248,13 +248,6 @@ internal static partial class MobileJoystickInput
 			string input = MobileKeyboardBindings.Validate(key[MobileKeyboardBindings.LauncherPrefix.Length..]);
 			if (input.Length == 0) return;
 			MobileKeyboardBindings.Hold(input);
-			var profile = PlayerInput.CurrentProfile;
-			if (profile != null) {
-				foreach (var binding in profile.InputModes[InputMode.Keyboard].KeyStatus) {
-					if (binding.Key.Contains('/') && binding.Value.Contains(input, StringComparer.OrdinalIgnoreCase))
-						MobileModKeybinds.Hold(binding.Key);
-				}
-			}
 			return;
 		}
 		if (key?.StartsWith("ACTION_", StringComparison.Ordinal) == true && Enum.TryParse(key[7..], out MobileControlAction action)) { if (action != MobileControlAction.Unbound) CurrentActions.Add(action); return; }

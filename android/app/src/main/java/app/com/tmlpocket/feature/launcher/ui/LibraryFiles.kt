@@ -163,6 +163,7 @@ internal fun LibraryImportPicker(ui: LauncherUi, kind: String, dismiss: () -> Un
         if (kind != "terraria-steam") ui.notify(ui.t(when (kind) {
             "backup-import" -> "存档备份已导入。"
             "terraria-gog" -> "GOG 资源已导入并校验，无需登录即可启动。"
+            "vulkan-driver" -> "Vulkan 驱动已导入并设为当前驱动。"
             else -> "文件已导入并校验。"
         }))
         onComplete()

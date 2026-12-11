@@ -5,12 +5,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.launch
-import org.json.JSONArray
 import org.json.JSONObject
 
 @Composable
@@ -82,19 +80,14 @@ internal fun LibraryBackups(ui: LauncherUi) {
     LaunchedEffect(revision) {
         loading = true
         error = ""
-        try { entries = (ui.request("backups.list") as JSONArray).objects() }
-        catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+        try {
+            entries = (ui.request("backups.list") as org.json.JSONArray).objects()
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
         catch (e: Exception) { error = e.localizedMessage.orEmpty() }
         finally { loading = false }
     }
     LibraryList {
         item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(ui.t("启动前自动备份"), Modifier.weight(1f))
-                LauncherSwitch(checked = ui.state.optJSONObject("preferences")?.optBoolean("autoBackup") == true, onCheckedChange = {
-                    ui.action("settings.save", params("preferences" to params("autoBackup" to it)))
-                }, enabled = ready)
-            }
             LibraryActions {
                 LibraryButton(ui.t("备份角色和世界"), ready) { run("backups.create") }
                 LibraryImportButton(ui, "backup-import", "导入备份") { revision++ }

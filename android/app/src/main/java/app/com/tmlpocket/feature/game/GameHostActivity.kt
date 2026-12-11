@@ -55,6 +55,7 @@ import android.view.SurfaceView
 /** Owns the SDL process; installation and downloads stay in the launcher Activity. */
 abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
     private external fun nativeSetHardwareInput(active: Boolean)
+    private external fun nativeSurfaceMouse(x: Float, y: Float, buttons: Int)
     private var hardwareDeviceId: Int? = null
 
     private fun selectHardwareDevice(id: Int?) {
@@ -76,15 +77,27 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
         val tool = event.getToolType(0)
         if (tool == MotionEvent.TOOL_TYPE_FINGER && event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)) {
             selectHardwareDevice(null)
-        } else if (event.isFromSource(InputDevice.SOURCE_MOUSE) && tool == MotionEvent.TOOL_TYPE_MOUSE &&
-            event.device?.let { !it.isVirtual && it.supportsSource(InputDevice.SOURCE_MOUSE) } == true &&
-            event.actionMasked in mouseActions) {
-            selectHardwareDevice(event.deviceId)
         }
     }
 
-    private val mouseActions = setOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_HOVER_MOVE,
-        MotionEvent.ACTION_SCROLL, MotionEvent.ACTION_BUTTON_PRESS)
+    fun recordSurfaceMouse(view: View, event: MotionEvent, index: Int, relative: Boolean) {
+        if (!bridgeAttached || !activityResumed || !hasWindowFocus() || view.width <= 0 || view.height <= 0) return
+        selectHardwareDevice(event.deviceId)
+        if (relative) {
+            nativeSurfaceMouse(0f, 0f, -1)
+            return
+        }
+        val buttons = when (event.actionMasked) {
+            MotionEvent.ACTION_CANCEL -> 0
+            MotionEvent.ACTION_DOWN -> event.buttonState.takeIf { it != 0 } ?: MotionEvent.BUTTON_PRIMARY
+            MotionEvent.ACTION_BUTTON_PRESS -> if (Build.VERSION.SDK_INT >= 23) event.buttonState or event.actionButton else event.buttonState
+            MotionEvent.ACTION_BUTTON_RELEASE -> if (Build.VERSION.SDK_INT >= 23) event.buttonState and event.actionButton.inv() else event.buttonState
+            else -> event.buttonState
+        }
+        val x = (event.getX(index) / (view.width - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
+        val y = (event.getY(index) / (view.height - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
+        nativeSurfaceMouse(x, y, buttons)
+    }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         observePointer(event)
@@ -100,9 +113,15 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
     protected abstract fun hideSdlIme()
     protected abstract fun showSdlIme(): Boolean
     protected abstract fun sdlHasFocus(): Boolean
+    @Volatile private var modLoading = false
+    protected fun isModLoading() = modLoading && !failed && !userRequestedExit
+    protected abstract fun finishBackgroundLoad()
+
+    fun setModLoading(loading: Boolean) {
+        modLoading = loading
+        if (!loading) runOnUiThread { if (!modLoading && !isDestroyed) finishBackgroundLoad() }
+    }
     protected abstract fun clearSdlFocus()
-    protected abstract fun setSdlTouchMouse(enabled: Boolean)
-    protected abstract fun releaseSdlTouchMouse()
     protected abstract fun isSdlJoystick(device: Int): Boolean
     protected open fun sdlOnCreate(savedInstanceState: Bundle?) = super.onCreate(savedInstanceState)
     protected open fun sdlOnPause() = super.onPause()
@@ -141,23 +160,16 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
     @Volatile private var failed = false
     @Volatile private var userRequestedExit = false
     private var bridgeAttached = false
-    private var pngSelection: CompletableFuture<Uri?>? = null
+    private var documentSelection: CompletableFuture<Uri?>? = null
     private var activityResumed = false
     internal val gameToolsPreferences by lazy { getSharedPreferences("game-tools", Context.MODE_PRIVATE) }
-    private var autoShowGameKeyboard = true
-    internal val isAutoShowGameKeyboardEnabled: Boolean get() = autoShowGameKeyboard
-
-    internal fun setAutoShowGameKeyboardEnabled(enabled: Boolean) {
-        autoShowGameKeyboard = enabled
-        gameToolsPreferences.edit().putBoolean("autoShowKeyboard", enabled).apply()
-        if (!enabled && gameIme == GameIme.REQUESTED) requestGameIme(0)
-    }
 
     // UI-thread state. A managed Disable can be an acknowledgement of a user dismissal.
     private enum class GameIme { IDLE, REQUESTED, MANUAL, DISMISSED }
     private var gameIme = GameIme.IDLE
     private val gameImeRequested get() = gameIme == GameIme.REQUESTED || gameIme == GameIme.MANUAL
     private var lastGameImeVisible: Boolean? = null
+    private var lastImeCoverage = 0f
     private var highRefreshRateEnabled: Boolean? = null
     private var cachedGameFrameRateCap: Int? = null
     private val editorRejoin = object : BroadcastReceiver() {
@@ -225,7 +237,8 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
             })
             requestHighRefresh()
         }
-        autoShowGameKeyboard = gameToolsPreferences.getBoolean("autoShowKeyboard", true)
+        // Existing installations can still have the two retired switches.
+        gameToolsPreferences.edit().remove("autoShowKeyboard").remove("hideFpsInInventory").apply()
         toolsOverlay = GameToolsOverlay(this).also { addContentView(it, ViewGroup.LayoutParams(-1, -1)) }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             val density = resources.displayMetrics.density
@@ -313,8 +326,9 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
         queueEditor(intent)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.decorView.setOnApplyWindowInsetsListener { view, insets ->
-                if (canUseGameIme()) observeGameIme(insets.isVisible(WindowInsets.Type.ime()))
-                overlay?.updateKeyboardInset(insets.getInsets(WindowInsets.Type.ime()).bottom)
+                val bottom = insets.getInsets(WindowInsets.Type.ime()).bottom
+                observeGameIme(insets.isVisible(WindowInsets.Type.ime()), keyboardTop = view.rootView.height - bottom)
+                overlay?.updateKeyboardInset(bottom)
                 view.onApplyWindowInsets(insets)
             }
             window.decorView.requestApplyInsets()
@@ -322,10 +336,12 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
             val frame = Rect()
             window.decorView.viewTreeObserver.addOnGlobalLayoutListener {
                 val current = overlay
-                if (current != null && current.showingTextPrompt) {
-                    current.getWindowVisibleDisplayFrame(frame)
-                    current.updateKeyboardInset((current.rootView.height - frame.bottom).coerceAtLeast(0))
-                }
+                window.decorView.getWindowVisibleDisplayFrame(frame)
+                val bottom = (window.decorView.rootView.height - frame.bottom).coerceAtLeast(0)
+                if (current?.showingTextPrompt == true) current.updateKeyboardInset(bottom)
+                // Older Android reports the keyboard through the visible window frame.
+                val visible = bottom > 100 * resources.displayMetrics.density
+                if (gameImeRequested || lastGameImeVisible == true) observeGameIme(visible, keyboardTop = frame.bottom)
             }
         }
     }
@@ -382,11 +398,6 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
         activityResumed && !startupVisible && !failed && overlay?.interactive != true &&
             (inlineName.active || sdlKeyboardShown() || shouldShowTextInput())
 
-    internal fun setTouchMouseEnabled(enabled: Boolean) {
-        setSdlTouchMouse(enabled)
-        NativeCoreClr.nativeSetTouchMouseEnabled(enabled)
-    }
-
     internal fun requestGameIme(request: Int) {
         if (request == 0) {
             if (gameImeRequested) {
@@ -400,7 +411,6 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
         // field click or the dedicated keyboard command may present the soft IME.
         val manual = request == IME_REQUEST_MANUAL
         if (!manual && request != IME_REQUEST_FIELD_CLICK) return
-        if (!manual && !autoShowGameKeyboard) return
         if (!canUseGameIme(manual)) return
         if (gameImeRequested) {
             if (manual) gameIme = GameIme.MANUAL
@@ -412,10 +422,17 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
         if (!showSdlIme()) gameIme = GameIme.IDLE
     }
 
-    private fun observeGameIme(visible: Boolean, back: Boolean = false) {
+    private fun observeGameIme(visible: Boolean, back: Boolean = false, keyboardTop: Int = 0) {
+        val surface = sdlSurface()
+        val coverage = if (visible && surface != null && surface.height > 0) {
+            val location = IntArray(2)
+            surface.getLocationInWindow(location)
+            ((surface.height + location[1] - keyboardTop).toFloat() / surface.height).coerceIn(0f, 1f)
+        } else 0f
         val dismissed = !visible && gameImeRequested &&
             (back || (lastGameImeVisible == true && sdlEditorFocused()))
-        if (visible == lastGameImeVisible && !dismissed) return
+        if (visible == lastGameImeVisible && coverage == lastImeCoverage && !dismissed) return
+        lastImeCoverage = coverage
         lastGameImeVisible = visible
         if (dismissed) {
             gameIme = GameIme.DISMISSED
@@ -424,7 +441,7 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
             // Release SDL's dummy editor even if the managed code never sends Disable.
             hideSdlIme()
         }
-        AndroidBridge.postImeVisibility(visible, dismissed)
+        AndroidBridge.postImeVisibility(visible, dismissed, coverage)
     }
 
     fun onGameEditorDone() {
@@ -433,11 +450,11 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
         if (gameImeRequested) requestGameIme(0)
     }
 
-    fun onSoftKeyboardBack() {
-        // On Android 9 and 10 the fullscreen SDL window has no IME visibility insets.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && shouldShowTextInput()) {
-            observeGameIme(false, back = true)
-        }
+    fun onSoftKeyboardBack(): Boolean {
+        // Fullscreen SDL has no IME visibility insets on Android 9 and 10.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R || !shouldShowTextInput()) return false
+        observeGameIme(false, back = true)
+        return true
     }
 
     fun updateStartupStatus(detail: String, progressPercent: Int) {
@@ -562,7 +579,6 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
         inlineName.close()
         activityResumed = false
         selectHardwareDevice(null)
-        releaseSdlTouchMouse()
         if (!sdlLoadFailed() && sdlHasFocus() && !hasWindowFocus()) {
             clearSdlFocus()
             if (bridgeAttached) AndroidBridge.postFocus(false)
@@ -571,6 +587,7 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
             AndroidBridge.onActivityPaused(this)
             AndroidBridge.postLifecycle(true)
         }
+        app.com.tmlpocket.feature.renderers.TurnipDriver.onActivityPaused()
         DiscordPresence.hide()
         sdlOnPause()
     }
@@ -580,6 +597,7 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
         sdlOnResume()
         viewOwners.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         enterImmersiveMode()
+        app.com.tmlpocket.feature.renderers.TurnipDriver.onActivityResumed()
         if (bridgeAttached) {
             AndroidBridge.onActivityResumed(this)
             AndroidBridge.postLifecycle(false)
@@ -591,7 +609,6 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
         val keepFocusForIme = !hasFocus && shouldKeepFocusForTextInput()
         if (!hasFocus && !keepFocusForIme) {
             selectHardwareDevice(null)
-            releaseSdlTouchMouse()
         }
         sdlOnWindowFocusChanged(hasFocus)
         if (startupVisible) Log.i(TAG, "Startup window focus=$hasFocus alpha=${window.attributes.alpha} flags=0x${window.attributes.flags.toString(16)}")
@@ -639,7 +656,7 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
                 params.preferredRefreshRate = best.refreshRate
                 window.attributes = params
             }
-            val surface = sdlSurface()?.holder?.surface ?: return
+            val surface = org.libsdl.app.SDLActivity.getNativeSurface() ?: return
             val compatibility = if (GameRuntime.isHyperOs())
                 android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE
             else
@@ -691,8 +708,12 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
     private fun handleGameBack() {
         if (inlineName.active) { inlineName.close(); return }
         if (overlay?.handleBack() == true) return
-        if (toolsOverlay?.closeMenu() == true) return
-        if (bridgeAttached && !startupVisible) AndroidBridge.postBack()
+        if (!bridgeAttached || startupVisible || failed) return
+        if (gameImeRequested) {
+            observeGameIme(false, back = true)
+            return
+        }
+        toolsOverlay?.toggleVisibility()
     }
 
     override fun onRequestPermissionsResult(
@@ -757,8 +778,8 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
 
     override fun onDestroy() {
         if (bridgeAttached) getSystemService(InputManager::class.java).unregisterInputDeviceListener(this)
-        pngSelection?.complete(null)
-        pngSelection = null
+        documentSelection?.complete(null)
+        documentSelection = null
         if (!failed) crashSession?.let { GameCrashReports.normalExit(this, it) }
         removeStartupView()
         toolsOverlay?.closeMenu()
@@ -772,6 +793,7 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
             AndroidBridge.detach(this)
         }
         viewOwners.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        app.com.tmlpocket.feature.renderers.TurnipDriver.onActivityDestroyed()
         sdlOnDestroy()
         // CoreCLR and SDL cannot be initialized twice in this process.
         DiscordPresence.stop {
@@ -820,26 +842,35 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
         }
     }
 
-    // Called by a managed worker thread. The UI thread only opens and completes the chooser.
-    internal fun pickInventoryPng(buffer: ByteArray): Int {
+    internal fun selectBackupDocument(): Uri? = selectDocument("*/*", arrayOf(
+        "application/zip", "application/x-zip-compressed", "application/octet-stream"
+    ))
+
+    // The worker owns the stream. The UI thread only opens and completes the chooser.
+    private fun selectDocument(mimeType: String, accepted: Array<String>? = null): Uri? {
         check(Looper.myLooper() != Looper.getMainLooper())
         val selection = CompletableFuture<Uri?>()
         runOnUiThread {
-            if (isFinishing || isDestroyed || pngSelection != null) selection.complete(null)
+            if (isFinishing || isDestroyed || documentSelection != null) selection.complete(null)
             else {
-                pngSelection = selection
+                documentSelection = selection
                 try {
                     startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "image/png"
-                    }, INVENTORY_PNG)
+                        type = mimeType
+                        if (accepted != null) putExtra(Intent.EXTRA_MIME_TYPES, accepted)
+                    }, SELECT_DOCUMENT)
                 } catch (e: RuntimeException) {
-                    pngSelection = null
+                    documentSelection = null
                     selection.completeExceptionally(e)
                 }
             }
         }
-        val uri = selection.get() ?: return 0
+        return selection.get()
+    }
+
+    internal fun pickInventoryPng(buffer: ByteArray): Int {
+        val uri = selectDocument("image/png") ?: return 0
         return contentResolver.openInputStream(uri)?.use { stream ->
             var size = 0
             while (size < buffer.size) {
@@ -853,9 +884,9 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == INVENTORY_PNG) {
-            pngSelection?.complete(if (resultCode == RESULT_OK) data?.data else null)
-            pngSelection = null
+        if (requestCode == SELECT_DOCUMENT) {
+            documentSelection?.complete(if (resultCode == RESULT_OK) data?.data else null)
+            documentSelection = null
             return
         }
         if (requestCode != CONTROL_PROPERTIES) return
@@ -929,7 +960,7 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
 
     companion object {
         private const val CONTROL_PROPERTIES = 16042
-        private const val INVENTORY_PNG = 16043
+        private const val SELECT_DOCUMENT = 16043
         internal const val EDITOR_REJOIN = "app.com.tmlpocket.REJOIN_LAYOUT_EDITOR"
         const val RESULT_FIRST_FRAME = 1
         private const val TAG = "tMLPocketCoreClr"

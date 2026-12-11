@@ -71,11 +71,51 @@ public sealed class MobileCustomControl
 	public List<MobileControlAction> RadialActions { get; set; } = new();
 }
 
+internal enum InputPanelColor { Black, Rgb, Transparent }
+
 public sealed class MobileCustomPreset
 {
 	public bool UseMobileLayoutPositions { get; set; }
+	public float? KeyboardPanelScale { get; set; } = 1f;
+	public float? MousePanelScale { get; set; } = 1f;
+	[System.ComponentModel.DefaultValue(100)]
+	public int MousePanelSensitivity { get; set; } = 100;
+	[System.ComponentModel.DefaultValue(100)]
+	public int KeyboardPanelOpacity { get; set; } = 100;
+	[System.ComponentModel.DefaultValue(100)]
+	public int MousePanelOpacity { get; set; } = 100;
+	public bool KeyboardPanelRgb { get; set; }
+	public bool MousePanelRgb { get; set; }
+	[Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+	public string KeyboardPanelColor { get; set; }
+	[Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+	public string MousePanelColor { get; set; }
 	public string Name { get; set; } = string.Empty;
 	public List<MobileCustomControl> Controls { get; set; } = new();
+
+	internal InputPanelColor GetPanelColor(bool keyboard)
+	{
+		// An explicit theme takes precedence. Older profiles store only the RGB flag.
+		return (keyboard ? KeyboardPanelColor : MousePanelColor) switch {
+			nameof(InputPanelColor.Black) => InputPanelColor.Black,
+			nameof(InputPanelColor.Rgb) => InputPanelColor.Rgb,
+			nameof(InputPanelColor.Transparent) or "White" or "Glass" => InputPanelColor.Transparent,
+			_ => (keyboard ? KeyboardPanelRgb : MousePanelRgb) ? InputPanelColor.Rgb : InputPanelColor.Black
+		};
+	}
+
+	internal void SetPanelColor(bool keyboard, InputPanelColor color)
+	{
+		// Black and RGB retain their original representation on disk.
+		string theme = color == InputPanelColor.Transparent ? nameof(InputPanelColor.Transparent) : null;
+		if (keyboard) {
+			KeyboardPanelRgb = color == InputPanelColor.Rgb;
+			KeyboardPanelColor = theme;
+		} else {
+			MousePanelRgb = color == InputPanelColor.Rgb;
+			MousePanelColor = theme;
+		}
+	}
 }
 
 internal static class MobileCustomControls
@@ -138,7 +178,7 @@ internal static class MobileCustomControls
 					oldWheel.RadialActions = wheel.RadialActions.ToList();
 					oldWheel.RadialModKeybinds = wheel.RadialModKeybinds.ToList();
 				}
-				int before = preset.Controls?.Count ?? 0;
+				int before = preset.Controls?.Count(control => !IsLegacyDeviceShortcut(control)) ?? 0;
 				Validate(preset);
 				if (before > 0 && preset.Controls.Count == 0)
 					preset.Controls = defaults[i].Controls; // Keep the selected slot and name usable.
@@ -152,11 +192,19 @@ internal static class MobileCustomControls
 	public static MobileCustomPreset Clone(MobileCustomPreset preset)
 	{
 		if (preset == null) return null;
-		return new MobileCustomPreset {
+		var clone = new MobileCustomPreset {
 			UseMobileLayoutPositions = preset.UseMobileLayoutPositions,
+			KeyboardPanelScale = preset.KeyboardPanelScale,
+			MousePanelScale = preset.MousePanelScale,
+			MousePanelSensitivity = preset.MousePanelSensitivity,
+			KeyboardPanelOpacity = preset.KeyboardPanelOpacity,
+			MousePanelOpacity = preset.MousePanelOpacity,
 			Name = preset.Name ?? string.Empty,
 			Controls = preset.Controls?.Select(CloneControl).ToList() ?? new List<MobileCustomControl>()
 		};
+		clone.SetPanelColor(true, preset.GetPanelColor(true));
+		clone.SetPanelColor(false, preset.GetPanelColor(false));
+		return clone;
 	}
 
 	public static void Validate(MobileCustomPreset preset)
@@ -164,12 +212,18 @@ internal static class MobileCustomControls
 		if (preset == null) return;
 		if (string.IsNullOrWhiteSpace(preset.Name)) preset.Name = "Custom 1";
 		preset.Name = preset.Name.Trim();
+		preset.KeyboardPanelScale = InputDeviceHud.GetPanelScale(preset, keyboard: true);
+		preset.MousePanelScale = InputDeviceHud.GetPanelScale(preset, keyboard: false);
+		preset.MousePanelSensitivity = Math.Clamp(preset.MousePanelSensitivity, 1, 200);
+		preset.KeyboardPanelOpacity = Math.Clamp(preset.KeyboardPanelOpacity, 0, 100);
+		preset.MousePanelOpacity = Math.Clamp(preset.MousePanelOpacity, 0, 100);
 		if (preset.Controls == null) preset.Controls = new List<MobileCustomControl>();
 
 		HashSet<string> ids = new(StringComparer.Ordinal);
 		List<MobileCustomControl> valid = new();
 		foreach (MobileCustomControl control in preset.Controls) {
 			if (control == null || control.Kind is not (MobileCustomControlKind.Joystick or MobileCustomControlKind.Button or MobileCustomControlKind.RadialMenu or MobileCustomControlKind.Touchpad)) continue;
+			if (IsLegacyDeviceShortcut(control)) continue;
 			if (control.Launcher is { Data: null }) continue;
 			if (control.Appearance is { Data: null }) control.Appearance = null;
 			if (control.Kind == MobileCustomControlKind.Touchpad && control.Launcher?.Type != "touchpad") continue;
@@ -226,6 +280,12 @@ internal static class MobileCustomControls
 		}
 		preset.Controls = valid;
 	}
+
+	// Older preset templates saved the default shortcuts with fixed IDs.
+	private static bool IsLegacyDeviceShortcut(MobileCustomControl control)
+		=> control is { Kind: MobileCustomControlKind.Button, Launcher: null,
+			Action: MobileControlAction.KeyboardPanel or MobileControlAction.MousePanel }
+			&& control.Id == "button-" + control.Action;
 
 	private static List<string> CleanModKeys(List<string> keys)
 	{

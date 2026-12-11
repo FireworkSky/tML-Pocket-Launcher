@@ -14,6 +14,7 @@ public class MobileTitleSystem : MobileSystem
 
 	private bool titleFrame;
 	private bool titleEditable;
+	internal static uint CompletedDraws { get; private set; }
 	public override void PostUpdateInput() => MobileTitleEditor.Update();
 
 	public override void Load()
@@ -117,6 +118,7 @@ public class MobileTitleSystem : MobileSystem
 			try { orig(main, time); }
 			finally { Main.mouseLeft = pressed; }
 		} else orig(main, time);
+		if (titleFrame) CompletedDraws++;
 		if (!MobileMenuSystem.PreferOriginalSettings && UiTextureAssets.Available && fromTitle && Main.gameMenu && Main.menuMode == 11
 			&& MobileJoystickConfig.Instance?.EnableMobileControls == true && !PlayerInput.UsingGamepad)
 			MobileTitleSettingsSystem.Open();

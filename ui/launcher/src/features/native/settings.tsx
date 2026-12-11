@@ -311,6 +311,9 @@ export function NativeRuntimeSettings() {
   );
 }
 
+const defaultResolutionWidth = 1600;
+const defaultResolutionHeight = 720;
+
 export function NativeRenderingSettings() {
   const { browse } = useNativeFileBrowser();
   const { t } = useTranslation();
@@ -349,13 +352,13 @@ export function NativeRenderingSettings() {
     preferences.customResolutionWidth >= 640 &&
     preferences.customResolutionWidth <= 3840
       ? preferences.customResolutionWidth
-      : 1920;
+      : defaultResolutionWidth;
   const savedCustomHeight =
     preferences?.customResolutionHeight &&
     preferences.customResolutionHeight >= 480 &&
     preferences.customResolutionHeight <= 2160
       ? preferences.customResolutionHeight
-      : 1080;
+      : defaultResolutionHeight;
   const [editingCustomResolution, setEditingCustomResolution] = useState(false);
   const [customWidthInput, setCustomWidthInput] = useState(String(savedCustomWidth));
   const [customHeightInput, setCustomHeightInput] = useState(String(savedCustomHeight));
@@ -363,7 +366,6 @@ export function NativeRenderingSettings() {
     setCustomWidthInput(String(savedCustomWidth));
     setCustomHeightInput(String(savedCustomHeight));
   }, [savedCustomWidth, savedCustomHeight]);
-  const showCustomInputs = Boolean(preferences?.customResolutionEnabled) || editingCustomResolution;
   const parsedCustomWidth = Number.parseInt(customWidthInput.trim(), 10);
   const parsedCustomHeight = Number.parseInt(customHeightInput.trim(), 10);
   const customResolutionValid =
@@ -382,11 +384,16 @@ export function NativeRenderingSettings() {
     [1600, 900],
     [1920, 1080],
   ];
-  const resolutionValue = showCustomInputs
+  const usesDefaultResolution =
+    preferences?.customResolutionWidth === defaultResolutionWidth &&
+    preferences.customResolutionHeight === defaultResolutionHeight;
+  const resolutionValue = editingCustomResolution
     ? 'custom'
-    : preferences?.fixed1080p
-      ? 'fixed'
-      : String(preferences?.renderResolutionPercent ?? 100);
+    : preferences?.customResolutionEnabled
+      ? usesDefaultResolution ? '1600x720' : 'custom'
+      : preferences?.fixed1080p
+        ? 'fixed'
+        : String(preferences?.renderResolutionPercent ?? 100);
   const save = (patch: Partial<NativePreferences>) =>
     void nativeRequest('settings.save', { preferences: patch }).catch((error: Error) => notify(t(error.message)));
   return (
@@ -468,6 +475,7 @@ export function NativeRenderingSettings() {
             options={[
               ['100', t('原始分辨率（关闭）')],
               ['fixed', '2400 × 1080'],
+              ['1600x720', `${defaultResolutionWidth} × ${defaultResolutionHeight}`],
               ['75', '75%'],
               ['60', t('60%（受游戏最低分辨率限制）')],
               ['custom', t('自定义分辨率')],
@@ -480,6 +488,14 @@ export function NativeRenderingSettings() {
                 return;
               }
               setEditingCustomResolution(false);
+              if (value === '1600x720') {
+                save({
+                  customResolutionEnabled: true,
+                  customResolutionWidth: defaultResolutionWidth,
+                  customResolutionHeight: defaultResolutionHeight,
+                });
+                return;
+              }
               save(
                 value === 'fixed'
                   ? { fixed1080p: true, customResolutionEnabled: false }
@@ -488,7 +504,7 @@ export function NativeRenderingSettings() {
             }}
           />
         </SettingRow>
-        {showCustomInputs && (
+        {resolutionValue === 'custom' && (
           <SettingRow
             title={t('自定义分辨率')}
             description={t('宽度 640–3840，高度 480–2160（横屏，宽度 ≥ 高度）。下次启动生效。')}

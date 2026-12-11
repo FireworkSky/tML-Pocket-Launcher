@@ -22,10 +22,10 @@ object NativeCoreClr {
     external fun nativeSetEnv(name: String, value: String): Int
 
     @JvmStatic
-    external fun nativeSetTouchMouseEnabled(enabled: Boolean)
+    external fun nativeRequestControlEditor(editor: Int, waitForScene: Boolean): Boolean
 
     @JvmStatic
-    external fun nativeRequestControlEditor(editor: Int, waitForScene: Boolean): Boolean
+    external fun nativeChangeBackupCommand(from: Int, to: Int): Boolean
 
     fun nativeEditorCommand(command: String): Boolean =
         nativePostEditorCommand(command.toByteArray(Charsets.UTF_8))

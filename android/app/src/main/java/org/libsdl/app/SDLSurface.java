@@ -216,58 +216,25 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
         return SDLActivity.handleKeyEvent(v, keyCode, event, null);
     }
 
-    private float getNormalizedX(float x)
+    // MotionEvent coordinates are relative to the View. Its Surface buffer may
+    // have a different resolution, particularly after a display mode change.
+    private static float normalizedTouch(float coordinate, int viewSize)
     {
-        if (mWidth <= 1) {
-            return 0.5f;
-        } else {
-            return (x / (mWidth - 1));
-        }
-    }
-
-    private float getNormalizedY(float y)
-    {
-        if (mHeight <= 1) {
-            return 0.5f;
-        } else {
-            return (y / (mHeight - 1));
-        }
-    }
-
-    private boolean touchMouseEnabled;
-    // Latch the route at DOWN so changing modes never splits a touch sequence.
-    private boolean convertGesture;
-    private int mouseFinger = -1;
-    private float mouseX, mouseY;
-
-    public void setTouchMouseEnabled(boolean enabled) {
-        if (touchMouseEnabled != enabled) releaseTouchMouse();
-        touchMouseEnabled = enabled;
-    }
-
-    public void releaseTouchMouse() {
-        if (mouseFinger < 0) return;
-        SDLActivity.onNativeMouseDirect(MotionEvent.BUTTON_PRIMARY, MotionEvent.ACTION_UP, mouseX, mouseY, false);
-        mouseFinger = -1;
-    }
-
-    private void onMouseFinger(MotionEvent event, int index, int action) {
-        int id = event.getPointerId(index);
-        if (action == MotionEvent.ACTION_DOWN) {
-            releaseTouchMouse();
-            mouseFinger = id;
-        }
-        if (id != mouseFinger) return;
-        mouseX = event.getX(index);
-        mouseY = event.getY(index);
-        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP || action == MotionEvent.ACTION_CANCEL) {
-            releaseTouchMouse();
-        } else if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
-            SDLActivity.onNativeMouseDirect(MotionEvent.BUTTON_PRIMARY, action, mouseX, mouseY, false);
-        }
+        return viewSize > 1 ? Math.max(0f, Math.min(1f, coordinate / (viewSize - 1))) : 0.5f;
     }
 
     // Touch events
+    static boolean isMousePointer(MotionEvent event, int index) {
+        int tool = event.getToolType(index);
+        return tool == MotionEvent.TOOL_TYPE_MOUSE ||
+            (event.isFromSource(InputDevice.SOURCE_MOUSE) &&
+             (tool == MotionEvent.TOOL_TYPE_UNKNOWN || tool == MotionEvent.TOOL_TYPE_FINGER));
+    }
+
+    void recordMouse(MotionEvent event, int index, boolean relative) {
+        ((SDLActivity)getContext()).recordSurfaceMouse(this, event, index, relative);
+    }
+
     @Override
     public boolean onTouch(View v, MotionEvent event) {
         /* Ref: http://developer.android.com/training/gestures/multi.html */
@@ -278,14 +245,13 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
         int i = 0;
         float x,y,p;
 
-        if (action == MotionEvent.ACTION_DOWN) convertGesture = touchMouseEnabled;
         if (action == MotionEvent.ACTION_POINTER_UP || action == MotionEvent.ACTION_POINTER_DOWN)
             i = event.getActionIndex();
 
         do {
             int toolType = event.getToolType(i);
 
-            if (toolType == MotionEvent.TOOL_TYPE_MOUSE) {
+            if (isMousePointer(event, i)) {
                 int buttonState = event.getButtonState();
                 boolean relative = false;
 
@@ -295,6 +261,7 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
                 x = motionListener.getEventX(event, i);
                 y = motionListener.getEventY(event, i);
                 relative = motionListener.inRelativeMode();
+                recordMouse(event, i, relative);
 
                 SDLActivity.onNativeMouse(buttonState, action, x, y, relative);
             } else if (toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER) {
@@ -314,8 +281,8 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
                 SDLActivity.onNativePen(pointerId, buttonState, action, x, y, p);
             } else { // MotionEvent.TOOL_TYPE_FINGER or MotionEvent.TOOL_TYPE_UNKNOWN
                 pointerId = event.getPointerId(i);
-                x = getNormalizedX(event.getX(i));
-                y = getNormalizedY(event.getY(i));
+                x = normalizedTouch(event.getX(i), v.getWidth());
+                y = normalizedTouch(event.getY(i), v.getHeight());
                 p = event.getPressure(i);
                 if (p > 1.0f) {
                     // may be larger than 1.0f on some devices
@@ -323,9 +290,7 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
                     p = 1.0f;
                 }
 
-                // Keep all fingers visible to gameplay; mouse emulation mirrors only the first finger.
                 SDLActivity.onNativeTouch(touchDevId, pointerId, action, x, y, p);
-                if (convertGesture) onMouseFinger(event, i, action);
             }
 
             // Non-primary up/down
@@ -417,6 +382,7 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
         int pointerCount = event.getPointerCount();
 
         for (int i = 0; i < pointerCount; i++) {
+            recordMouse(event, i, true);
             float x, y;
             switch (action) {
                 case MotionEvent.ACTION_SCROLL:

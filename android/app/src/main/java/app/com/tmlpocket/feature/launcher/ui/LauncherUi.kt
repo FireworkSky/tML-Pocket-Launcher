@@ -94,10 +94,7 @@ internal class LauncherUi(
         val tml = state.libraryString("tml")
         val mismatch = state.optBoolean("peContentMismatch")
         when {
-            tml.isEmpty() || mismatch -> {
-                guidedSetupStage = GuidedSetupStage.ChooseTml
-                navigate("versions")
-            }
+            tml.isEmpty() || mismatch -> chooseGuidedTml()
             state.libraryString("terraria").isEmpty() -> advanceGuidedSetupToAssets()
             needsRuntimeSetup -> {
                 guidedSetupStage = GuidedSetupStage.Idle
@@ -110,6 +107,11 @@ internal class LauncherUi(
                 goHome()
             }
         }
+    }
+
+    fun chooseGuidedTml() {
+        guidedSetupStage = GuidedSetupStage.ChooseTml
+        navigate("versions")
     }
 
     fun onGuidedTmlReady() {

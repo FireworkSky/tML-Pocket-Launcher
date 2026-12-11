@@ -20,8 +20,12 @@ import android.util.Log
 import android.view.KeyEvent
 import app.com.tmlpocket.feature.game.DiscordPresence
 import app.com.tmlpocket.feature.game.GameHostActivity
+import java.io.BufferedReader
+import java.io.FileReader
 import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 
 /** Android implementation used by the CoreCLR-side JniAndroidBridge. */
 object AndroidBridge {
@@ -54,12 +58,20 @@ object AndroidBridge {
     @Volatile private var processPssKiB = 0
     @Volatile private var memorySamplePending = false
     private var nextMemorySampleAt = 0L
-    private val memoryWorker = Executors.newSingleThreadExecutor()
+    private val memoryWorker = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "tml-memory-sampler").apply {
+            isDaemon = true
+            priority = Thread.MIN_PRIORITY
+        }
+    }
 
     @JvmStatic fun startDedicatedServer(arguments: String): Int {
         val activity = activityReference?.get() ?: return -1
         return app.com.tmlpocket.core.runtime.DedicatedServerService.launch(activity, arguments)
     }
+
+    @JvmStatic fun onGameBackupEvent(event: Int): Int =
+        app.com.tmlpocket.feature.game.GameBackupRuntime.onGameEvent(event)
 
     @JvmStatic fun pickInventoryPng(buffer: ByteArray): Int =
         (currentActivity() as? GameHostActivity)?.pickInventoryPng(buffer) ?: -1
@@ -75,6 +87,39 @@ object AndroidBridge {
 
     @JvmStatic external fun isInventoryOpen(): Boolean
 
+    private fun readProcessRssKiB(): Int {
+        // Read VmRSS from /proc/self/status instead of Debug.getMemoryInfo (/proc/self/smaps)
+        // to avoid periodic kernel mmap_lock stalls on modded tML's large VMA table.
+        return try {
+            BufferedReader(FileReader("/proc/self/status"), 1024).use { reader ->
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    if (line.startsWith("VmRSS:")) {
+                        var index = 6
+                        val length = line.length
+                        while (index < length && line[index] <= ' ') index++
+                        var value = 0
+                        var foundDigit = false
+                        while (index < length) {
+                            val ch = line[index]
+                            if (ch in '0'..'9') {
+                                value = value * 10 + (ch - '0')
+                                foundDigit = true
+                                index++
+                            } else {
+                                break
+                            }
+                        }
+                        return if (foundDigit) value else 0
+                    }
+                }
+            }
+            0
+        } catch (_: Throwable) {
+            0
+        }
+    }
+
     @JvmStatic
     @Synchronized
     fun recentProcessPssKiB(): Int {
@@ -84,12 +129,17 @@ object AndroidBridge {
             memorySamplePending = true
             memoryWorker.execute {
                 try {
-                    val memory = Debug.MemoryInfo()
-                    Debug.getMemoryInfo(memory)
-                    processPssKiB = memory.totalPss
+                    val rssKiB = readProcessRssKiB()
+                    if (rssKiB > 0) {
+                        processPssKiB = rssKiB
+                    } else {
+                        val memory = Debug.MemoryInfo()
+                        Debug.getMemoryInfo(memory)
+                        processPssKiB = memory.totalPss
+                    }
                 } catch (error: RuntimeException) {
                     processPssKiB = 0
-                    android.util.Log.w(STATUS_TAG, "Could not sample game process PSS", error)
+                    android.util.Log.w(STATUS_TAG, "Could not sample game process memory", error)
                 } finally {
                     memorySamplePending = false
                 }
@@ -103,6 +153,7 @@ object AndroidBridge {
     private val gameStateLock = Any()
     private var startupLoading = false
     private var managedLoading = false
+    private var modLoading = false
     private var currentGameMode = GAME_STATE_GAMEPLAY_INTERRUPTIBLE
     private var lastAppliedLoading: Boolean? = null
     private var lastAppliedMode: Int? = null
@@ -119,20 +170,18 @@ object AndroidBridge {
     }
 
     private val thermalLock = Any()
+    private val thermalExecutor = Executors.newSingleThreadScheduledExecutor { runnable ->
+        Thread(runnable, "tMLPocketThermal").apply { isDaemon = true }
+    }
+    private var thermalPollFuture: ScheduledFuture<*>? = null
     private var thermalPollingActive = false
     private var lastThermalPollElapsedMs = 0L
     private var lastThermalPressure = THERMAL_PRESSURE_NORMAL
-    private val thermalPollRunnable = object : Runnable {
-        override fun run() {
-            val active = synchronized(thermalLock) { thermalPollingActive }
-            if (!active) return
-            val activity = currentActivity() ?: return
-            pollThermalState(activity)
-            val stillActive = synchronized(thermalLock) { thermalPollingActive }
-            if (stillActive) {
-                mainHandler.postDelayed(this, THERMAL_POLL_INTERVAL_MS)
-            }
-        }
+    private val thermalPollRunnable = Runnable {
+        val active = synchronized(thermalLock) { thermalPollingActive }
+        if (!active) return@Runnable
+        val activity = currentActivity() ?: return@Runnable
+        pollThermalState(activity)
     }
 
     private val javaHintLock = Any()
@@ -147,6 +196,7 @@ object AndroidBridge {
         synchronized(gameStateLock) {
             startupLoading = false
             managedLoading = false
+            modLoading = false
             currentGameMode = GAME_STATE_GAMEPLAY_INTERRUPTIBLE
             lastAppliedLoading = null
             lastAppliedMode = null
@@ -170,6 +220,7 @@ object AndroidBridge {
             synchronized(gameStateLock) {
                 startupLoading = false
                 managedLoading = false
+                modLoading = false
                 lastAppliedLoading = null
                 lastAppliedMode = null
             }
@@ -182,14 +233,19 @@ object AndroidBridge {
         if (activityReference?.get() !== activity) return
         NativeCoreClr.nativeSetAdpfPaused(false)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
-        val delayMs = synchronized(thermalLock) {
+        synchronized(thermalLock) {
             thermalPollingActive = true
             val now = SystemClock.elapsedRealtime()
             val elapsed = if (lastThermalPollElapsedMs == 0L) THERMAL_POLL_INTERVAL_MS else now - lastThermalPollElapsedMs
-            (THERMAL_POLL_INTERVAL_MS - elapsed).coerceAtLeast(0L)
+            val delayMs = (THERMAL_POLL_INTERVAL_MS - elapsed).coerceAtLeast(0L)
+            thermalPollFuture?.cancel(false)
+            thermalPollFuture = thermalExecutor.scheduleWithFixedDelay(
+                thermalPollRunnable,
+                delayMs,
+                THERMAL_POLL_INTERVAL_MS,
+                TimeUnit.MILLISECONDS,
+            )
         }
-        mainHandler.removeCallbacks(thermalPollRunnable)
-        mainHandler.postDelayed(thermalPollRunnable, delayMs)
     }
 
     fun onActivityPaused(activity: Activity) {
@@ -208,11 +264,15 @@ object AndroidBridge {
 
     @JvmStatic
     fun setGameState(isLoading: Int, mode: Int): Int {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return 0
         val activity = currentActivity() ?: return -1
         synchronized(gameStateLock) {
-            managedLoading = isLoading != 0
-            currentGameMode = mode
+            if (mode == GAME_STATE_CONTENT) {
+                modLoading = isLoading != 0
+                (activity as? GameHostActivity)?.setModLoading(modLoading)
+            } else {
+                managedLoading = isLoading != 0
+                currentGameMode = mode
+            }
             applyGameStateLocked(activity)
         }
         return 0
@@ -263,10 +323,10 @@ object AndroidBridge {
         profile: String = performanceProfile,
     ): Int {
         if (profile == "max") {
-            return if (thermalStatus >= PowerManager.THERMAL_STATUS_EMERGENCY) {
-                THERMAL_PRESSURE_THROTTLING
-            } else {
-                THERMAL_PRESSURE_NORMAL
+            return when {
+                thermalStatus >= PowerManager.THERMAL_STATUS_EMERGENCY -> THERMAL_PRESSURE_THROTTLING
+                thermalStatus >= PowerManager.THERMAL_STATUS_CRITICAL -> THERMAL_PRESSURE_WARM
+                else -> THERMAL_PRESSURE_NORMAL
             }
         }
         val warmHeadroom = when (profile) {
@@ -310,7 +370,7 @@ object AndroidBridge {
 
     private fun applyGameStateLocked(activity: Activity) {
         if (!adpfEnabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        val loading = startupLoading || managedLoading
+        val loading = startupLoading || managedLoading || modLoading
         val platformMode =
             when (currentGameMode) {
                 GAME_STATE_NONE -> GameState.MODE_NONE
@@ -363,8 +423,9 @@ object AndroidBridge {
     private fun stopThermalPolling() {
         synchronized(thermalLock) {
             thermalPollingActive = false
+            thermalPollFuture?.cancel(false)
+            thermalPollFuture = null
         }
-        mainHandler.removeCallbacks(thermalPollRunnable)
     }
 
     private fun closeJavaHintSession() {
@@ -588,8 +649,8 @@ object AndroidBridge {
     fun postImeComposition(text: String) = post(kind = EVENT_IME_COMPOSITION, text = text)
 
     @JvmStatic
-    fun postImeVisibility(visible: Boolean, userDismissal: Boolean) =
-        post(kind = EVENT_IME_VISIBILITY, action = if (userDismissal) 1 else 0, focused = visible)
+    fun postImeVisibility(visible: Boolean, userDismissal: Boolean, coveredFraction: Float) =
+        post(kind = EVENT_IME_VISIBILITY, action = if (userDismissal) 1 else 0, focused = visible, y = coveredFraction)
 
     @JvmStatic
     fun hasPermission(permission: String): Boolean {

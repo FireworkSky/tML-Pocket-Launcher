@@ -36,9 +36,9 @@
     <string name="webview_update_detail">Atualize o Android System WebView e abra o inicializador novamente.</string>
     <string name="share">Compartilhar</string>
     <string name="game_tools">Ferramentas do jogo</string>
+    <string name="game_tools_back_hint">Pressione Voltar para mostrar ou ocultar o botão flutuante</string>
     <string name="game_tools_tuck">Fixar na borda da tela</string>
     <string name="game_tools_restore">Mostrar ferramentas flutuantes</string>
-    <string name="game_tools_simulate_mouse">Simular um mouse físico</string>
     <string name="game_tools_keyboard">Abrir teclado</string>
     <string name="game_tools_auto_show_keyboard">Mostrar o teclado automaticamente</string>
     <string name="game_tools_edit_controls">Editar a disposição dos controles</string>

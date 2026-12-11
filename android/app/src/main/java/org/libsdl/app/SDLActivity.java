@@ -261,8 +261,6 @@ public abstract class SDLActivity extends app.com.tmlpocket.feature.game.GameHos
     @Override protected boolean showSdlIme() { return showTextInput(android.text.InputType.TYPE_CLASS_TEXT, 0, 0, 1, 1); }
     @Override protected boolean sdlHasFocus() { return mHasFocus; }
     @Override protected void clearSdlFocus() { mHasFocus = false; nativeFocusChanged(false); }
-    @Override protected void setSdlTouchMouse(boolean enabled) { if (mSurface != null) mSurface.setTouchMouseEnabled(enabled); }
-    @Override protected void releaseSdlTouchMouse() { if (mSurface != null) mSurface.releaseTouchMouse(); }
     @Override protected boolean isSdlJoystick(int id) { return SDLControllerManager.isDeviceSDLJoystick(id); }
 
     protected String getMainSharedObject() {
@@ -325,7 +323,36 @@ public abstract class SDLActivity extends app.com.tmlpocket.feature.game.GameHos
     }
 
     protected SDLSurface createSDLSurface(Context context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return new LoadingSurface(this);
         return new SDLSurface(context);
+    }
+
+    private boolean stopped, loadingServiceStarted;
+
+    boolean keepLoadingInBackground() {
+        return loadingServiceStarted && !isFinishing() && !isDestroyed();
+    }
+
+    private void startBackgroundLoad() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !isModLoading() ||
+            !(mSurface instanceof LoadingSurface) || !((LoadingSurface)mSurface).canRetain() ||
+            loadingServiceStarted || isFinishing()) return;
+        try {
+            app.com.tmlpocket.feature.game.ModLoadingService.begin(this);
+            loadingServiceStarted = true;
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "Could not keep mod loading active in the background", failure);
+        }
+    }
+
+    @Override protected void finishBackgroundLoad() {
+        if (!loadingServiceStarted) return;
+        loadingServiceStarted = false;
+        if (stopped) pauseNativeThread();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mSurface instanceof LoadingSurface)
+            ((LoadingSurface)mSurface).finishBackgroundLoad();
+        if (!stopped) nativeSetenv("TML_BACKGROUND_MOD_LOAD", "0");
+        app.com.tmlpocket.feature.game.ModLoadingService.end();
     }
 
     // Setup
@@ -502,6 +529,7 @@ public abstract class SDLActivity extends app.com.tmlpocket.feature.game.GameHos
     @Override
     protected void sdlOnPause() {
         Log.v(TAG, "onPause()");
+        startBackgroundLoad();
         super.sdlOnPause();
 
         if (mHIDDeviceManager != null) {
@@ -515,6 +543,11 @@ public abstract class SDLActivity extends app.com.tmlpocket.feature.game.GameHos
     @Override
     protected void sdlOnResume() {
         Log.v(TAG, "onResume()");
+        if (loadingServiceStarted && !stopped) {
+            // The window may still be waiting for its first surfaceCreated callback.
+            loadingServiceStarted = false;
+            app.com.tmlpocket.feature.game.ModLoadingService.end();
+        }
         super.sdlOnResume();
 
         if (mHIDDeviceManager != null) {
@@ -528,8 +561,12 @@ public abstract class SDLActivity extends app.com.tmlpocket.feature.game.GameHos
     @Override
     protected void sdlOnStop() {
         Log.v(TAG, "onStop()");
+        stopped = true;
         super.sdlOnStop();
-        if (mHasMultiWindow) {
+        if (keepLoadingInBackground()) {
+            nativeSetenv("TML_BACKGROUND_MOD_LOAD", "1");
+            mSurface.handlePause();
+        } else if (mHasMultiWindow) {
             pauseNativeThread();
         }
     }
@@ -537,6 +574,11 @@ public abstract class SDLActivity extends app.com.tmlpocket.feature.game.GameHos
     @Override
     protected void sdlOnStart() {
         Log.v(TAG, "onStart()");
+        stopped = false;
+        if (!mBrokenLibraries && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            mSurface instanceof LoadingSurface && !((LoadingSurface)mSurface).isDetachedForLoading())
+            nativeSetenv("TML_BACKGROUND_MOD_LOAD", "0");
+        if (loadingServiceStarted) mSurface.handleResume();
         super.sdlOnStart();
         if (mHasMultiWindow) {
             resumeNativeThread();
@@ -659,6 +701,7 @@ public abstract class SDLActivity extends app.com.tmlpocket.feature.game.GameHos
     @Override
     protected void sdlOnDestroy() {
         Log.v(TAG, "onDestroy()");
+        finishBackgroundLoad();
 
         if (mHIDDeviceManager != null) {
             HIDDeviceManager.release(mHIDDeviceManager);
@@ -913,6 +956,9 @@ public abstract class SDLActivity extends app.com.tmlpocket.feature.game.GameHos
                     // Note: On some devices setting view to GONE creates a flicker in landscape.
                     // Setting the View's sizes to 0 is similar to GONE but without the flicker.
                     // The sizes will be set to useful values when the keyboard is shown again.
+                    if (mTextEdit.ic instanceof SDLInputConnection) {
+                        ((SDLInputConnection) mTextEdit.ic).clearText();
+                    }
                     mTextEdit.setLayoutParams(new RelativeLayout.LayoutParams(0, 0));
 
                     InputMethodManager imm = (InputMethodManager) context.getSystemService(Context.INPUT_METHOD_SERVICE);
