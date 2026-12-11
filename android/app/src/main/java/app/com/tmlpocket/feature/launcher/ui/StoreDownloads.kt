@@ -696,7 +696,7 @@ private fun TaskContents(ui: LauncherUi, task: StoreTask, compact: Boolean) {
                                     task.method == "download" -> "versions"
                                     task.method != "workshop.download" -> "games"
                                     task.args.optInt("appId") == 105600 -> "textures"
-                                    else -> "mods"
+                                    else -> "manage"
                                 }
                             )
                         }

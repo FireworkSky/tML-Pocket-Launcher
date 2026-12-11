@@ -30,7 +30,7 @@ internal fun LibraryLocalResourceTabs(ui: LauncherUi, textures: Boolean) {
     val bounds = remember { mutableStateMapOf<String, Rect>() }
     val compact = LocalConfiguration.current.screenWidthDp <= 480
     val liquid = LocalLauncherSkin.current == "liquid"
-    val active = if (textures) "textures" else "mods"
+    val active = if (textures) "textures" else "manage"
     val density = LocalDensity.current
     val horizontalPad = if (compact) 9.dp else 12.dp
     val indicatorPadPx = with(density) { (if (compact) 6.dp else 10.dp).toPx() }
@@ -49,7 +49,7 @@ internal fun LibraryLocalResourceTabs(ui: LauncherUi, textures: Boolean) {
             segmented = liquid,
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            listOf("mods" to "模组", "textures" to "资源").forEach { (id, label) ->
+            listOf("manage" to "模组", "textures" to "资源").forEach { (id, label) ->
                 val tabInput = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                 Box(
                     Modifier

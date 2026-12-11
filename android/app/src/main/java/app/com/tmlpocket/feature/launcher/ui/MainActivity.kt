@@ -135,7 +135,7 @@ class MainActivity : ComponentActivity() {
 
     private fun enterWorkshop(request: Intent, openMods: Boolean) {
         setIntent(request)
-        if (openMods) ui.navigate("mods")
+        if (openMods) ui.navigate("manage")
         var returnRequested = false
         ui.returnToGame = returnToGame@{
             // Both the toolbar and Android Back can arrive before the ordered broadcast replies.

@@ -11,6 +11,9 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.foundation.layout.*
@@ -37,13 +40,15 @@ import app.com.tmlpocket.R
 
 internal val LocalLiquidTopInset = compositionLocalOf { 0.dp }
 
-private val mainRail = listOf("home" to "首页","games" to "游戏","mods" to "模组","controls" to "控制","settings" to "设置")
-internal val resourceRail = listOf("versions" to "游戏","workshop" to "模组","workshop-resources" to "资源","packs" to "模组包","mod-projects" to "开发模组")
-private val modTabs = listOf("mods" to "管理","workshop" to "模组","workshop-resources" to "资源","packs" to "模组包","mod-projects" to "开发模组")
+internal val mainRail = listOf("home" to "首页", "games" to "游戏", "mods" to "模组", "manage" to "管理", "controls" to "控制", "settings" to "设置")
+private val downloadTabs = listOf("mods" to "模组", "workshop-resources" to "资源", "mod-projects" to "开发模组")
+private val managementTabs = listOf("manage" to "模组管理", "packs" to "模组包",
+    "players" to "角色存档", "worlds" to "世界存档")
 internal fun routeIcon(route: String) = when (route) {
     "home" -> R.drawable.launcher_home
     "games","versions","instances" -> R.drawable.launcher_game
     "mods" -> R.drawable.launcher_mod
+    "manage" -> R.drawable.launcher_wrench
     "workshop" -> R.drawable.launcher_mod
     "workshop-resources" -> R.drawable.launcher_wallpaper
     "browse" -> R.drawable.launcher_download
@@ -91,7 +96,7 @@ internal fun LauncherWindow(ui: LauncherUi) {
     var homeTab by rememberSaveable { mutableStateOf("dashboard") }
     val visiblePage = ui.page
     val replayTutorial = LocalReplayTutorial.current
-    BackHandler { if (ui.returnToGame != null && visiblePage == "mods") ui.returnToGame?.invoke() else if (ui.pages.size > 1) ui.back() else exit = true }
+    BackHandler { if (ui.returnToGame != null && visiblePage == "manage") ui.returnToGame?.invoke() else if (ui.pages.size > 1) ui.back() else exit = true }
     if (exit) LauncherAlertDialog(onDismissRequest = { exit = false },title = { Text(ui.t("退出启动器")) },
         text = { if (ui.state.optBoolean("busy")) Text(ui.t("关闭启动器会取消当前操作，请在下载与任务中先完成或取消。")) },
         confirmButton = { if (!ui.state.optBoolean("busy")) TextButton(onClick = { ui.action("finish") }) { Text(ui.t("退出")) } },
@@ -107,8 +112,8 @@ internal fun LauncherWindow(ui: LauncherUi) {
         })) },confirmButton = { TextButton(onClick = { help = false }) { Text(ui.t("关闭")) } })
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         val portrait = maxWidth <= 480.dp
-        val mainRailMotion = !portrait && ui.returnToGame == null &&
-            launcherMotionEnabled() && resourceRail.none { it.first == visiblePage }
+        val tapAnimation = railTapAnimationEnabled(launcherMotionEnabled(), ui.returnToGame != null)
+        val mainRailMotion = !portrait && tapAnimation
         val railEntrance = rememberRailEntrance(mainRailMotion, visiblePage)
         LauncherBackground(ui)
         Row(Modifier.fillMaxSize().imePadding()) {
@@ -117,10 +122,13 @@ internal fun LauncherWindow(ui: LauncherUi) {
                 val labels = when (visiblePage) {
                     "home" -> listOf("dashboard" to "工作台", "overview" to "配置概览","news" to "更新公告")
                     "games" -> listOf("terraria" to "Terraria","tml" to "tModLoader")
-                    "mods","textures","mod-projects" -> modTabs
-                    else -> emptyList()
+                    else -> when (mainRailRoute(visiblePage)) {
+                        "mods" -> downloadTabs
+                        "manage" -> managementTabs
+                        else -> emptyList()
+                    }
                 }.map { (id,label) -> id to ui.t(label) }
-                val selected = when (visiblePage) { "games" -> ui.gameTab; "home" -> homeTab; "settings" -> ui.settingSection; "textures" -> "mods"; else -> visiblePage }
+                val selected = when (visiblePage) { "games" -> ui.gameTab; "home" -> homeTab; "settings" -> ui.settingSection; "textures" -> "manage"; "workshop" -> "mods"; else -> visiblePage }
                 val select: (String)->Unit = { id ->
                     when { id == "news" -> news = true
                         visiblePage == "games" -> ui.gameTab = id
@@ -130,12 +138,15 @@ internal fun LauncherWindow(ui: LauncherUi) {
                 }
                 val colors = MaterialTheme.colorScheme
                 val liquid = LocalLauncherSkin.current == "liquid"
-                val resource = resourceRail.find { it.first == visiblePage }
+                val section = mainRailRoute(visiblePage)
+                val browsing = section == "mods" || visiblePage == "versions"
+                val librarySection = section == "mods" || section == "manage"
+                val localMods = visiblePage == "manage" || visiblePage == "textures"
                 val tml = LocalLauncherSkin.current == "tml"
                 val chromeColor = if (tml && colors.background.luminance() > .45f) Color(0xeeeff5fd) else colors.surface.copy(alpha = .93f)
                 val chrome = if (liquid) Modifier.padding(top = if (portrait) 10.dp else 8.dp)
                     else (if (tml) Modifier.tmlRim(MaterialTheme.shapes.small) else Modifier).background(chromeColor, MaterialTheme.shapes.small)
-                val modsOverlayTopBar = liquid && visiblePage in setOf("mods", "textures", "packs", "workshop", "workshop-resources")
+                val modsOverlayTopBar = liquid && (localMods || visiblePage in setOf("mods", "workshop", "workshop-resources"))
                 val density = LocalDensity.current
                 var topBarHeightDp by remember { mutableStateOf(if (portrait) 102.dp else 58.dp) }
                 val topBarContent: @Composable (Modifier) -> Unit = { barModifier ->
@@ -145,12 +156,12 @@ internal fun LauncherWindow(ui: LauncherUi) {
                     if (visiblePage !in mainRail.map { it.first }) IconButton(onClick = ui::back, modifier = Modifier.size(36.dp)) {
                         Text("←",fontSize = 20.sp)
                     }
-                    if (resource != null) IconButton(onClick = { ui.navigate("home") }, modifier = Modifier.size(40.dp)) {
+                    if (browsing) IconButton(onClick = { ui.navigate("home") }, modifier = Modifier.size(40.dp)) {
                         Icon(painterResource(R.drawable.launcher_browser_home), ui.t("返回首页"), Modifier.size(18.dp))
                     }
                     val capsule = if (liquid) Modifier.launcherGlass(GlassRole.TopBar, 28.dp, capsule = true) else Modifier
                     Box(capsule.then(if (liquid) Modifier.height(if (portrait) 42.dp else 40.dp).padding(horizontal = 14.dp) else Modifier), contentAlignment = Alignment.Center) {
-                    Text(ui.t(if (resource != null) "下载 - " + resource.second else if (visiblePage == "mods" || visiblePage == "textures") "模组" else destinations[visiblePage].orEmpty()),Modifier.widthIn(max = 170.dp),style = if (liquid) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,maxLines = 1,overflow = TextOverflow.Ellipsis)
+                    Text(ui.t(if (librarySection) destinations[section].orEmpty() else destinations[visiblePage].orEmpty()),Modifier.widthIn(max = 170.dp),style = if (liquid) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,maxLines = 1,overflow = TextOverflow.Ellipsis)
                     }
                     if (visiblePage == "home" && LocalLauncherSkin.current == "tml") Image(painterResource(R.drawable.launcher_wordmark),null,Modifier.padding(horizontal = 8.dp).width(if (portrait) 112.dp else 82.dp).height(if (portrait) 20.dp else 16.dp))
                     if (visiblePage == "games") {
@@ -164,23 +175,23 @@ internal fun LauncherWindow(ui: LauncherUi) {
                     } else {
                         Box((if (liquid && portrait) Modifier.width(10.dp) else Modifier.weight(1f)).padding(start = if (portrait) 0.dp else 20.dp),
                             contentAlignment = if (liquid || visiblePage in setOf("settings","mods","textures")) Alignment.Center else Alignment.CenterStart) {
-                            if (!portrait) LauncherTabs(labels,selected,select,visiblePage in setOf("mods","textures"))
+                            if (!portrait) LauncherTabs(labels,selected,select,librarySection)
                         }
                     }
-                    if (liquid && (visiblePage == "mods" || visiblePage == "textures")) {
+                    if (liquid && localMods) {
                         LibraryImportMenu(ui)
                         Spacer(Modifier.width(8.dp))
                     }
                     Row(capsule, verticalAlignment = Alignment.CenterVertically) {
-                    if (!liquid && (visiblePage == "mods" || visiblePage == "textures")) LibraryImportMenu(ui)
+                    if (!liquid && localMods) LibraryImportMenu(ui)
                     if (visiblePage == "settings" && ui.settingSection == "游戏补丁") LibraryImportButton(ui, "patch", "导入补丁")
-                    if (replayTutorial != null || (visiblePage != "controls" && resource == null)) IconButton(onClick = { if (replayTutorial != null) replayTutorial() else help = true },modifier = Modifier.size(40.dp)) {
+                    if (replayTutorial != null || (visiblePage != "controls" && !browsing)) IconButton(onClick = { if (replayTutorial != null) replayTutorial() else help = true },modifier = Modifier.size(40.dp)) {
                         Icon(painterResource(R.drawable.launcher_info),ui.t("使用说明"),Modifier.size(19.dp))
                     }
                     if (portrait && visiblePage in setOf("home","mods","settings")) IconButton(onClick = { ui.gameTab = "terraria"; ui.navigate("games") },modifier = Modifier.size(44.dp)) {
                         Icon(painterResource(R.drawable.launcher_game),ui.t("管理 Terraria 资源"),Modifier.size(18.dp))
                     }
-                    if (resource != null) {
+                    if (browsing) {
                         if (!portrait) IconButton(onClick = { ui.gameTab = "terraria"; ui.navigate("games") }, modifier = Modifier.size(40.dp)) {
                             Icon(painterResource(R.drawable.launcher_user), ui.t("管理 Steam 和 GOG 账户"), Modifier.size(18.dp))
                         }
@@ -199,7 +210,7 @@ internal fun LauncherWindow(ui: LauncherUi) {
                 if (portrait && labels.isNotEmpty() && visiblePage != "games") {
                     Box(Modifier.fillMaxWidth().padding(start = if (visiblePage in setOf("home","settings")) 20.dp else 0.dp),
                         contentAlignment = if (visiblePage == "home" && !liquid) Alignment.CenterStart else Alignment.Center) {
-                        LauncherTabs(labels,selected,select,visiblePage in setOf("mods","textures"))
+                        LauncherTabs(labels,selected,select,librarySection)
                     }
                 }
                 if (!liquid) HorizontalDivider(thickness = 1.dp,color = colors.outline.copy(alpha = .7f))
@@ -223,16 +234,18 @@ internal fun LauncherWindow(ui: LauncherUi) {
                 }
                 val pageBody: @Composable (Modifier) -> Unit = { pageModifier ->
                     // Both workspaces animate their own content below the fixed tabs.
-                    val frameTab = if (visiblePage == "settings" || visiblePage == "games") visiblePage else selected
+                    val frameTab = if (visiblePage in setOf("home", "settings", "games")) visiblePage else selected
                     PageFrame(visiblePage, frameTab, pageModifier.fillMaxWidth().padding(horizontal = if (controlPage) controlInset else if (liquid) 14.dp else if (portrait) 14.dp else 20.dp)
                         .padding(top = topPad, bottom = bottomPad)) { route ->
                         key(route) {
                             when (route) {
-                                "home" -> HomeDashboard(ui,homeTab,portrait)
-                                "games","instances","versions","installed-versions","mods","textures","packs","mod-projects","backups","files","patches" -> LibraryPage(route,ui)
+                                "home" -> GameContentEntry(GameEntryEdge.Right, Modifier.fillMaxSize(), replayKey = homeTab) { HomeDashboard(ui,homeTab,portrait) }
+                                "manage", "players", "worlds", "textures", "packs", "mod-projects" -> GameContentEntry(GameEntryEdge.Right, Modifier.fillMaxSize()) { LibraryPage(route, ui) }
+                                "games","instances","versions","installed-versions","backups","files","patches" -> LibraryPage(route,ui)
+                                "mods" -> StorePage("workshop", ui)
                                 "steam","gog","workshop","workshop-resources","downloads" -> StorePage(route,ui)
                                 "settings" -> SettingsWorkspace(ui)
-                                "controls" -> ControlsPage(ui)
+                                "controls" -> GameContentEntry(GameEntryEdge.Right, Modifier.fillMaxSize()) { ControlsPage(ui) }
                                 else -> SettingsPage(route,ui)
                             }
                         }
@@ -268,7 +281,7 @@ internal fun LauncherWindow(ui: LauncherUi) {
                     pageBody(Modifier.weight(1f))
                 }
                 if (visiblePage == "home") LaunchDock(ui,portrait)
-                if (portrait && ui.returnToGame == null) LauncherRail(ui,visiblePage,true)
+                if (portrait && ui.returnToGame == null) LauncherRail(ui, visiblePage, true, animateIcons = tapAnimation)
             }
         }
         val ms = if (LocalLauncherMotion.current) 180 else 0
@@ -287,6 +300,14 @@ internal fun LauncherWindow(ui: LauncherUi) {
     }
 }
 
+internal fun mainRailRoute(page: String): String = when (page) {
+    "steam", "gog", "instances", "versions", "installed-versions" -> "games"
+    "workshop", "workshop-resources", "mod-projects" -> "mods"
+    "textures", "packs", "players", "worlds" -> "manage"
+    "about", "storage", "logs", "backups", "patches", "files" -> "settings"
+    else -> page
+}
+
 @Composable
 private fun LauncherRail(
     ui: LauncherUi,
@@ -295,24 +316,25 @@ private fun LauncherRail(
     entrance: State<Float>? = null,
     animateIcons: Boolean = false,
 ) {
-    val resources = resourceRail.any { it.first == page }
-    val destinations = if (resources) resourceRail else mainRail
-    val active = when (page) { "steam","gog","instances" -> "games"; "textures" -> "mods"; "about","storage","logs","backups","patches","files" -> "settings"; else -> page }
-    val bounds = remember(resources) { mutableStateMapOf<String, Rect>() }
+    val active = mainRailRoute(page)
+    val bounds = remember { mutableStateMapOf<String, Rect>() }
+    var tappedRoute by remember(animateIcons) { mutableStateOf<String?>(null) }
+    var tap by remember { mutableIntStateOf(0) }
+    val progress = remember(tap, animateIcons) { Animatable(if (animateIcons && tappedRoute != null) 0f else 1f) }
+    val tapInFlight by remember(progress) { derivedStateOf { progress.value < 1f } }
+    LaunchedEffect(progress) {
+        if (tappedRoute != null) progress.animateTo(1f, tween(RailTapMillis, easing = LinearEasing))
+    }
     val input = remember { MutableInteractionSource() }
     val liquid = LocalLauncherSkin.current == "liquid"
-    var held by remember(liquid, destinations) { mutableStateOf(false) }
-    val shellScale = androidx.compose.animation.core.animateFloatAsState(
-        if (held && LocalLauncherMotion.current) 1.022f else 1f,
-        tween(if (LocalLauncherMotion.current) 220 else 0, easing = glassHoldEasing), label = "navigation shell press")
     var railHeight by remember { mutableIntStateOf(0) }
     val currentEntrance by rememberUpdatedState(entrance)
-    val drag = if (!liquid) Modifier else Modifier.pointerInput(destinations) {
+    val drag = if (!liquid) Modifier else Modifier.pointerInput(horizontal) {
         fun routeAt(point: Offset): String? {
             val clock = currentEntrance?.value
             // Match the painted order when two arriving items briefly overlap.
-            for (index in destinations.indices.reversed()) {
-                val id = destinations[index].first
+            for (index in mainRail.indices.reversed()) {
+                val id = mainRail[index].first
                 val slot = bounds[id] ?: continue
                 val dy = if (clock == null) 0f else railOffsetY(railItemFraction(clock, index), index, slot, railHeight)
                 if (slot.contains(Offset(point.x, point.y - dy))) return id
@@ -322,58 +344,54 @@ private fun LauncherRail(
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             var last = routeAt(down.position) ?: return@awaitEachGesture
-            held = true
-            try {
-                do {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val finger = event.changes.firstOrNull { it.id == down.id } ?: break
-                    val route = routeAt(finger.position)
-                    if (finger.pressed && route != null && route != last) {
-                        finger.consume(); last = route; ui.navigate(route)
-                    }
-                } while (finger.pressed)
-            } finally { held = false }
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val finger = event.changes.firstOrNull { it.id == down.id } ?: break
+                val route = routeAt(finger.position)
+                if (finger.pressed && route != null && route != last) {
+                    finger.consume()
+                    last = route
+                    tappedRoute = null
+                    ui.navigate(route)
+                }
+            } while (finger.pressed)
         }
     }
     val entry: @Composable (Int, Pair<String,String>, Modifier) -> Unit = { index, (route,label), modifier ->
         key(route) {
-            var tap by remember(animateIcons) { mutableIntStateOf(0) }
-            val progress = remember { Animatable(1f) }
-            LaunchedEffect(tap, animateIcons) {
-                if (animateIcons && tap > 0) {
-                    progress.snapTo(0f)
-                    progress.animateTo(1f, tween(railTapMillis(route), easing = LinearEasing))
-                } else progress.snapTo(1f)
-            }
-            val ink = if (liquid && active == route) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-            Column(
+            val playing = tappedRoute == route && tapInFlight
+            val title = ui.t(label)
+            val ink = if (active == route) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            Box(
                 modifier
                     .then(when (route) {
-                        "mods" -> Modifier.tutorialTarget(TutorialStep.ModsEntry)
+                        "manage" -> Modifier.tutorialTarget(TutorialStep.ModsEntry)
                         "settings" -> Modifier.tutorialTarget(TutorialStep.SettingsEntry)
                         else -> Modifier
                     })
                     .measureHighlight(route, bounds)
                     .railEntryLayer(entrance, index, bounds[route], railHeight)
-                    .clickable(interactionSource = input, indication = null) {
-                        if (animateIcons) tap++
+                    .selectable(active == route, interactionSource = input, indication = null, role = Role.Tab) {
+                        if (animateIcons) {
+                            tappedRoute = route
+                            tap++
+                        }
                         ui.navigate(route)
-                    }
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    },
+                contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painterResource(routeIcon(route)),
-                    null,
-                    Modifier.size(if (liquid) 16.dp else 17.dp)
-                        .then(if (animateIcons) Modifier.railTapGlyph(route, progress.asState(), ink) else Modifier),
+                    painterResource(routeIcon(route)), title,
+                    Modifier.size(if (liquid) 20.dp else 21.dp)
+                        .then(if (playing) Modifier.railTapFeedback(route, progress.asState(), ink)
+                            .railTapGlyph(route, progress.asState(), ink) else Modifier),
                     tint = ink,
                 )
-                Text(
-                    ui.t(label),
-                    Modifier.padding(top = 3.dp),
-                    color = if (liquid && active == route) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                if (playing) Text(
+                    title,
+                    Modifier.offset(y = 18.dp).graphicsLayer { alpha = railTapEmphasis(progress.value) }
+                        .clearAndSetSemantics { },
+                    color = ink,
                     fontSize = if (liquid) 10.sp else 10.5.sp,
                     lineHeight = 13.sp,
                     maxLines = 1,
@@ -384,28 +402,21 @@ private fun LauncherRail(
         }
     }
     val surface = if (LocalLauncherSkin.current == "tml" && MaterialTheme.colorScheme.background.luminance() > .45f) Color(0xeeeff5fd) else MaterialTheme.colorScheme.surface.copy(alpha = .9f)
-    val railSurface = if (LocalLauncherSkin.current == "liquid") Modifier.graphicsLayer { val s = shellScale.value; scaleX = s; scaleY = s }.launcherGlass(GlassRole.Dock, if (horizontal) 31.dp else 30.dp, capsule = horizontal) else Modifier.background(surface)
+    val railSurface = if (liquid) Modifier.launcherGlass(GlassRole.Dock, if (horizontal) 31.dp else 30.dp,
+        capsule = horizontal, trackPointerLight = false) else Modifier.background(surface)
     if (horizontal) {
         Box(if (liquid) Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 12.dp).height(62.dp).then(railSurface).padding(horizontal = 5.dp, vertical = 4.dp).then(drag) else Modifier.fillMaxWidth().height(68.dp).then(railSurface).padding(start = 8.dp,end = 8.dp,top = 2.dp,bottom = 10.dp)) {
-            key(resources) {
-                MovingHighlight(bounds[active], false, held = held)
-            }
             Row(Modifier.fillMaxSize(),horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                destinations.forEachIndexed { index, item -> entry(index, item, Modifier.weight(1f).fillMaxHeight()) }
+                mainRail.forEachIndexed { index, item -> entry(index, item, Modifier.weight(1f).fillMaxHeight()) }
             }
         }
     } else {
         Column(if (liquid) Modifier.width(82.dp).fillMaxHeight().padding(start = 8.dp, top = 8.dp, bottom = 8.dp).then(railSurface).padding(horizontal = 5.dp, vertical = 8.dp) else Modifier.width(76.dp).fillMaxHeight().then(railSurface).padding(horizontal = 8.dp,vertical = 6.dp)) {
             Box(Modifier.fillMaxSize().onSizeChanged { railHeight = it.height }
                 .then(if (entrance == null) Modifier else Modifier.clipToBounds()).then(drag)) {
-                key(resources) {
-                    val index = destinations.indexOfFirst { it.first == active }
-                    MovingHighlight(bounds[active], false, held = held, verticalRail = true,
-                        entryMotion = Modifier.railEntryLayer(entrance, index, bounds[active], railHeight))
-                }
-                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceAround) {
-                    destinations.forEachIndexed { index, item ->
-                        entry(index, item, Modifier.fillMaxWidth().height(54.dp))
+                Column(Modifier.fillMaxSize()) {
+                    mainRail.forEachIndexed { index, item ->
+                        entry(index, item, Modifier.weight(1f).fillMaxWidth())
                     }
                 }
             }

@@ -222,7 +222,8 @@ internal class LauncherUi(
             cancelGuidedSetup()
         }
         if (page == this.page) return
-        if (resourceRail.any { it.first == this.page } && resourceRail.any { it.first == page }) {
+        val group = mainRailRoute(page)
+        if (group in setOf("mods", "manage") && mainRailRoute(this.page) == group) {
             pages[pages.lastIndex] = page
             return
         }

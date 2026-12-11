@@ -268,6 +268,28 @@ class WorkshopContentInstaller(
     companion object {
         const val TERRARIA_APP_ID = 105600
         const val TML_APP_ID = 1281930
+        private val installedIdSuffix = Regex(""" \[([0-9]{1,20})]$""")
+
+        internal fun installedResourceIds(userData: File, worlds: Boolean): Set<String> = buildSet {
+            val folders = if (worlds) listOf("Worlds") else listOf("ResourcePacks", "ResourcePacks.inactive")
+            for (folder in folders) {
+                val root = File(userData, folder)
+                if (Files.isSymbolicLink(root.toPath())) continue
+                for (entry in root.listFiles().orEmpty()) {
+                    if (entry.name.startsWith('.')) continue
+                    val name = if (worlds || entry.extension.equals("zip", true)) entry.nameWithoutExtension else entry.name
+                    val id = installedIdSuffix.find(name)?.groupValues?.get(1) ?: continue
+                    if (Files.isSymbolicLink(entry.toPath())) continue
+                    val installed = when {
+                        worlds -> entry.isFile && entry.extension.equals("wld", true)
+                        entry.isDirectory -> Files.isRegularFile(File(entry, "pack.json").toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                        else -> entry.isFile && entry.extension.equals("zip", true)
+                    }
+                    if (installed) add(id)
+                }
+            }
+        }
+
         private const val MAX_ARCHIVE_SIZE = 1024L * 1024 * 1024
         private const val MAX_ENTRIES = 20_000
     }
