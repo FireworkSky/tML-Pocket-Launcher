@@ -156,6 +156,32 @@ internal class LauncherController(private val context: Context) {
                     emit()
                 }
             }
+            // Silent post-update launcher prep: verify/extract .NET runtime, launcher host DLLs,
+            // and active renderer plugin on a background thread so the first Play tap after an
+            // APK update skips cold extraction delays.
+            runSilentPostUpdatePrep()
+        }
+    }
+
+    private fun runSilentPostUpdatePrep() {
+        if (closed) return
+        runCatching {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            val prefs = currentPreferences()
+            val runtime = DotnetRuntime.forLaunch(prefs.optString("dotnetRuntime")) {
+                AssetBootstrap.net11Installed(context)
+            }
+            if (runtime != DotnetRuntime.NET11_ARM64 || AssetBootstrap.net11Installed(context)) {
+                AssetBootstrap.prepareLauncher(context, runtime)
+            }
+            if (closed) return
+            val selectedRenderer = prefs.optString("rendererPlugin", "native")
+            if (selectedRenderer.contains(':')) {
+                runCatching { rendererRepository.stage(selectedRenderer) }
+            }
+            Log.i("tMLPocketLauncher", "Background launcher prep ready (runtime=${runtime.major})")
+        }.onFailure { error ->
+            Log.w("tMLPocketLauncher", "Background launcher prep skipped: ${error.message}")
         }
     }
 
