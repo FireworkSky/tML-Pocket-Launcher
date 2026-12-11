@@ -17,7 +17,7 @@ import app.com.tmlpocket.feature.launcher.EngineEffectsConfig
 import app.com.tmlpocket.feature.launcher.LauncherSettings
 import app.com.tmlpocket.feature.mods.ModDevelopmentPack
 import app.com.tmlpocket.feature.patches.PatchRepository
-import app.com.tmlpocket.feature.renderers.AndroidRendererPluginPackageSource
+import app.com.tmlpocket.feature.renderers.CombinedRendererPluginPackageSource
 import app.com.tmlpocket.feature.renderers.RendererBackend
 import app.com.tmlpocket.feature.renderers.RendererLaunchEnvironment
 import app.com.tmlpocket.feature.renderers.RendererPluginAssetStager
@@ -544,7 +544,7 @@ object GameRuntime {
         }
         try {
             val repository = RendererPluginRepository(
-                AndroidRendererPluginPackageSource(context),
+                CombinedRendererPluginPackageSource(context),
                 RendererPluginAssetStager(File(context.filesDir, "renderers")),
                 android.os.Build.VERSION.SDK_INT,
                 RendererPluginRepository.processAbis(),
