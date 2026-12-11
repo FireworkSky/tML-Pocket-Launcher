@@ -56,7 +56,7 @@ public sealed class MobileChatSystem : MobileSystem
 		return l.Panel.Contains(point.ToPoint()) || instance.emotes && l.EmotesPanel.Contains(point.ToPoint());
 	}
 	internal static bool Enabled => UiTextureAssets.Available && !Main.dedServ && !Main.gameMenu && MobileJoystickConfig.Instance?.EnableMobileControls == true
-		&& !Terraria.GameInput.PlayerInput.UsingGamepad && Main.myPlayer >= 0 && Main.myPlayer < Main.maxPlayers;
+		&& !Terraria.GameInput.PlayerInput.UsingGamepad && !MobileJoystickInput.AutoHiddenForKeyboardMouse && Main.myPlayer >= 0 && Main.myPlayer < Main.maxPlayers;
 	private static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
 	private bool HasRecentHistory(double now)
@@ -203,7 +203,7 @@ public sealed class MobileChatSystem : MobileSystem
 		}
 		wheel = mouse.ScrollWheelValue;
 		pointerWasDown = down; lastPointer = pointer;
-		if (down || BlocksControl(pointer)) Main.LocalPlayer.mouseInterface = true;
+		if (down || !MobileTouchInput.UsingTouch && BlocksControl(pointer)) Main.LocalPlayer.mouseInterface = true;
 	}
 
 	private bool ReadChatPointer(ref Vector2 point, out bool cancelled)

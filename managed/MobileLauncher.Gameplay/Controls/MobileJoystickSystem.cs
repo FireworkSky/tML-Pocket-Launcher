@@ -178,6 +178,7 @@ public partial class MobileJoystickSystem : MobileSystem
 		bool inventoryControls = ShowInventoryControls;
 		bool drawFinalControls = !controlsDrawnInLayer && (inventoryControls || DrawWorldControlsLast);
 		if (drawFinalControls || MobileInventorySystem.Active && !Main.hideUI && !Main.mapFullscreen) {
+			(AppContext.GetData("MobileLauncher.InvalidateSpriteBatchCache") as Action)?.Invoke();
 			Main.spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,
 				DepthStencilState.None, RasterizerState.CullCounterClockwise);
 			try {
@@ -279,7 +280,7 @@ public partial class MobileJoystickSystem : MobileSystem
 	{
 		MobileJoystickConfig config = MobileJoystickConfig.Instance;
 		bool editingHud = MobileMenuSystem.DrawingEditorHud;
-		bool telescope = !editingHud && StargazingTouch.ShowMoveSticks;
+		bool telescope = !editingHud && !PlayerInput.UsingGamepad && !MobileJoystickInput.AutoHiddenForKeyboardMouse && StargazingTouch.ShowMoveSticks;
 		if (config == null || !editingHud && (!config.EnableMobileControls || !MobileJoystickInput.EnabledThisFrame && !inventoryOverlay && !telescope)
 			|| MobileMenuSystem.UsesDirectEditorTouch && !MobileMenuSystem.EditingInterfaceLayout
 			|| editingHud && (Main.LocalPlayer.dead || Main.LocalPlayer.ghost || Main.LocalPlayer.talkNPC >= 0)) {
@@ -441,8 +442,8 @@ public partial class MobileJoystickSystem : MobileSystem
 
 			if (slot.Contains(pointer) && !MobileNpcDialogSystem.ContainsPoint(pointer.ToVector2())
 				&& !MobileJoystickInput.NpcHudCovers(pointer.ToVector2()) && !MobileExternalUiSystem.BlocksInventory(pointer.ToVector2())) {
-				player.mouseInterface = true;
 				if (!MobileTouchInput.UsingTouch && !MobileMenuSystem.DrawingEditorHud) {
+					player.mouseInterface = true;
 					if (!item.IsAir) {
 						Main.HoverItem = item.Clone();
 						Main.hoverItemName = item.Name;
