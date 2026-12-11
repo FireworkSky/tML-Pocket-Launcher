@@ -28,8 +28,6 @@ fun main() {
         fun zipCount() = slotsRoot.listFiles()!!.count { it.extension == "zip" }
         fun fails(action: () -> Unit) = check(runCatching(action).isFailure)
 
-        check(slots().list().getBoolean("enabled"))
-        slots().automatic("enter")
         check(entries().isEmpty())
         val player = File(data, "Players/nested/Player.tplr")
         val world = File(data, "Worlds/World.twld")
@@ -38,30 +36,16 @@ fun main() {
         player.writeText("player A")
         world.writeText("world A")
         val legacyId = legacy.create().getString("id")
-        slots().automatic("enter")
-        val first = id("auto1")
-        slots().automatic("exit")
-        val second = id("auto2")
-        slots().setAuto(false)
-        player.writeText("player B")
-        world.writeText("world B")
-        slots().automatic("enter")
-        check(id("auto1") == first)
-        slots().restore("auto2", second)
-        check(player.readText() == "player A" && world.readText() == "world A")
-        check(zipCount() == 2)
-        slots().delete("auto2", second)
-        slots().setAuto(true)
-        slots().automatic("exit")
-        check(id("auto1") != first && "auto2" !in entries())
-
-        // Failed capture must preserve the cursor and every occupied slot.
+        // An upgraded installation can restore both old automatic slots, even if automatic
+        // backups were enabled in its v1 index. Manual operations must preserve those slots.
+        SaveBackupRepository(data, slotsRoot).withSlots {
+            val oldSlots = org.json.JSONArray()
+            for ((slot, reason) in listOf("auto1" to "enter", "auto2" to "exit")) {
+                oldSlots.put(create().put("slot", slot).put("reason", reason))
+            }
+            commit(JSONObject().put("version", 1).put("enabled", true).put("nextAuto", "auto2").put("slots", oldSlots))
+        }
         val bad = File(data, "Players/invalid:name")
-        bad.writeText("invalid")
-        fails { slots().automatic("enter") }
-        check(bad.delete())
-        slots().automatic("enter")
-        check(entries().getValue("auto2").getString("reason") == "enter")
         slots().create("manual1", "")
         val manual = id("manual1")
         bad.writeText("invalid")
@@ -122,8 +106,7 @@ fun main() {
         slots().restore("manual2", imported)
         check(File(data, "Players/imported.tplr").readBytes().contentEquals(payload))
         check(!player.exists() && !world.exists())
-        slots().automatic("exit")
-        check(id("auto1") != autoOne && id("auto2") == autoTwo)
+        check(id("auto1") == autoOne && id("auto2") == autoTwo)
         slots().restore("auto2", autoTwo)
 
         // Simulate death after ZIP publication but before the atomic index switch.

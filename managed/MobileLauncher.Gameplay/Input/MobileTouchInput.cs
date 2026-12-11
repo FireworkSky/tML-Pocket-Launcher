@@ -195,7 +195,9 @@ internal static class MobileTouchInput
             // Keep the event stream authoritative while a finger owns the menu.
             // A hardware mouse or gamepad can take over once queued edges drain.
             bool retainMenuPointer = (Main.gameMenu || Main.inFancyUI) && !PlayerInput.UsingGamepad && HardwareInputActive() == 0;
-            var sample = tapMouse.Sample(retainMenuPointer);
+            bool nativeTitle = retainMenuPointer && Main.gameMenu && Main.menuMode == 0
+                && !MobileTitleSettingsSystem.Active && !MobileTitleEditor.Active;
+            var sample = tapMouse.Sample(retainMenuPointer, nativeTitle ? MobileTitleSystem.CompletedDraws : null);
             if (retainMenuPointer && sample is { } touch) {
                 sampledPage = Main.gameMenu ? Main.MenuUI?.CurrentState : Main.InGameUI?.CurrentState;
                 bool wasDown = previous is { } last && ReferenceEquals(last.Target, sampledPage)
@@ -257,6 +259,7 @@ internal static class MobileTouchInput
                     && scratchContacts.TryGetValue(press.Key, out var touch)
                     && touch.State is TouchLocationState.Pressed or TouchLocationState.Moved
                     && touch.Position != press.Value
+                    && !MobileExternalUiSystem.HitsModPopup(MobileJoystickInput.ScaleTouchPosition(press.Value))
                     && !MobileJoystickInput.StartsOnDirectControl(new TouchLocation(press.Key, TouchLocationState.Pressed, press.Value))) {
                     position = touch.Position;
                 }

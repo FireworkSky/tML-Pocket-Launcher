@@ -36,12 +36,11 @@ internal object GameBackupRuntime {
         worker.execute {
             try {
                 val current = checkNotNull(session) { "游戏存档尚未就绪，请稍后刷新。" }
-                if (action !in listOf("list", "setAuto")) {
+                if (action != "list") {
                     check(params.getString("context") == current.token) { "游戏实例已切换，请刷新。" }
                 }
                 when (action) {
                     "list" -> finish(Result.success(current.slots.list().put("context", current.token).put("available", current.available)))
-                    "setAuto" -> { current.slots.setAuto(params.getBoolean("enabled")); finish(Result.success(JSONObject())) }
                     "import" -> {
                         val uri = activity.selectBackupDocument() ?: error("已取消导入。")
                         check(current === session) { "游戏实例已切换，请刷新。" }
@@ -78,8 +77,6 @@ internal object GameBackupRuntime {
         val current = session ?: return -1
         try {
             when (event) {
-                1 -> { current.available = true; current.slots.automatic("enter") }
-                2 -> current.slots.automatic("exit")
                 3, 4, 5 -> {
                     val operation = synchronized(this) { pending } ?: return -1
                     val result = runCatching {
@@ -95,7 +92,6 @@ internal object GameBackupRuntime {
                     operation.finish(result)
                     return if (result.isSuccess) 0 else -1
                 }
-                6 -> error("游戏未完成保存，本次自动备份已跳过。")
                 7 -> current.available = true
                 8 -> current.available = false
                 else -> return -1

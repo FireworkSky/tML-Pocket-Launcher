@@ -12,21 +12,6 @@ internal class GameSaveSlots(userData: File, backupRoot: File = File(userData, "
 
     fun list(): JSONObject = access { state -> state.list() }
 
-    fun setAuto(enabled: Boolean): Unit = access { state ->
-        if (state.enabled != enabled) update(state) { this.enabled = enabled }
-    }
-
-    fun automatic(reason: String): Unit = access { state ->
-        checkBackup(reason in AUTO_REASONS) { "自动存档原因无效。" }
-        if (state.enabled && hasSaves()) {
-            val slot = state.nextAuto
-            update(state) {
-                entries[slot] = entry(slot, reason, create())
-                nextAuto = if (slot == "auto1") "auto2" else "auto1"
-            }
-        }
-    }
-
     fun create(slot: String, expectedId: String) = writeManual(slot, expectedId, "manual") { create() }
 
     /** The caller owns input. Stale slot selections are rejected before reading it. */
@@ -84,16 +69,11 @@ internal class GameSaveSlots(userData: File, backupRoot: File = File(userData, "
     }
 
     private class State(index: JSONObject?) {
-        var enabled = true
-        var nextAuto = "auto1"
         val entries = mutableMapOf<String, JSONObject>()
 
         init {
             if (index != null) {
-                checkBackup(index.getInt("version") == 1 && index.get("enabled") is Boolean) { "存档槽索引无效。" }
-                enabled = index.getBoolean("enabled")
-                nextAuto = index.getString("nextAuto")
-                checkBackup(nextAuto in AUTO) { "自动存档轮换记录无效。" }
+                checkBackup(index.getInt("version") == 1) { "存档槽索引无效。" }
                 val slots = index.getJSONArray("slots")
                 checkBackup(slots.length() <= ORDER.size) { "存档槽数量无效。" }
                 for (i in 0 until slots.length()) {
@@ -110,10 +90,10 @@ internal class GameSaveSlots(userData: File, backupRoot: File = File(userData, "
 
         fun ids(): Set<String> = entries.values.mapTo(HashSet()) { it.getString("id") }
 
-        fun list(): JSONObject = JSONObject().put("enabled", enabled)
-            .put("slots", JSONArray(ORDER.mapNotNull(entries::get)))
+        fun list(): JSONObject = JSONObject().put("slots", JSONArray(ORDER.mapNotNull(entries::get)))
 
-        fun index(): JSONObject = list().put("version", 1).put("nextAuto", nextAuto)
+        // Keep the v1 index readable by older launcher versions.
+        fun index(): JSONObject = list().put("version", 1).put("enabled", false).put("nextAuto", "auto1")
 
         fun match(slot: String, expectedId: String) {
             checkBackup(slot in ORDER && entries[slot]?.getString("id").orEmpty() == expectedId) { "存档槽已变化，请刷新后重试。" }

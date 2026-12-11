@@ -55,6 +55,7 @@ import android.view.SurfaceView
 /** Owns the SDL process; installation and downloads stay in the launcher Activity. */
 abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
     private external fun nativeSetHardwareInput(active: Boolean)
+    private external fun nativeSurfaceMouse(x: Float, y: Float, buttons: Int)
     private var hardwareDeviceId: Int? = null
 
     private fun selectHardwareDevice(id: Int?) {
@@ -76,15 +77,27 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
         val tool = event.getToolType(0)
         if (tool == MotionEvent.TOOL_TYPE_FINGER && event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)) {
             selectHardwareDevice(null)
-        } else if (event.isFromSource(InputDevice.SOURCE_MOUSE) && tool == MotionEvent.TOOL_TYPE_MOUSE &&
-            event.device?.let { !it.isVirtual && it.supportsSource(InputDevice.SOURCE_MOUSE) } == true &&
-            event.actionMasked in mouseActions) {
-            selectHardwareDevice(event.deviceId)
         }
     }
 
-    private val mouseActions = setOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_HOVER_MOVE,
-        MotionEvent.ACTION_SCROLL, MotionEvent.ACTION_BUTTON_PRESS)
+    fun recordSurfaceMouse(view: View, event: MotionEvent, index: Int, relative: Boolean) {
+        if (!bridgeAttached || !activityResumed || !hasWindowFocus() || view.width <= 0 || view.height <= 0) return
+        selectHardwareDevice(event.deviceId)
+        if (relative) {
+            nativeSurfaceMouse(0f, 0f, -1)
+            return
+        }
+        val buttons = when (event.actionMasked) {
+            MotionEvent.ACTION_CANCEL -> 0
+            MotionEvent.ACTION_DOWN -> event.buttonState.takeIf { it != 0 } ?: MotionEvent.BUTTON_PRIMARY
+            MotionEvent.ACTION_BUTTON_PRESS -> if (Build.VERSION.SDK_INT >= 23) event.buttonState or event.actionButton else event.buttonState
+            MotionEvent.ACTION_BUTTON_RELEASE -> if (Build.VERSION.SDK_INT >= 23) event.buttonState and event.actionButton.inv() else event.buttonState
+            else -> event.buttonState
+        }
+        val x = (event.getX(index) / (view.width - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
+        val y = (event.getY(index) / (view.height - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
+        nativeSurfaceMouse(x, y, buttons)
+    }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         observePointer(event)

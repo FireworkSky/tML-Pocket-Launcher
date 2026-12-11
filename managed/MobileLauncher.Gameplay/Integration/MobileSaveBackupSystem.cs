@@ -18,7 +18,7 @@ namespace MobileJoystick;
 
 internal sealed class MobileSaveBackupSystem : MobileSystem
 {
-    private enum BackupEvent { Enter = 1, Exit, Create, Restore, CommandFailed, AutoFailed, Title, Unavailable }
+    private enum BackupEvent { Create = 3, Restore, CommandFailed, Available = 7, Unavailable }
     private enum Location { Unknown, Title, World, Unavailable }
 
     [DllImport("main", EntryPoint = "tml_pocket_backup_event")]
@@ -159,7 +159,7 @@ internal sealed class MobileSaveBackupSystem : MobileSystem
             Location location = CurrentLocation();
             if (location != published) {
                 published = location;
-                Notify(location == Location.World ? BackupEvent.Enter : location == Location.Title ? BackupEvent.Title : BackupEvent.Unavailable);
+                Notify(location == Location.Unavailable ? BackupEvent.Unavailable : BackupEvent.Available);
             }
             long now = Environment.TickCount64;
             if (now < nextPoll) return;
@@ -211,17 +211,16 @@ internal sealed class MobileSaveBackupSystem : MobileSystem
     private void AfterQuit(Action<object> next, object state)
     {
         Interlocked.Increment(ref quitWorkers);
-        bool local = entered && LocalFiles;
         bool restore = restoreOnExit;
-        var result = restore ? BackupEvent.CommandFailed : BackupEvent.AutoFailed;
+        var result = BackupEvent.CommandFailed;
         try {
-            var save = local ? new SaveReceipt() : null;
+            var save = restore && entered && LocalFiles ? new SaveReceipt() : null;
             receipt = save;
             next(state);
-            if (save?.Complete == true) result = restore ? BackupEvent.Restore : BackupEvent.Exit;
+            if (save?.Complete == true) result = BackupEvent.Restore;
         } finally {
             receipt = null;
-            if (local || restore) Volatile.Write(ref exitResult, (int)result);
+            if (restore) Volatile.Write(ref exitResult, (int)result);
             Interlocked.Decrement(ref quitWorkers);
         }
     }

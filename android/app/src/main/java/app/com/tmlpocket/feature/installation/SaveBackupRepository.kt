@@ -190,8 +190,6 @@ internal class SaveBackupRepository(private val userData: File, private val back
 
         fun importStream(input: InputStream): JSONObject = importLocked(backups, input, { false }, slotArchive = true)
 
-        fun hasSaves(): Boolean = savesExist(data)
-
         fun restore(id: String) {
             checkBackup(ID.matches(id)) { "存档槽编号无效。" }
             restoreLocked(data, backups.resolve("slot-$id.zip"), id, null) { false }

@@ -12,7 +12,6 @@ import android.widget.Button
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Switch
 import android.widget.TextView
 import app.com.tmlpocket.R
 import java.text.DateFormat
@@ -35,7 +34,7 @@ internal class GameSaveBackupPanel(
     }
 
     private data class Entry(val id: String, val created: Long, val reason: String)
-    private data class Snapshot(val enabled: Boolean, val available: Boolean, val contextId: String, val entries: Map<String, Entry>)
+    private data class Snapshot(val available: Boolean, val contextId: String, val entries: Map<String, Entry>)
     private data class Operation(val action: String, val params: JSONObject, val title: String, val confirmation: String)
 
     private val body = LinearLayout(context).apply { orientation = VERTICAL }
@@ -100,7 +99,7 @@ internal class GameSaveBackupPanel(
                     require(slot in slots && id.isNotBlank() && slot !in entries)
                     entries[slot] = Entry(id, entry.getLong("created"), entry.optString("reason"))
                 }
-                Snapshot(raw.getBoolean("enabled"), raw.getBoolean("available"), raw.getString("context"), entries)
+                Snapshot(raw.getBoolean("available"), raw.getString("context"), entries)
             }.onSuccess { state = it }.onFailure {
                 feedback = listOf(message, errorMessage(it)).filter(String::isNotBlank).joinToString("\n")
                 failed = true
@@ -128,13 +127,13 @@ internal class GameSaveBackupPanel(
         runRequest(action, params) { result ->
             importing = false
             val error = result.exceptionOrNull()
-            val message = if (error != null) errorMessage(error) else s(when (action) {
-                "import" -> R.string.game_backup_imported
-                "create" -> R.string.game_backup_saved
-                "restore" -> R.string.game_backup_restored
-                "delete" -> R.string.game_backup_deleted
-                else -> R.string.game_backup_updated
-            })
+            val message = if (error != null) errorMessage(error) else when (action) {
+                "import" -> s(R.string.game_backup_imported)
+                "create" -> s(R.string.game_backup_saved)
+                "restore" -> s(R.string.game_backup_restored)
+                "delete" -> s(R.string.game_backup_deleted)
+                else -> ""
+            }
             refresh(message, error != null)
         }
     }
@@ -164,33 +163,20 @@ internal class GameSaveBackupPanel(
         if (feedback.isNotEmpty()) status(feedback, if (failed) warning else mint)
         if (busy) status(s(if (snapshot == null) R.string.game_backup_loading else R.string.game_backup_working))
         if (snapshot != null) {
-            val top = row().apply { minimumHeight = dp(37) }
-            val toggle = Switch(context).apply {
-                text = s(R.string.game_backup_auto)
-                textSize = 12f
-                setTextColor(textColor)
-                setPadding(dp(8), dp(4), dp(8), dp(4))
-                switchPadding = dp(4)
-                background = shape(0xff293b4b.toInt(), 6, 0xff435a6b.toInt())
-                isChecked = snapshot.enabled
-                isEnabled = !busy
-                thumbTintList = ColorStateList.valueOf(if (isChecked) mint else hintColor)
-                setOnCheckedChangeListener { _, checked -> applyAction("setAuto", JSONObject().put("enabled", checked)) }
-            }
-            top.addView(toggle, LayoutParams(0, MATCH_PARENT, 1f))
-            top.addView(button(s(R.string.game_backup_import), mint) {
+            body.addView(button(s(R.string.game_backup_import), mint) {
                 choosingImportSlot = true
                 render()
                 scroll.scrollTo(0, 0)
-            }.apply { textSize = 12f }, LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = dp(4) })
-            body.addView(top, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            body.addView(label(s(R.string.game_backup_auto_hint), 9f, hintColor).apply { setPadding(dp(2), dp(3), 0, 0) })
-            slots.forEachIndexed { index, slot ->
-                if (index % 2 == 0) body.addView(label(s(if (index == 0) R.string.game_backup_auto_group else R.string.game_backup_manual_group), 10f, mint).apply {
+            }, LayoutParams(MATCH_PARENT, dp(37)))
+            fun slotGroup(title: Int, indices: List<Int>) {
+                if (indices.isEmpty()) return
+                body.addView(label(s(title), 10f, mint).apply {
                     setPadding(dp(2), dp(9), 0, dp(2))
                 })
-                addSlot(snapshot, slot, index)
+                for (index in indices) addSlot(snapshot, slots[index], index)
             }
+            slotGroup(R.string.game_backup_auto_group, listOf(0, 1).filter { slots[it] in snapshot.entries })
+            slotGroup(R.string.game_backup_manual_group, listOf(2, 3))
             if (!snapshot.available) status(s(R.string.game_backup_unavailable))
         }
         val footer = row().apply { setPadding(0, dp(4), 0, 0) }

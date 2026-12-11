@@ -92,7 +92,7 @@ class DedicatedServerService : Service() {
             for (name in listOf("DOTNET_ROOT", "HOME", "TMPDIR", "XDG_DATA_HOME", "XDG_CONFIG_HOME",
                 "XDG_CACHE_HOME", "TML_ANDROID", "TML_ANDROID_CACHE", "TML_ANDROID_GAME_ROOT",
                 "TML_TMODLOADER_ASSEMBLY", "TML_ANDROID_CONTENT", "TML_ANDROID_TERRARIA_ROOT", "TML_PE_TEXTURE_CACHE",
-                "TML_SERVER_HOST", "TML_SERVER_CRYPTO", "DOTNET_EnableDiagnostics",
+                "TML_SERVER_HOST", "TML_SERVER_CRYPTO", "TML_FAST_MOD_LOAD", "DOTNET_EnableDiagnostics",
                 "DOTNET_gcConcurrent", "DOTNET_TieredCompilation")) {
                 Os.getenv(name)?.let { environment.putString(name, it) }
             }

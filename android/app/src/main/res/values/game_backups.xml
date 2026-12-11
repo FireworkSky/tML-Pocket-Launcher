@@ -1,14 +1,12 @@
 <resources>
     <string name="game_tools_backups">Manage save backups</string>
     <string name="game_backup_back">Back</string>
-    <string name="game_backup_auto">Automatic backups</string>
-    <string name="game_backup_auto_hint">Entering a world and saving on exit each make a backup, alternating between two slots.</string>
     <string name="game_backup_import">Import backup</string>
     <string name="game_backup_import_choose">Choose a manual slot, then select a backup file to import.</string>
     <string name="game_backup_import_here">Import here</string>
     <string name="game_backup_confirm_import">Replace the backup in %1$s with the imported file?</string>
     <string name="game_backup_imported">Backup imported.</string>
-    <string name="game_backup_auto_group">Automatic backup slots</string>
+    <string name="game_backup_auto_group">Previous automatic backups</string>
     <string name="game_backup_manual_group">Manual backup slots</string>
     <string name="game_backup_auto_slot">Auto slot %1$d</string>
     <string name="game_backup_manual_slot">Manual slot %1$d</string>
@@ -32,5 +30,4 @@
     <string name="game_backup_saved">Backup created.</string>
     <string name="game_backup_restored">Saves restored. Re-enter the world to continue.</string>
     <string name="game_backup_deleted">Backup deleted.</string>
-    <string name="game_backup_updated">Automatic backup setting updated.</string>
 </resources>

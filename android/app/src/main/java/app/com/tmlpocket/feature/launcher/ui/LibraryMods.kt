@@ -44,7 +44,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private fun JSONObject.modTitle() = stripTerrariaAndBbCode(optString("title"))
-private val modWorkshopMatchCache = mutableMapOf<String, JSONObject?>()
+private data class CachedWorkshopMatch(val candidate: String, val result: JSONObject?)
+private val modWorkshopMatchCache = mutableMapOf<String, CachedWorkshopMatch>()
 private fun JSONObject.updateTarget(modId: String, title: String) = params(
     "appId" to 1281930, "id" to getString("id"), "expectedMod" to modId,
     "expectedVersion" to getString("version"), "title" to title,
@@ -145,22 +146,18 @@ internal fun LibraryMods(ui: LauncherUi) {
     val instance = ui.state.optString("activeInstance")
     val queue = LocalStoreDownloads.current
     var refresh by remember(instance) { mutableIntStateOf(0) }
-    var matches by remember(instance, candidateKey, refresh) {
-        mutableStateOf<Map<String, JSONObject?>>(
-            if (refresh == 0) {
-                candidates.mapNotNull { c ->
-                    val id = c.getString("id")
-                    val key = "$instance:$id"
-                    if (modWorkshopMatchCache.containsKey(key)) id to modWorkshopMatchCache[key] else null
-                }.toMap()
-            } else emptyMap(),
-        )
+    val cachedMatches = remember(instance, candidateKey, refresh) {
+        candidates.mapNotNull { candidate ->
+            val id = candidate.getString("id")
+            modWorkshopMatchCache["$instance:$id"]
+                ?.takeIf { it.candidate == candidate.toString() }
+                ?.let { id to it.result }
+        }.toMap()
     }
+    var matches by remember(instance, candidateKey, refresh) { mutableStateOf(cachedMatches) }
     val icons = remember(instance, candidateKey) { mutableStateMapOf<String, String>() }
     var checking by remember(instance, candidateKey, refresh) {
-        mutableStateOf(
-            candidates.isNotEmpty() && (refresh > 0 || candidates.any { !modWorkshopMatchCache.containsKey("$instance:${it.getString("id")}") }),
-        )
+        mutableStateOf(candidates.any { it.getString("id") !in cachedMatches })
     }
     val updates = remember(matches, mods) {
         mods.mapNotNull { mod ->
@@ -183,12 +180,7 @@ internal fun LibraryMods(ui: LauncherUi) {
 
     LaunchedEffect(instance, candidateKey, refresh) {
         if (candidates.isEmpty()) return@LaunchedEffect
-        val pending = if (refresh > 0) {
-            candidates.forEach { modWorkshopMatchCache.remove("$instance:${it.getString("id")}") }
-            candidates
-        } else {
-            candidates.filter { !modWorkshopMatchCache.containsKey("$instance:${it.getString("id")}") }
-        }
+        val pending = candidates.filter { it.getString("id") !in cachedMatches }
         if (pending.isEmpty()) {
             checking = false
             return@LaunchedEffect
@@ -201,7 +193,7 @@ internal fun LibraryMods(ui: LauncherUi) {
                     val id = it.getString("id")
                     val entry = found.optJSONObject(id)
                     results[id] = entry
-                    modWorkshopMatchCache["$instance:$id"] = entry
+                    modWorkshopMatchCache["$instance:$id"] = CachedWorkshopMatch(it.toString(), entry)
                 }
                 matches = results.toMap()
             }
@@ -278,7 +270,13 @@ internal fun LibraryMods(ui: LauncherUi) {
                 else -> "检查更新"
             },
             canUpdate = !checking && candidates.isNotEmpty() && (updates.isEmpty() || pendingUpdates.isNotEmpty()),
-            update = { if (pendingUpdates.isNotEmpty()) confirmUpdates = true else if (updates.isEmpty()) refresh++ },
+            update = {
+                if (pendingUpdates.isNotEmpty()) confirmUpdates = true
+                else if (updates.isEmpty()) {
+                    candidates.forEach { modWorkshopMatchCache.remove("$instance:${it.getString("id")}") }
+                    refresh++
+                }
+            },
             canManage = ready && manageable.isNotEmpty(),
             manage = { pendingBulkEnabled = it },
             viewMode = viewMode,
@@ -667,7 +665,7 @@ internal fun LibraryMods(ui: LauncherUi) {
         val freshLocal = mods.find { it.optString("id") == activeTarget.localMod?.optString("id") } ?: activeTarget.localMod
         ModDetailSheet(
             ui = ui,
-            target = activeTarget.copy(localMod = freshLocal),
+            target = activeTarget.copy(localMod = freshLocal, updateMatch = matches[freshLocal?.optString("id")]),
             onToggleEnabled = { modId, next -> enable(listOf(modId), next) },
             onDeleted = { detailTarget = null },
             onClose = { detailTarget = null },
