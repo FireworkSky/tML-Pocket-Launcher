@@ -323,11 +323,12 @@ internal static partial class MobileJoystickInput
 		&& !Main.playerInventory
 		&& Main.myPlayer >= 0 && Main.myPlayer < Main.maxPlayers
 		&& Main.LocalPlayer is { selectedItem: 58 } p
-		&& ReferenceEquals(Main.mouseItem, p.inventory[58])
+		&& p.inventory[58] is { IsAir: false } slot58
+		&& slot58.type == Main.mouseItem.type
 		&& Main.mouseItem.ModItem != null;
 	internal static bool MouseItemBlocksWorld => !Main.mouseItem.IsAir && !HasHeldOnlyMouseItem;
 	internal static bool CanUseWorldItem => EnabledThisFrame && !Main.mapFullscreen && !Main.ingameOptionsWindow
-		&& !Main.inFancyUI && !MobileChatSystem.IsOpen && !Main.drawingPlayerChat
+		&& !Main.inFancyUI && (!Main.drawingPlayerChat || MobileChatSystem.IsOpen)
 		&& (!ShowNpcControls || !MouseItemBlocksWorld)
 		&& (Main.playerInventory ? (InventoryGameplayControls || ShowNpcControls) && MobileInventorySystem.AllowsWorldItem : !MouseItemBlocksWorld);
 
@@ -347,6 +348,8 @@ internal static partial class MobileJoystickInput
 		precisionAimFinger = gridFinger = int.MinValue;
 		gameplayUseWasDown = false;
 		synthesizedWorldMouseLeft = false;
+		mirroredWorldMouseLeft = false;
+		lastHotbarSlot = -1;
 		heldWheelDirection = 0;
 		MobileMouseButtons.Reset();
 		MobileDashInput.Reset();
@@ -501,7 +504,7 @@ internal static partial class MobileJoystickInput
 			pendingGrappleDirection = null;
 			grappleContactThisFrame = int.MinValue;
 			radialsByContact.Clear();
-			if (Main.hasFocus && config?.EnableMobileControls == true && (config.UseMobileInventory && Main.playerInventory || MobileChatSystem.IsOpen || Main.drawingPlayerChat) && !Main.gameMenu && !Main.dedServ && !Main.ingameOptionsWindow && !Main.inFancyUI)
+			if (Main.hasFocus && config?.EnableMobileControls == true && (MobileInventorySystem.Active || MobileChatSystem.Enabled && (MobileChatSystem.IsOpen || Main.drawingPlayerChat)) && !Main.gameMenu && !Main.dedServ && !Main.ingameOptionsWindow && !Main.inFancyUI)
 				ReadTouchContacts(config);
 			else {
 				mouseWasDown = false;
@@ -521,6 +524,11 @@ internal static partial class MobileJoystickInput
 			aimStickMode = AimStickMode.LeftClick;
 		}
 		Layout = CreateLayout(config);
+		if (Main.myPlayer >= 0 && Main.myPlayer < Main.maxPlayers) {
+			Player local = Main.LocalPlayer;
+			if ((uint)local.selectedItem < 50) lastHotbarSlot = local.selectedItem;
+			else if (HasHeldOnlyMouseItem && (uint)lastHotbarSlot < 50) local.oldSelectItem = lastHotbarSlot;
+		}
 		ReadTouchContacts(config);
 		bool buffTouch = MobileResourceLayoutSystem.ReadBuffTouches(Contacts);
 		CaptureButtons();
@@ -629,7 +637,8 @@ internal static partial class MobileJoystickInput
 		if (MobileExternalUiSystem.CreateWandUiAt(contact.Position) != null) return true;
 		if (MobileExternalUiSystem.HitsModPopup(contact.Position)) return false;
 		var layout = CreateLayout(config);
-		if (!MobileInventorySystem.HotbarDetailsContains(contact.Position) && !MobileChatSystem.IsOpen && !Main.drawingPlayerChat
+		if (!MobileInventorySystem.HotbarDetailsContains(contact.Position) && (!Main.drawingPlayerChat || MobileChatSystem.IsOpen)
+			&& !MobileChatSystem.BlocksControl(contact.Position)
 			&& TopButtonAt(contact.Position, layout) is { } button)
 			return !pointerControlsOnly || InventoryGameplayControls || ShowNpcControls
 				|| button.Launcher?.Type == "touchpad" || WheelAction(button).HasValue;
@@ -689,13 +698,13 @@ internal static partial class MobileJoystickInput
 	internal static bool InventoryGameplayControls => Main.playerInventory && Main.LocalPlayer.talkNPC < 0 && CanShowPanelControls;
 
 	internal static bool ShowNpcControls => !Main.gameMenu && Main.hasFocus && Main.LocalPlayer.talkNPC >= 0
-		&& !AutoHiddenForKeyboardMouse && CanShowPanelControls;
+		&& CanShowPanelControls;
 
 	private static bool CanShowPanelControls => !Main.gameMenu && !Main.hideUI
 		&& !Main.mapFullscreen && !Main.ingameOptionsWindow && !Main.inFancyUI && !Main.editChest && !Main.editSign
 		&& !Main.hairWindow && !Main.CreativeMenu.Enabled && !Main.LocalPlayer.creativeInterface
 		&& (!Main.LocalPlayer.tileEntityAnchor.InUse || MobileInventorySystem.Active)
-		&& !Main.LocalPlayer.dead && !Main.LocalPlayer.ghost && !PlayerInput.UsingGamepad
+		&& !Main.LocalPlayer.dead && !Main.LocalPlayer.ghost && !PlayerInput.UsingGamepad && !AutoHiddenForKeyboardMouse
 		&& !MobileMenuSystem.EditingInterfaceLayout && !MobileMenuSystem.EditingCustomControls
 		&& MobileJoystickConfig.Instance?.EnableMobileControls == true;
 
@@ -747,9 +756,16 @@ internal static partial class MobileJoystickInput
 			for (int i = 0; i < MobileHotbarLayout.SlotCount; i++) {
 				Rectangle slot = hotbar.GetSlot(i);
 				if (!slot.Contains(contact.Position.ToPoint())) continue;
+				if (HasHeldOnlyMouseItem) {
+					// Pre-select the post-suit hotbar slot without knocking HeldOnlyItem off slot 58.
+					lastHotbarSlot = player.oldSelectItem = i;
+					HasAnyControlTouch = true;
+					break;
+				}
 				if (player.selectedItem != i || contact.State == TouchLocationState.Pressed)
 					MobileInventorySystem.CloseHotbarDetails();
 				player.selectedItem = i;
+				lastHotbarSlot = i;
 				HasAnyControlTouch = true;
 				Item item = player.inventory[i];
 				if (contact.State == TouchLocationState.Pressed) {
@@ -1229,7 +1245,9 @@ internal static partial class MobileJoystickInput
 		return false;
 	}
 
-    private static bool synthesizedWorldMouseLeft;
+	private static bool synthesizedWorldMouseLeft;
+	private static bool mirroredWorldMouseLeft;
+	private static int lastHotbarSlot = -1;
 
     internal static void ClearSynthesizedWorldMouseLeft()
     {
@@ -1247,7 +1265,8 @@ internal static partial class MobileJoystickInput
         bool use = CanUseWorldItem && (!MobileWorldInteraction.UsesRightTrigger || MobileWorldInteraction.ControlMouseChord)
             && (MobileWorldInteraction.DirectUseHeld || MobileInventorySystem.WorldLeftUseHeld || ItemUseControlHeld);
         bool canMirrorMouseLeft = !Main.playerInventory && !Main.gameMenu && !Main.inFancyUI && !Main.mapFullscreen
-            && !Main.drawingPlayerChat && !MobileChatSystem.IsOpen && !HasExternalUiTouch
+            && (!Main.drawingPlayerChat || MobileChatSystem.IsOpen) && !HasExternalUiTouch
+            && !MobileChatSystem.BlocksControl(new Vector2(Main.mouseX, Main.mouseY))
             && !MobileExternalUiSystem.BlocksInventory(new Vector2(Main.mouseX, Main.mouseY));
         if (use) {
             PlayerInput.Triggers.Current.MouseLeft = true;
@@ -1257,23 +1276,26 @@ internal static partial class MobileJoystickInput
                 Main.mouseLeft = true;
                 Main.mouseLeftRelease = !gameplayUseWasDown;
                 synthesizedWorldMouseLeft = true;
+                mirroredWorldMouseLeft = true;
             }
         }
         else if (gameplayUseWasDown && !PlayerInput.Triggers.Current.MouseLeft) {
             PlayerInput.Triggers.JustReleased.MouseLeft = true;
-            if (synthesizedWorldMouseLeft) {
+            if (synthesizedWorldMouseLeft || mirroredWorldMouseLeft) {
                 Main.mouseLeft = false;
                 Main.mouseLeftRelease = true;
                 synthesizedWorldMouseLeft = false;
+                mirroredWorldMouseLeft = false;
             }
         }
-        else if (synthesizedWorldMouseLeft) {
-            ClearSynthesizedWorldMouseLeft();
+        else {
+            mirroredWorldMouseLeft = false;
+            if (synthesizedWorldMouseLeft) ClearSynthesizedWorldMouseLeft();
         }
         gameplayUseWasDown = use;
         if (!EnabledThisFrame || Main.mapFullscreen) return;
         // CopyInto and mod ProcessTriggers run before SetControls. Expose stick direction there too.
-        if (!Main.drawingPlayerChat && !MobileChatSystem.IsOpen) {
+        if (!Main.drawingPlayerChat) {
             ApplyHeldTrigger("Left", JoystickVector.X < -.25f);
             ApplyHeldTrigger("Right", JoystickVector.X > .25f);
             ApplyHeldTrigger("Up", JoystickVector.Y < -.45f);
