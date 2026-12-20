@@ -7,6 +7,24 @@ using Terraria.GameInput;
 
 namespace MobileJoystick;
 
+internal readonly record struct MobileHotbarMode(MobileHotbarStyle Style, MobileHotbarOrientation PackOrientation)
+{
+	internal MobileHotbarOrientation Orientation => Style switch {
+		MobileHotbarStyle.Vertical => MobileHotbarOrientation.Vertical,
+		MobileHotbarStyle.Horizontal => MobileHotbarOrientation.Horizontal,
+		_ => PackOrientation
+	};
+
+	internal MobileInterfaceRegion Region => Style switch {
+		MobileHotbarStyle.Vertical => MobileInterfaceRegion.HotbarVertical,
+		MobileHotbarStyle.Horizontal => MobileInterfaceRegion.HotbarHorizontal,
+		_ => MobileInterfaceRegion.Hotbar
+	};
+
+	internal MobileInterfaceRegionLayout Placement(MobileInterfaceLayoutProfile profile) =>
+		profile?.Has(Region) == true ? profile.Get(Region) : null;
+}
+
 internal readonly struct MobileHotbarLayout
 {
 	public const int SlotCount = 10;
@@ -18,7 +36,7 @@ internal readonly struct MobileHotbarLayout
 	private readonly bool hasInventory, hasSettings;
 
 	public MobileHotbarLayout(float scale, int slotSize, int padding, int startX, int startY, int sideButtonSize,
-		MobileInterfaceLayoutProfile profile = null, int width = 0, int height = 0,
+		MobileInterfaceRegionLayout placement = null, int width = 0, int height = 0,
 		Rectangle? usableBoundsOverride = null, MobileHotbarOrientation orientation = MobileHotbarOrientation.Vertical,
 		bool hasInventory = true, bool hasSettings = true)
 	{
@@ -38,8 +56,8 @@ internal readonly struct MobileHotbarLayout
 		int settingsY = orientation == MobileHotbarOrientation.Horizontal ? lastSlot.Bottom + padding : lastSlot.Bottom - sideButtonSize;
 		settingsBounds = new Rectangle(left, settingsY, sideButtonSize, sideButtonSize);
 		defaultBounds = Rectangle.Union(Rectangle.Union(inventoryBounds, settingsBounds), lastSlot);
-		(groupCenter, groupScale) = profile?.Has(MobileInterfaceRegion.Hotbar) == true
-			? MobileInterfaceLayoutProfile.Placement(profile.Get(MobileInterfaceRegion.Hotbar), defaultBounds, viewport,
+		(groupCenter, groupScale) = placement != null
+			? MobileInterfaceLayoutProfile.Placement(placement, defaultBounds, viewport,
 				usableBoundsOverride ?? viewport)
 			: (BaseCenter, 1f);
 	}
@@ -118,7 +136,9 @@ internal static class MobileJoystickLayout
 	internal static MobileHotbarLayout CreateHotbarLayout(MobileJoystickConfig config, int width, int height,
 		bool applyInterfaceLayout, MobileInterfaceLayoutProfile profileOverride, Rectangle? usableBoundsOverride, MobileCustomPreset preset = null)
 	{
-		bool horizontal = config?.HotbarOrientation == MobileHotbarOrientation.Horizontal;
+		var mode = config?.HotbarMode ?? default;
+		bool horizontal = mode.Orientation == MobileHotbarOrientation.Horizontal;
+		var profile = profileOverride ?? MobileMenuSystem.InterfaceLayoutDraft ?? config?.InterfaceLayout;
 		float fit = horizontal ? Math.Min(width / 590f, height / 110f) : width / 166f;
 		float scale = Math.Min(GetHudScale(width, height), fit);
 		int slotSize = Math.Max(16, (int)(50f * scale));
@@ -135,9 +155,9 @@ internal static class MobileJoystickLayout
 		startX = Math.Clamp(startX, edge + sideButtonSize + padding,
 			Math.Max(edge + sideButtonSize + padding, width - edge - columns * (slotSize + padding) + padding));
 		return new MobileHotbarLayout(scale, slotSize, padding, startX, startY, sideButtonSize,
-			applyInterfaceLayout ? profileOverride ?? MobileMenuSystem.InterfaceLayoutDraft ?? config?.InterfaceLayout : null, width, height,
+			applyInterfaceLayout ? mode.Placement(profile) : null, width, height,
 			usableBoundsOverride,
-			config?.HotbarOrientation ?? MobileHotbarOrientation.Vertical, !useCustomButtons || inventory != null, !useCustomButtons || settings != null);
+			mode.Orientation, !useCustomButtons || inventory != null, !useCustomButtons || settings != null);
 	}
 
 	private static (MobileCustomControl Inventory, MobileCustomControl Settings) FindHotbarButtons(MobileCustomPreset preset)
@@ -187,7 +207,7 @@ internal static class MobileJoystickLayout
 	private readonly record struct ControlsLayoutKey(MobileJoystickConfig Config, int Width, int Height, MobileCustomPreset Preset,
 		List<MobileCustomControl> PresetControls, bool PresetUsesMobilePositions, int PresetControlCount, float ControlScale, int EdgePadding,
 		float LeftOffsetX, float LeftOffsetY, float RightOffsetX, float RightOffsetY, MobileControlLayoutMode Mode, bool ShowTopButtons,
-		bool ShowModHotkeyWheel, int ModWheelCount, MobileHotbarOrientation Orientation, float UiScaleWanted, float ToolbarY,
+		bool ShowModHotkeyWheel, int ModWheelCount, MobileHotbarMode Hotbar, float UiScaleWanted, float ToolbarY,
 		MobileInterfaceLayoutProfile Profile, int ProfileVersion, bool OverlayButtons);
 
 	private static bool hasCachedControlsLayout;
@@ -213,7 +233,7 @@ internal static class MobileJoystickLayout
 			config?.ControlScale ?? 1.8f, config?.EdgePadding ?? 18,
 			active?.LeftStickOffsetX ?? 0f, active?.LeftStickOffsetY ?? 0f, active?.RightStickOffsetX ?? 0f, active?.RightStickOffsetY ?? 0f,
 			config?.ControlLayout ?? default, config?.ShowTopButtons ?? false, config?.ShowModHotkeyWheel ?? false, MobileModKeybinds.WheelSignature,
-			config?.HotbarOrientation ?? MobileHotbarOrientation.Vertical,
+			config?.HotbarMode ?? default,
 			Main.UIScaleWanted, MobileResourceLayoutSystem.ToolbarCenterY(width, height), profile, profile?.Version ?? 0,
 			includeOverlayControls && OverlayMapVisible);
 		if (hasCachedControlsLayout && key.Equals(cachedControlsLayoutKey)) return cachedControlsLayout;
@@ -323,6 +343,30 @@ internal static class MobileJoystickLayout
 			}
 		}
 
+		// Keep each built-in stick and its buttons together. Individually placed controls
+		// use CreateCustomControlsLayout and saved hotbar positions always win.
+		var profile = MobileMenuSystem.InterfaceLayoutDraft ?? config.InterfaceLayout;
+		if (profile?.Has(config.HotbarMode.Region) != true) {
+			var bar = hotbar.Bounds;
+			int gap = Math.Max(2, (int)MathF.Ceiling(3 * scale));
+			int left = 0, right = 0;
+			foreach (var button in buttons) {
+				if (button.PartOfHotbar || !button.Bounds.Intersects(bar)) continue;
+				ref int delta = ref (button.Center.X < width * .5f ? ref left : ref right);
+				delta = Math.Max(delta, bar.Bottom + gap - button.Bounds.Top);
+			}
+			if (left != 0 || right != 0) {
+				left = Math.Min(left, (int)(height - move.Y - 104 * scale));
+				right = Math.Min(right, (int)(height - attack.Y - 104 * scale));
+				move.Y += left;
+				attack.Y += right;
+				for (int i = 0; i < buttons.Count; i++) {
+					var button = buttons[i];
+					if (!button.PartOfHotbar)
+						buttons[i] = button with { Center = button.Center + new Vector2(0, button.Center.X < width * .5f ? left : right) };
+				}
+			}
+		}
 		buttons.Add(CreatePerformanceButton(config, width, height));
 		if (config.ShowTopButtons) {
 			for (int i = 0; i < 3; i++) {

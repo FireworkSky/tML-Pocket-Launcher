@@ -77,8 +77,8 @@ public partial class MobileResourceLayoutSystem : MobileSystem
 	}
 
 	private readonly record struct ToolbarKey(MobileJoystickConfig Config, int Width, int Height, bool Overlay, float UiScaleWanted,
-		float ControlScale, int EdgePadding, MobileControlLayoutMode Mode, bool ShowTopButtons, MobileHotbarOrientation Orientation,
-		MobileInterfaceLayoutProfile Profile, int ProfileVersion, MobileCustomPreset Preset, int PresetControlCount);
+		float ControlScale, int EdgePadding, MobileControlLayoutMode Mode, bool ShowTopButtons, MobileHotbarMode Hotbar,
+		MobileInterfaceLayoutProfile Profile, int ProfileVersion, MobileCustomPreset Preset, int PresetControlCount, float ToolbarY);
 	private static bool hasCachedToolbar;
 	private static ToolbarKey cachedToolbarKey;
 	private readonly record struct ToolbarGeometry(Rectangle Bounds, Rectangle TopRow, Rectangle AlphaDown, Rectangle AlphaUp);
@@ -94,8 +94,8 @@ public partial class MobileResourceLayoutSystem : MobileSystem
 		var preset = MobileJoystickLayout.GetCustomPreset(config);
 		var key = new ToolbarKey(config, width, height, overlay, Main.UIScaleWanted, config?.ControlScale ?? 1.8f,
 			config?.EdgePadding ?? 18, config?.ControlLayout ?? default, config?.ShowTopButtons ?? false,
-			config?.HotbarOrientation ?? MobileHotbarOrientation.Vertical, profile, profile?.Version ?? 0,
-			preset, preset?.Controls?.Count ?? 0);
+			config?.HotbarMode ?? default, profile, profile?.Version ?? 0,
+			preset, preset?.Controls?.Count ?? 0, ToolbarCenterY(width, height));
 		if (hasCachedToolbar && key.Equals(cachedToolbarKey) && !MobileMenuSystem.DrawingEditorHud && !MobileMenuSystem.EditingCustomControls) {
 			return cachedToolbar;
 		}
@@ -243,7 +243,7 @@ public partial class MobileResourceLayoutSystem : MobileSystem
 	private readonly record struct MeterKey(int Width, int Height, bool Inventory, float Ui,
 		MobileInterfaceLayoutProfile Profile, int ProfileVersion, bool VanillaMap, Rectangle Map, bool OverlayVisible,
 		string ActiveSetKey, int LifeMax, int LifeMax2, int ManaMax, int ManaMax2,
-		MobileHotbarOrientation Orientation, int EdgePadding, float ControlScale, bool ShowTopButtons, bool HorizontalHook);
+		MobileHotbarMode Hotbar, int EdgePadding, float ControlScale, bool ShowTopButtons, bool HorizontalHook);
 	private static MeterKey? meterKey;
 	private static MeterGeometry? cachedLife, cachedMana;
 	private static ReLogic.Content.Asset<Texture2D> fancyHeartSingle, fancyHeartRight, fancyHeartLeft;
@@ -259,7 +259,7 @@ public partial class MobileResourceLayoutSystem : MobileSystem
 			profile, profile?.Version ?? 0, vanillaMap, vanillaMap ? MapObstacle(width, height) : Rectangle.Empty,
 			MobileJoystickLayout.OverlayMapVisible, setKey,
 			player?.statLifeMax ?? 0, player?.statLifeMax2 ?? 0, player?.statManaMax ?? 0, player?.statManaMax2 ?? 0,
-			config?.HotbarOrientation ?? MobileHotbarOrientation.Vertical, config?.EdgePadding ?? 18,
+			config?.HotbarMode ?? default, config?.EdgePadding ?? 18,
 			config?.ControlScale ?? 1.8f, config?.ShowTopButtons ?? false, horizontalHookAvailable);
 		ref var cached = ref (region == MobileInterfaceRegion.Life ? ref cachedLife : ref cachedMana);
 		if (meterKey != key || MobileMenuSystem.DrawingEditorHud || MobileMenuSystem.EditingCustomControls) {

@@ -1,5 +1,7 @@
 """Check packaged touch artwork and the JNI export used during GameActivity startup."""
+import base64
 import json
+import re
 import struct
 import sys
 import zipfile
@@ -23,6 +25,22 @@ def exports(data, symbol):
     return False
 
 
+def valid_operation(op):
+    if len(op) != 5:
+        return False
+    if op[0] == 'svgPath':
+        return isinstance(op[1], str) and bool(op[1])
+    if op[0] != 'pixels':
+        return False
+    # TouchDrawings.draw reads a byte per pixel and an Android colour palette.
+    _, w, h, palette, data = op
+    if not (isinstance(w, int) and isinstance(h, int) and w > 0 and h > 0
+            and 1 <= len(palette) <= 256 and all(re.fullmatch(r'#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?', c) for c in palette)):
+        return False
+    indices = base64.b64decode(data, validate=True)
+    return len(indices) == w * h and max(indices) < len(palette)
+
+
 def check(path):
     with zipfile.ZipFile(path) as apk:
         bridge = b'Java_app_com_tmlpocket_core_platform_NativeCoreClr_nativeRegisterBridgeActivity'
@@ -37,7 +55,21 @@ def check(path):
         if not set(aliases.values()) <= sprites.keys() or 'MobileMenu/Missing' not in extras:
             raise ValueError('Invalid PE sprite alias or missing PE placeholder')
         pe = sprites.keys() | extras.keys() | aliases.keys()
-        missing = {name.replace('MenuChrome/', 'MobileMenu/') for name in drawings} - pe
+        # MobileControlArtPreview and RadialArtwork explicitly use these layers only
+        # with drawn textures. PE uses its native composite icons and radial menu.
+        drawn_only = {'ControlInsets/QuickPotions', 'ControlInsets/ZoomPair', 'Radial/Dial', 'Radial/Hub',
+                      'Radial/Divider'} | {f'Radial/Focus{i}' for i in range(4, 13)}
+        if not drawn_only <= drawings.keys():
+            raise ValueError(f'Missing drawn control layers: {sorted(drawn_only - drawings.keys())}')
+        # PC-only menu variants share a base asset with a gameplay control.
+        # Both the base asset and the PE equivalent must remain available.
+        for name, recipe in drawings.items():
+            if name.startswith('MenuIcons/'):
+                base = name[len('MenuIcons/'):]
+                if base not in drawings or base not in pe or drawings[base] == recipe:
+                    raise ValueError(f'Invalid menu variant for {base}')
+        missing = {name.replace('MenuChrome/', 'MobileMenu/') for name in drawings
+                   if not name.startswith('MenuIcons/')} - pe - drawn_only
         if missing:
             raise ValueError(f'No PE mapping for {sorted(missing)}')
         controls = json.loads(apk.read('assets/mobile-controls/control-textures.json'))['textures']
@@ -46,7 +78,7 @@ def check(path):
             if name not in pe or name not in drawings:
                 raise ValueError(f'Control sprite unavailable in one interface: {name}')
         for name, (_, _, operations) in list(drawings.items()) + list(extras.items()):
-            if not operations or any(len(op) != 5 or op[0] != 'svgPath' or not isinstance(op[1], str) for op in operations):
+            if not operations or not all(valid_operation(op) for op in operations):
                 raise ValueError(f'Incompatible interface drawing recipe {name}')
 
 

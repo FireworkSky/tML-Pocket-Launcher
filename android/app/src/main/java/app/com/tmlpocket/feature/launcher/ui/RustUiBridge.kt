@@ -81,6 +81,7 @@ internal object RustUiBridge {
     @JvmStatic external fun nativeCreate(density: Float): Long
     @JvmStatic external fun nativeDestroy(handle: Long)
     @JvmStatic external fun nativeSetSurface(handle: Long, surface: Surface?): Boolean
+    @JvmStatic external fun nativeSetWallpaper(handle: Long, texture: Int, aspect: Float, matrix: FloatArray?): Boolean
     @JvmStatic external fun nativeResize(handle: Long, width: Int, height: Int, density: Float)
     @JvmStatic external fun nativeUploadIcon(handle: Long, iconId: Int, width: Int, height: Int, rgba: ByteArray)
     @JvmStatic external fun nativeUploadThumb(handle: Long, thumbId: Long, width: Int, height: Int, rgba: ByteArray)

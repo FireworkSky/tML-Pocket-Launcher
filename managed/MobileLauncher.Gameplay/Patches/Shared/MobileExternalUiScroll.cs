@@ -1,7 +1,7 @@
+using System.Collections.Generic;
 using System;
 using System.Reflection;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Input.Touch;
 using Terraria;
 using Terraria.GameContent.UI.Elements;
 using Terraria.GameInput;
@@ -48,7 +48,7 @@ public sealed partial class MobileExternalUiSystem
 			return;
 		}
 
-		TouchCollection touches = MobileTouchInput.GetState();
+		List<MobileTouchContact> touches = MobileTouchInput.GetState();
 		if (touches.Count == 0) {
 			foreignScrollFinger = -1;
 			foreignScrollBar = null;
@@ -61,16 +61,16 @@ public sealed partial class MobileExternalUiSystem
 			foreach (var touch in touches) {
 				if (touch.Id != foreignScrollFinger) continue;
 				found = true;
-				Vector2 pos = MobileJoystickInput.ScaleTouchPosition(touch.Position);
+				Vector2 pos = touch.Position;
 				UIElement root = foreignScrollBar;
 				while (root?.Parent != null) root = root.Parent;
 				bool attached = foreignScrollState != null && ReferenceEquals(root, foreignScrollState)
 					&& InputInterfaceFor(foreignScrollState) != null;
-				if (attached && touch.State != TouchLocationState.Invalid) {
+				if (attached && touch.State != TouchPhase.Invalid) {
 					ApplyForeignScrollbarDrag(pos);
 					SuppressWorldClickThrough();
 				}
-				if (!attached || touch.State is TouchLocationState.Invalid or TouchLocationState.Released) {
+				if (!attached || touch.State is TouchPhase.Invalid or TouchPhase.Released) {
 					foreignScrollFinger = -1;
 					foreignScrollBar = null;
 					foreignScrollState = null;
@@ -86,9 +86,9 @@ public sealed partial class MobileExternalUiSystem
 
 		if (foreignScrollFinger < 0 && !MobileModPopupTouch.Captured && (drawingInterfaces.Count > 0 || visibleInterfaces.Count > 0)) {
 			foreach (var touch in touches) {
-				if (touch.State != TouchLocationState.Pressed || MobileJoystickInput.ButtonOwnsContact(touch.Id) || MobileJoystickInput.IsStickFinger(touch.Id)
+				if (touch.State != TouchPhase.Pressed || MobileJoystickInput.ButtonOwnsContact(touch.Id) || MobileJoystickInput.IsStickFinger(touch.Id)
 					|| MobileInventorySystem.OwnsContact(touch.Id) || MobileNpcDialogSystem.OwnsContact(touch.Id)) continue;
-				Vector2 pos = MobileJoystickInput.ScaleTouchPosition(MobileTouchInput.UiPress(touch));
+				Vector2 pos = touch.Position;
 				if (!TryFindForeignScrollbar(pos, out UIScrollbar bar, out float scale, out var state)
 					|| MobileJoystickInput.StartsOnHudControl(touch)) continue;
 				if (!TryReadUiScrollbarMetrics(bar, out float viewPos, out float viewSize, out float maxViewSize, out Rectangle handleRect, includeHandleRect: true))
@@ -115,8 +115,8 @@ public sealed partial class MobileExternalUiSystem
 		// Protect Recipe Browser, Boss Checklist, Calamity, and other foreign mod UI panels
 		// from leaking touch taps into world weapon swings / item uses.
 		foreach (var touch in touches) {
-			if (touch.State == TouchLocationState.Invalid || MobileJoystickInput.ButtonOwnsContact(touch.Id) || MobileJoystickInput.IsStickFinger(touch.Id)) continue;
-			Vector2 pos = MobileJoystickInput.ScaleTouchPosition(touch.Position);
+			if (touch.State == TouchPhase.Invalid || MobileJoystickInput.ButtonOwnsContact(touch.Id) || MobileJoystickInput.IsStickFinger(touch.Id)) continue;
+			Vector2 pos = touch.Position;
 			if (BlocksInventory(pos) && !MobileJoystickInput.StartsOnHudControl(touch)) {
 				foreignPanelTouchActive = true;
 				if (Main.myPlayer >= 0 && Main.myPlayer < Main.maxPlayers) {

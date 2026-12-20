@@ -85,6 +85,11 @@ public partial class MobileInventorySystem
 	{
 		RecordHitArea(bounds);
 		if (DrawMaterialOverride(Main.spriteBatch, material, bounds, color)) return;
+		// Dim the stretched popup surfaces only. Individual slots and user PNGs keep their full colour.
+		if (PcUiPalette.Active) {
+			if (material == "Tool") color = color.MultiplyRGB(PcUiPalette.ToolPanelTint);
+			else if (material == "Slot") color = color.MultiplyRGB(PcUiPalette.ItemDetailsTint);
+		}
 		MobileMenuFrame.Draw(Main.spriteBatch, OriginalTexture(material) ?? TextureAssets.InventoryBack.Value,
 			bounds, color, layout.Scale, UiTextureAssets.UseMobileTextures ? 6 : 12);
 	}
@@ -111,13 +116,13 @@ public partial class MobileInventorySystem
 			&& CustomControlTextures.Draw(Main.spriteBatch, png, element.Bounds.Center.ToVector2(), element.Bounds.Size(), tint, stretch: true);
 	}
 
-	private void DrawPhoneSlot(Item item, int context, int index, InventoryElement element, bool locked = false, bool dragHighlight = false)
+	private void DrawPhoneSlot(Item item, int context, int index, InventoryElement element, bool locked = false, bool dragHighlight = false, bool dim = false)
 	{
 		Rectangle bounds = element;
 		bool selected = dragHighlight || context == ItemSlot.Context.InventoryItem && index == selectedSlot && !dragging && !magicDragging && !ContainerSelectionValid && !HasSelectedMagicSlot
 			|| context == ItemSlot.Context.ShopItem && index == selectedShopSlot;
 		string material = SlotMaterial(item, context, selected);
-		Color tint = locked ? Color.White * .22f : selected ? Color.White : Color.White * .86f;
+		Color tint = locked ? Color.White * .22f : dim ? Color.White * .32f : selected ? Color.White : Color.White * .86f;
 		if (!DrawElement(element, tint, material))
 			InventorySurface(bounds, material, tint, PackSlotBackground(context, index, material));
 		if (!item.IsAir) {
@@ -125,11 +130,12 @@ public partial class MobileInventorySystem
 			Main.inventoryScale *= .9f;
 			// ChatItem runs native item/stack drawing and mod callbacks without
 			// drawing a desktop background over the original phone frame.
-			MobileItemDrawing.DrawSlot(Main.spriteBatch, ref item, ItemSlot.Context.ChatItem, bounds.TopLeft() + bounds.Size() * .05f, locked ? Color.Gray : Color.White);
+			MobileItemDrawing.DrawSlot(Main.spriteBatch, ref item, ItemSlot.Context.ChatItem, bounds.TopLeft() + bounds.Size() * .05f,
+				locked ? Color.Gray : dim ? Color.White * .36f : Color.White);
 			return;
 		}
 		string placeholder = SlotPlaceholder(context, index);
-		if (placeholder != null) InventoryGlyph(placeholder, bounds, Color.White * (locked ? .12f : .3f), .68f);
+		if (placeholder != null) InventoryGlyph(placeholder, bounds, Color.White * (locked || dim ? .12f : .3f), .68f);
 	}
 
 	// The same mobile material can represent several different ItemSlot backgrounds.

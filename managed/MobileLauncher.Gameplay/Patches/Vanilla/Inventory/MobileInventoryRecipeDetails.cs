@@ -224,6 +224,7 @@ public partial class MobileInventorySystem
 	{
 		if (renderingHotbarDetails) return layout.HotbarDetails(recipeDetailsAnchor, hotbarDetailsGroup, width, height);
 		if (!itemDetailsSource.HasValue) return layout.RecipeDetails(recipeDetailsAnchor, width, height);
+		if (itemDetailsSource.Value.IsEquipment) return layout.EquipmentDetails(recipeDetailsAnchor, width, height);
 		Rectangle panel = layout.ItemDetails(recipeDetailsAnchor, width, height);
 		if (containerGrid.IsEmpty) return panel;
 
@@ -385,7 +386,16 @@ public partial class MobileInventorySystem
 		float header = 0f;
 		Rectangle panel = recipeDetailsBounds = DetailsBounds(cachedDetailDesiredWidth, cachedDetailContentHeight + padding * 2 + header, containerGrid);
 		drawnDetailBounds = panel;
-		InventoryFrame(panel, "Slot", (UiTextureAssets.UseMobileTextures ? new Color(90, 90, 140, 235) : Color.White * .92f) * opacity);
+		bool equipment = itemDetailsSource is { IsEquipment: true };
+		if (equipment) {
+			RecordHitArea(panel);
+			int edge = Math.Max(1, (int)MathF.Round(2 * layout.Scale));
+			InfoPlate(panel, (PcUiPalette.Active ? PcUiPalette.Outline : new Color(8, 19, 18)) * (.78f * opacity), edge * 3);
+			Rectangle fill = panel;
+			fill.Inflate(-edge, -edge);
+			InfoPlate(fill, (PcUiPalette.Active ? PcUiPalette.Panel : new Color(28, 58, 36)) * (.84f * opacity), edge * 2);
+		}
+		else InventoryFrame(panel, "Slot", (UiTextureAssets.UseMobileTextures ? new Color(90, 90, 140, 235) : Color.White * .92f) * opacity);
 
 		Rectangle oldClip = Main.instance.GraphicsDevice.ScissorRectangle;
 		Main.spriteBatch.End();
@@ -418,7 +428,10 @@ public partial class MobileInventorySystem
 			recipeDetailDrawables.Clear();
 			for (int i = 0; i < recipeDetailLines.Count; i++) {
 				TooltipLine tooltipLine = recipeDetailLines[i];
-				var drawable = new DrawableTooltipLine(tooltipLine, i, originX + (int)MathF.Round(padding / scale),
+				int lineX = equipment && panel.Right <= recipeDetailsAnchor.Left
+					? (int)MathF.Floor((panel.Right - padding - recipeDetailSizes[i].X) / scale)
+					: originX + (int)MathF.Round(padding / scale);
+				var drawable = new DrawableTooltipLine(tooltipLine, i, lineX,
 					(int)MathF.Round(y / scale), RecipeDetailColor(tooltipLine, item));
 				recipeDetailDrawables.Add(drawable);
 				int offset = 0;
@@ -494,7 +507,8 @@ public partial class MobileInventorySystem
 		Main.spriteBatch.Draw(TextureAssets.MagicPixel.Value, track, Color.Black * (.45f * opacity));
 		int thumb = Math.Min(track.Height, Math.Max(8, (int)(track.Height * track.Height / (track.Height + recipeDetailsMaxScroll))));
 		Main.spriteBatch.Draw(TextureAssets.MagicPixel.Value,
-			new Rectangle(track.X, track.Y + (int)((track.Height - thumb) * recipeDetailsScroll / recipeDetailsMaxScroll), track.Width, thumb), Color.LightSlateGray * opacity);
+			new Rectangle(track.X, track.Y + (int)((track.Height - thumb) * recipeDetailsScroll / recipeDetailsMaxScroll), track.Width, thumb),
+			(PcUiPalette.Active ? PcUiPalette.Trim : Color.LightSlateGray) * opacity);
 		return panel;
 	}
 

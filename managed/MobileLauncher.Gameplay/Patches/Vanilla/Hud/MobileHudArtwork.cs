@@ -179,7 +179,7 @@ internal static class MobileHudArtwork
 			var toolbar = Texture("Toolbar");
 			batch.Draw(toolbar, interior, DayToolbarSource(toolbar.Width, toolbar.Height), pressed ? tint * .75f : tint);
 		} else {
-			Panel(interior, tint.MultiplyRGB(pressed ? new Color(114, 163, 182) : new Color(77, 111, 132)));
+			Panel(interior, tint.MultiplyRGB(pressed ? new Color(77, 173, 188) : new Color(69, 144, 163)));
 		}
 	}
 
@@ -194,7 +194,8 @@ internal static class MobileHudArtwork
 	{
 		if (MobileInterfaceSkin.DrawPanel(Main.spriteBatch, bounds, color, name == "EmoteHeader")) return;
 		// Chat tabs stretch horizontally. Keep the square ruby clasp on the HUD buttons.
-		Texture2D texture = Texture(name == "Toolbar" && UiTextureAssets.UseCalamityTextures ? "EmoteSlot" : name);
+		Texture2D texture = name == "Toolbar" && PcUiPalette.Active ? MobileMenuFrame.MenuIcon("MobileHud/Toolbar")
+			: Texture(name == "Toolbar" && UiTextureAssets.UseCalamityTextures ? "EmoteSlot" : name);
 		// Corners follow the UI scale, never the stretched panel dimensions.
 		MobileMenuFrame.Draw(Main.spriteBatch, texture, bounds, color, scale, 10);
 	}

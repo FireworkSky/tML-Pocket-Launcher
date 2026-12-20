@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Input.Touch;
 using Terraria;
 using Terraria.GameInput;
 
@@ -12,9 +11,9 @@ internal static class MobileTrackpad
     private const int NoContact = -1;
     private const int TapMilliseconds = 350;
     private const int DoubleTapMilliseconds = 280;
-    internal static readonly TouchCollection EmptyContacts = new(Array.Empty<TouchLocation>());
+    internal static readonly List<MobileTouchContact> EmptyContacts = new();
     private static readonly Dictionary<int, bool> directControls = new();
-    private static readonly List<TouchLocation> controlSamples = new();
+    private static readonly List<MobileTouchContact> controlSamples = new();
     private static readonly List<int> expiredContacts = new();
     private static readonly HashSet<int> switchingContacts = new();
     private static readonly List<MobileTouchContact> pinchContacts = new();
@@ -40,15 +39,15 @@ internal static class MobileTrackpad
     internal static bool WantsTapMouse => Main.hasFocus && (Main.gameMenu || Main.inFancyUI)
         && MobileJoystickConfig.Instance is { EnableTouchInput: true } && (!Enabled || DirectModPage)
         && !MobileMenuSystem.UsesDirectEditorTouch && switchingContacts.Count == 0;
-    internal static TouchCollection ControlContacts { get; private set; } = EmptyContacts;
+    internal static List<MobileTouchContact> ControlContacts { get; private set; } = EmptyContacts;
     internal static IReadOnlyList<MobileTouchContact> PinchContacts => pinchContacts;
     internal static void CancelMapPress() => mapPressEligible = false;
-    private static Vector2 Bounds => new(Math.Max(1, TouchPanel.DisplayWidth), Math.Max(1, TouchPanel.DisplayHeight));
-    internal static Vector2 ScreenPosition => MobileJoystickInput.ScaleTouchPosition(cursor * (Bounds - Vector2.One));
+    private static Vector2 Bounds => MobileTouchInput.Bounds;
+    internal static Vector2 ScreenPosition => cursor * (Bounds - Vector2.One);
 
     internal static void SetScreenPosition(Vector2 position)
     {
-        var screen = MobileJoystickInput.ScaleTouchPosition(Bounds - Vector2.One);
+        var screen = Bounds - Vector2.One;
         cursor = Vector2.Clamp(position / Vector2.Max(screen, Vector2.One), Vector2.Zero, Vector2.One);
     }
 
@@ -91,14 +90,14 @@ internal static class MobileTrackpad
             var directTouches = MobileTouchInput.GetState();
             // Keep the release reserved across repeated polls of the same sample.
             pointerControlFingers.RemoveWhere(id => !ContainsContact(directTouches, id));
-            TouchLocation? otherTouch = null;
+            MobileTouchContact? otherTouch = null;
             foreach (var touch in directTouches) {
-                if (touch.State == TouchLocationState.Pressed && MobileJoystickInput.StartsOnDirectControl(touch, pointerControlsOnly: true)) {
+                if (touch.State == TouchPhase.Pressed && MobileJoystickInput.StartsOnDirectControl(touch, pointerControlsOnly: true)) {
                     pointerControlFingers.Add(touch.Id);
                     parkDirectPointer = true;
                 }
                 if (pointerControlFingers.Contains(touch.Id)) continue;
-                if (touch.Id == directPointerFinger || !otherTouch.HasValue && touch.State == TouchLocationState.Pressed
+                if (touch.Id == directPointerFinger || !otherTouch.HasValue && touch.State == TouchPhase.Pressed
                     && !MobileJoystickInput.StartsOnDirectControl(touch)) otherTouch = touch;
             }
             if (MobileTouchInput.UsingKeyboardMouse || PlayerInput.UsingGamepad) parkDirectPointer = false;
@@ -106,8 +105,8 @@ internal static class MobileTrackpad
                 if (InputDeviceHud.CapturedThisSample || pointerControlFingers.Count != 0 || other.Id == directPointerFinger) {
                     // Keep the UI finger independent of the wheel finger.
                     directPointerFinger = other.Id;
-                    SetScreenPosition(MobileJoystickInput.ScaleTouchPosition(other.Position));
-                    return (other.Position, other.State is TouchLocationState.Pressed or TouchLocationState.Moved);
+                    SetScreenPosition(other.Position);
+                    return (other.Position, other.State is TouchPhase.Pressed or TouchPhase.Moved);
                 }
                 parkDirectPointer = false;
             }
@@ -131,7 +130,7 @@ internal static class MobileTrackpad
             return Enabled && !PlayerInput.UsingGamepad ? (cursor * (Bounds - Vector2.One), false) : directMouse;
         }
 
-        TouchCollection touches = MobileTouchInput.GetState();
+        List<MobileTouchContact> touches = MobileTouchInput.GetState();
         if (PlayerInput.UsingGamepad && touches.Count == 0) {
             ClearGesture();
             return null;
@@ -139,7 +138,7 @@ internal static class MobileTrackpad
         if (!active) {
             // Suppress carried-over contacts, but hit-test fresh presses normally.
             foreach (var touch in touches)
-                if (touch.State != TouchLocationState.Pressed)
+                if (touch.State != TouchPhase.Pressed)
                     directControls[touch.Id] = false;
             active = true;
         }
@@ -147,33 +146,32 @@ internal static class MobileTrackpad
         controlSamples.Clear();
         pinchContacts.Clear();
         pressed = false;
-        TouchLocation selected = default;
+        MobileTouchContact selected = default;
         var config = MobileJoystickConfig.Instance;
         bool canPinch = config.EnableTouchInput && MobileJoystickInput.ShouldUseControls(config)
             && (Main.mapFullscreen || config.EnablePinchZoom && !Main.playerInventory && !MobileChatSystem.IsOpen);
         Vector2 bounds = Bounds;
         long now = Environment.TickCount64;
         int previousFinger = fingerId;
-        TouchLocation? nextPress = null;
+        MobileTouchContact? nextPress = null;
         int activeContacts = 0;
         foreach (var touch in touches) {
-            bool down = touch.State is TouchLocationState.Pressed or TouchLocationState.Moved;
+            bool down = touch.State is TouchPhase.Pressed or TouchPhase.Moved;
             if (down) activeContacts++;
             if (!directControls.TryGetValue(touch.Id, out bool direct) && down) {
-                direct = MobileExternalUiSystem.HitsModPopup(MobileJoystickInput.ScaleTouchPosition(touch.Position))
-                    || MobileJoystickInput.StartsOnDirectControl(touch)
-                    || MobileJoystickInput.AimOnlyWorld && Main.LocalPlayer.talkNPC < 0 && !MobileExternalUiSystem.BlocksInventory(MobileJoystickInput.ScaleTouchPosition(touch.Position))
-                    && !MobileChatSystem.BlocksControl(MobileJoystickInput.ScaleTouchPosition(touch.Position));
+                direct = MobileJoystickInput.StartsOnDirectControl(touch)
+                    || MobileJoystickInput.AimOnlyWorld && Main.LocalPlayer.talkNPC < 0 && !MobileExternalUiSystem.BlocksInventory(touch.Position)
+                    && !MobileChatSystem.BlocksControl(touch.Position);
                 directControls[touch.Id] = direct;
                 if (!direct) {
                     if (previousFinger == NoContact && fingerId == NoContact) BeginGesture(touch, now);
-                    else if (previousFinger != NoContact && touch.State == TouchLocationState.Pressed)
+                    else if (previousFinger != NoContact && touch.State == TouchPhase.Pressed)
                         nextPress ??= touch;
                 }
             }
             if (direct) controlSamples.Add(touch);
             else if (canPinch && down)
-                pinchContacts.Add(new MobileTouchContact(touch.Id, MobileJoystickInput.ScaleTouchPosition(touch.Position), touch.State));
+                pinchContacts.Add(new MobileTouchContact(touch.Id, touch.Position, touch.State));
             if (!down) directControls.Remove(touch.Id);
             if (touch.Id == fingerId) selected = touch;
         }
@@ -184,7 +182,7 @@ internal static class MobileTrackpad
             fingerId = NoContact;
             lastTapAt = -DoubleTapMilliseconds - 1;
         }
-        else if (selected.State != TouchLocationState.Invalid) {
+        else if (selected.State != TouchPhase.Invalid) {
             float slop = Math.Max(4f, Math.Min(bounds.X, bounds.Y) * .008f);
             moved |= Vector2.DistanceSquared(selected.Position, fingerStart) >= slop * slop;
             if (moved || dragging) {
@@ -198,7 +196,7 @@ internal static class MobileTrackpad
                 MobileJoystickInput.QueueMapPress(ScreenPosition, longPress: true);
                 mapPressEligible = false;
             }
-            if (selected.State != TouchLocationState.Released) pressed = dragging;
+            if (selected.State != TouchPhase.Released) pressed = dragging;
             else {
                 pressed = !moved && !dragging && elapsed <= TapMilliseconds;
                 if (pressed) {
@@ -219,9 +217,9 @@ internal static class MobileTrackpad
         // A trackpad tap happens at the cursor, independently of the finger that moved it.
         // Capture the target on the down edge so a world drag crossing a shortcut stays a world drag.
         Vector2 cursorPosition = cursor * (bounds - Vector2.One);
-        var cursorState = !pressed ? TouchLocationState.Released
-            : cursorButtonDown ? TouchLocationState.Moved : TouchLocationState.Pressed;
-        var cursorContact = new TouchLocation(CursorContact, cursorState, cursorPosition);
+        var cursorState = !pressed ? TouchPhase.Released
+            : cursorButtonDown ? TouchPhase.Moved : TouchPhase.Pressed;
+        var cursorContact = new MobileTouchContact(CursorContact, cursorPosition, cursorState);
         if (pressed && !cursorButtonDown)
             cursorOwnsControl = MobileJoystickInput.StartsOnDirectControl(cursorContact);
         cursorButtonDown = pressed;
@@ -236,11 +234,11 @@ internal static class MobileTrackpad
         foreach (int id in directControls.Keys)
             if (!ContainsContact(touches, id)) expiredContacts.Add(id);
         foreach (int id in expiredContacts) directControls.Remove(id);
-        ControlContacts = controlSamples.Count == 0 ? EmptyContacts : new TouchCollection(controlSamples.ToArray());
+        ControlContacts = controlSamples.Count == 0 ? EmptyContacts : controlSamples;
         return (cursorPosition, pressed);
     }
 
-    private static void BeginGesture(TouchLocation touch, long now)
+    private static void BeginGesture(MobileTouchContact touch, long now)
     {
         fingerId = touch.Id;
         lastFinger = fingerStart = touch.Position;
@@ -252,17 +250,17 @@ internal static class MobileTrackpad
         lastTapAt = -DoubleTapMilliseconds - 1;
     }
 
-    private static bool ContainsContact(TouchCollection touches, int id)
+    private static bool ContainsContact(List<MobileTouchContact> touches, int id)
     {
         foreach (var touch in touches)
             if (touch.Id == id) return true;
         return false;
     }
 
-    private static bool ContainsActiveContact(TouchCollection touches, int id)
+    private static bool ContainsActiveContact(List<MobileTouchContact> touches, int id)
     {
         foreach (var touch in touches)
-            if (touch.Id == id && touch.State is TouchLocationState.Pressed or TouchLocationState.Moved) return true;
+            if (touch.Id == id && touch.State is TouchPhase.Pressed or TouchPhase.Moved) return true;
         return false;
     }
 
@@ -270,7 +268,7 @@ internal static class MobileTrackpad
     {
         // Keep the finger that switched off the trackpad from becoming a click.
         foreach (var touch in MobileTouchInput.GetState())
-            if (touch.State is TouchLocationState.Pressed or TouchLocationState.Moved) switchingContacts.Add(touch.Id);
+            if (touch.State is TouchPhase.Pressed or TouchPhase.Moved) switchingContacts.Add(touch.Id);
     }
 
     private static void ClearGesture()

@@ -3,7 +3,6 @@
 import { Tile, clear, ramp } from './pixel-tile.mjs';
 import { icon } from './touch-glyphs.mjs';
 
-const frost=ramp('142035 2b4862 4e829e 80b8ca b5e0df e1f4e2');
 const bronze=ramp('260f20 5c2630 96442e c97a31 f1b54b ffe39a');
 const mist=ramp('221629 493248 77556a af8584 e0baa1 fce4bd');
 const tide=ramp('152442 164d65 197e8a 29aea7 60dcbe c6f5d5');
@@ -36,13 +35,16 @@ const inventorySymbols={
 const categories=['hat','chair','shield','heal','crystal','tools','blocks','misc','ring','grid','sword','helmet'];
 const shared=new Set(['bag','hook','mount','gear','star','trash','ruler','search','pvp','sort','stack','heal','aim','jump','move']);
 
-export function interfaceSymbol(group,key,red) {
+export function interfaceSymbolName(group,key) {
   let name;
   if(group==='MobileInventory')name=/^Category\d+$/.test(key)?categories[Number(key.slice(8))]:inventorySymbols[key];
   if(group==='MobileMenu'||group==='MenuChrome')name=menuSymbols[key];
-  if(!name)return null;
-  if(shared.has(name))return icon(name,red);
-  const t=new Tile(20),m=red?bronze:frost,j=red?fire:tide,s=red?mist:frost,b=bronze;
+  return name;
+}
+
+export function calamitySymbol(name) {
+  if(shared.has(name))return icon(name,true);
+  const t=new Tile(20),m=bronze,s=mist,b=bronze,j=fire;
   const ink=m[0];
   const stamp=(x,y,rows,p=m)=>t.stamp(x,y,rows,p);
   const line=(x,y,u,v,c,w=1)=>t.line(x,y,u,v,c,w);
@@ -56,7 +58,7 @@ export function interfaceSymbol(group,key,red) {
   switch(name) {
     case 'play':
       stamp(5,2,['5..........','54.........','5443.......','54333......','5433322....','54333322...',
-        '5433333222.','54333332221','54333332221','5433332221.','54333221...','5433221....','54321......','5321.......','31.........','1..........'],red?bronze:tide);
+        '5433333222.','54333332221','54333332221','5433332221.','54333221...','5433221....','54321......','5321.......','31.........','1..........'],bronze);
       break;
     case 'plus':case 'cancel':case 'accept': {
       const c=name==='cancel'?fire:name==='accept'?moss:m;
@@ -247,7 +249,7 @@ export function interfaceSymbol(group,key,red) {
       if(name==='hide')line(3,15,15,3,fire[4],2);
       break;
     case 'unfavorite':case 'returnBag':{
-      const base=icon(name==='unfavorite'?'star':'bag',red);
+      const base=icon(name==='unfavorite'?'star':'bag',true);
       t.p=base.p.slice();
       if(name==='unfavorite'){line(3,15,15,3,ink,3);line(3,15,15,3,fire[4],2);}
       else stamp(5,8,['....55....','...5443...','..544333..','.54433333.','...4333...','...4333...','...3222...'],s);

@@ -69,6 +69,14 @@ pub unsafe extern "C" fn tml_ui_set_window(engine: *mut RustUiEngine, native_win
 }
 
 #[no_mangle]
+#[cfg(target_os = "android")]
+pub unsafe extern "C" fn tml_ui_set_wallpaper(
+    engine: *mut RustUiEngine, texture: u32, aspect: f32, transform: *const f32,
+) -> i32 {
+    (!engine.is_null() && (*engine).renderer.set_wallpaper(texture, aspect, transform)) as i32
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn tml_ui_resize(engine: *mut RustUiEngine, width: i32, height: i32, density: f32) {
     if engine.is_null() {
         return;

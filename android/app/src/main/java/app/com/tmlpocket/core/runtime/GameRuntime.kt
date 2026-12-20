@@ -292,6 +292,8 @@ object GameRuntime {
                 setEnvironment("TML_ASTC_CACHE", "")
             }
         }
+        // SDL3 fingers feed one gesture-aware mouse. Automatic synthesis would
+        // also click under the sticks and convert a physical mouse into a finger.
         setEnvironment("SDL_TOUCH_MOUSE_EVENTS", "0")
         setEnvironment("SDL_MOUSE_TOUCH_EVENTS", "0")
         setEnvironment("SDL_AUDIODRIVER", if (Build.VERSION.SDK_INT >= 27) "aaudio" else "openslES")

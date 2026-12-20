@@ -3,6 +3,7 @@ package app.com.tmlpocket.feature.launcher
 import android.graphics.BitmapFactory
 import android.util.JsonReader
 import android.util.JsonToken
+import app.com.tmlpocket.feature.installation.GameInstances
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -27,11 +28,16 @@ internal object ControlLayoutArchive {
     private val panelColors = setOf("Black", "Rgb", "Transparent", "White", "Glass")
     private const val MANIFEST_BYTES = 32 * 1024
     data class Metadata(val name: String, val author: String, val layoutVersion: String,
-                        val description: String, val skippedControls: Int = 0) {
+                        val description: String, val skippedControls: Int = 0, val textureSource: String? = null) {
         fun json() = JSONObject().put("name", name).put("author", author)
             .put("layoutVersion", layoutVersion).put("description", description).put("skippedControls", skippedControls)
+            .put("textureSource", textureSource)
     }
-    data class Pack(val metadata: Metadata, val profile: JSONObject)
+    data class Pack(val metadata: Metadata, val profile: JSONObject) {
+        // InterfaceLayout.Style belongs to the pack itself. In particular, the custom
+        // Calamity pack uses its own panels on top of the PC artwork.
+        val textureSource: String get() = metadata.textureSource ?: "drawn"
+    }
 
     fun metadata(json: JSONObject, versionKey: String = "layoutVersion"): Metadata {
         fun field(key: String, max: Int, fallback: String = ""): String {
@@ -43,7 +49,8 @@ internal object ControlLayoutArchive {
             return text
         }
         return Metadata(name(field("name", 80)), field("author", 128), field(versionKey, 64, "1.0"),
-            field("description", 4096), json.optInt("skippedControls", 0).coerceIn(0, 256))
+            field("description", 4096), json.optInt("skippedControls", 0).coerceIn(0, 256),
+            json.optString("textureSource").takeIf { it in GameInstances.CONTROL_TEXTURE_SOURCES })
     }
 
     fun name(value: String): String = value.trim().also {

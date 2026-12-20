@@ -24,7 +24,6 @@ public partial class MobileJoystickSystem : MobileSystem
 		if (Main.dedServ) {
 			return;
 		}
-		MobileTouchInput.Load();
 		On_PlayerInput.SetZoom_UI += MobileUiScale.SetZoomUI;
 		IL_IngameOptions.Draw += MobileUiScale.LimitNativeSlider;
 		androidBackKeyboardHook = MobileKeyboardBindings.InstallBackInput();
@@ -90,11 +89,9 @@ public partial class MobileJoystickSystem : MobileSystem
 
 	public override void PostUpdateInput()
 	{
-		if (!Main.hasFocus) MobileTouchInput.Reset(preserveContactIdentities: true);
 		MobileJoystickInput.Update();
 		if (MobileInventorySystem.Enabled)
 			MobileControlsSession.Get<MobileInventorySystem>().ReadPointer();
-		MobileModPopupTouch.Update();
 		MobileWorldInteraction.UpdateInput();
 		MobileJoystickInput.PublishWeaponPointer();
 		MobileWorldInteraction.SyncDirectionalCross();
@@ -172,6 +169,8 @@ public partial class MobileJoystickSystem : MobileSystem
 	private static void DrawTitleCursor(On_Main.orig_Draw orig, Main main, GameTime time)
 	{
 		ControlsDrawnInLayer = false;
+		if (Main.gameMenu || Main.hideUI) MobileExternalUiSystem.ResetControlLayers();
+		MobileKeyboardButton.BeginFrame();
 		MobileJoystickInput.DrawnCursor = null;
 		MobilePrecisionMagnifier.BeginCursorFrame();
 		MobileHotbarDrawn = false;
@@ -241,6 +240,7 @@ public partial class MobileJoystickSystem : MobileSystem
 	internal static bool ControlsDrawnInLayer { get; private set; }
 	private static bool drawControlsBeforePanel;
 	internal static bool MobileHotbarDrawn { get; private set; }
+	private bool hotbarScheduled;
 
 	internal static string FormatStack(int stack)
 	{
@@ -299,7 +299,40 @@ public partial class MobileJoystickSystem : MobileSystem
 		layers.Insert(mouseTextIndex, mobileControlsLayer);
 	}
 
-	private void DrawControls(bool inventoryOverlay = false, bool finalPass = false)
+	// A pass is shared by every control at the same insertion point. Reuse
+	// its layer and callback even when a mod changes the order on the next frame.
+	private sealed class ControlPass
+	{
+		internal int Gap;
+		internal readonly LegacyGameInterfaceLayer Layer;
+
+		internal ControlPass(MobileJoystickSystem owner, int index)
+		{
+			Layer = new LegacyGameInterfaceLayer($"MobileJoystick: Custom controls {index}", () => {
+				owner.DrawControls(inventoryOverlay: ShowInventoryControls, gap: Gap);
+				MobileKeyboardButton.DrawGroup(Main.spriteBatch, Gap);
+				return true;
+			}, InterfaceScaleType.None);
+		}
+	}
+
+	private readonly List<ControlPass> controlPasses = new();
+
+	internal void PlaceModUiControls(List<GameInterfaceLayer> layers)
+	{
+		var gaps = MobileExternalUiSystem.PlanControlLayers(layers, ShowInventoryControls || !drawControlsBeforePanel && DrawWorldControlsLast);
+		hotbarScheduled = gaps.Count > 0 && mobileHotbarLayer?.Active == true && layers.Contains(mobileHotbarLayer);
+		MobileSpriteLayerLayout.SetControlTracking(gaps.Count != 0);
+		for (int i = 0; i < gaps.Count; i++) {
+			if (i == controlPasses.Count) controlPasses.Add(new ControlPass(this, i));
+			var pass = controlPasses[i];
+			pass.Gap = gaps[i];
+			pass.Layer.Active = true;
+			layers.Insert(pass.Gap + i, pass.Layer);
+		}
+	}
+
+	private void DrawControls(bool inventoryOverlay = false, bool finalPass = false, int gap = ControlLayerPlan.Default)
 	{
 		MobileJoystickConfig config = MobileJoystickConfig.Instance;
 		bool editingHud = MobileMenuSystem.DrawingEditorHud;
@@ -319,9 +352,10 @@ public partial class MobileJoystickSystem : MobileSystem
 		Color color = Color.White * config.Opacity;
 
         foreach (MobileControlStick stick in layout.Sticks) {
-			if (stick.Role == MobileJoystickRole.Grapple) continue;
+			if (stick.Role == MobileJoystickRole.Grapple || MobileExternalUiSystem.ControlGap(stick.Id) != gap) continue;
 			bool moving = stick.Role == MobileJoystickRole.Move;
 			if (telescope ? !moving || stick.Radius <= 0 : !MobileJoystickInput.IsStickAvailable(stick)) continue;
+			if (gap != ControlLayerPlan.Default) MobileExternalUiSystem.RecordLowered(stick);
 			bool active = telescope ? StargazingTouch.MoveStick == stick : (moving ? MobileJoystickInput.IsMoveStickActive(stick) : MobileJoystickInput.IsAimStickActive(stick));
 			Vector2 offset = !active ? Vector2.Zero : telescope ? StargazingTouch.Movement : moving ? MobileJoystickInput.MoveKnobOffset : MobileJoystickInput.AttackKnobOffset;
 			if (CustomControlTextures.Draw(spriteBatch, stick.CustomTexture, stick.Center + offset * stick.Radius * .46f,
@@ -339,7 +373,10 @@ public partial class MobileJoystickSystem : MobileSystem
 		expandedMenus.Clear();
 		foreach (MobileControlButton layoutButton in layout.Buttons) {
 			var button = layoutButton;
-			if (inventoryOverlay ? !MobileJoystickInput.ShowOnInventoryOverlay(button) : !MobileJoystickInput.IsButtonAvailable(button)) continue;
+			if (MobileExternalUiSystem.ControlGap(button.Id) != gap) continue;
+			if (inventoryOverlay ? !MobileJoystickInput.ShowOnInventoryOverlay(button)
+				: !MobileJoystickInput.IsButtonAvailable(button, gap != ControlLayerPlan.Default && hotbarScheduled)) continue;
+			if (gap != ControlLayerPlan.Default) MobileExternalUiSystem.RecordLowered(button);
 			var grapple = MobileJoystickInput.ActiveGrapple;
 			bool aimingHook = button.Action == MobileControlAction.Grapple && grapple.Active
 				&& grapple.Button.Id == button.Id && grapple.Button.Center == button.Center;
@@ -435,7 +472,7 @@ public partial class MobileJoystickSystem : MobileSystem
 
 		// One world marker per frame. Small direction previews cannot draw the
 		// building grid, acquire a target, or replace the resting stick position.
-		if (!editingHud && !Main.mapFullscreen && !MobileWorldInteraction.ShowMagnifier && !MobileJoystickInput.TouchpadPointer.HasValue
+		if (gap == ControlLayerPlan.Default && !editingHud && !Main.mapFullscreen && !MobileWorldInteraction.ShowMagnifier && !MobileJoystickInput.TouchpadPointer.HasValue
 			&& (!inventoryOverlay || MobileJoystickInput.ShowTouchCrosshair)
 			&& MobileJoystickInput.WorldMarker is { } cursor) {
 			MobileJoystickInput.DrawnCursor = cursor;
@@ -448,10 +485,12 @@ public partial class MobileJoystickSystem : MobileSystem
 		foreach (var (menu, pose) in expandedMenus)
 			LauncherControlArtwork.DrawExpandedMenu(spriteBatch, menu, color, pose);
 		foreach (var radial in MobileJoystickInput.ActiveRadials) {
+			if (MobileExternalUiSystem.ControlGap(radial.Button.Id) != gap) continue;
 			if (inventoryOverlay && !MobileJoystickInput.ShowOnInventoryOverlay(radial.Button)) continue;
 			drawnRadials[RadialMotion.Identity(radial.Button)] = radial;
 		}
 		foreach (var (key, wheel) in drawnRadials) {
+			if (MobileExternalUiSystem.ControlGap(wheel.Button.Id) != gap) continue;
 			bool held = MobileJoystickInput.ActiveRadials.Contains(wheel);
 			int slot = wheel.Selection switch {
 				MobileControlAction.ZoomIn when wheel.Button.Action == MobileControlAction.Zoom => 1,
@@ -464,7 +503,7 @@ public partial class MobileJoystickSystem : MobileSystem
 			if (pose.Phase > 0 && (!inventoryOverlay || MobileJoystickInput.ShowOnInventoryOverlay(wheel.Button)))
 				DrawRadialControl(spriteBatch, color, wheel, pose);
 		}
-		DrawStatusText(spriteBatch, layout);
+		if (gap == ControlLayerPlan.Default) DrawStatusText(spriteBatch, layout);
 	}
 
 	private void DrawMobileHotbar()

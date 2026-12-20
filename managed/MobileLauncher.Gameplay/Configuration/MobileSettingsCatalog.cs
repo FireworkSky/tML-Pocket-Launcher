@@ -104,6 +104,17 @@ internal static class MobileSettingsCatalog
 					() => Array.FindIndex(GameLanguages, name => GameCulture.FromCultureName(name).IsActive),
 					v => displayChange(() => LanguageManager.Instance.SetLanguage(GameCulture.FromCultureName(GameLanguages[v]))));
 				if (includeInterfaceLayoutEditor) Action("InterfaceLayoutEditor", MobileMenuSystem.OpenInterfaceLayoutEditor);
+				Choice("ControlTextureSource", () => new[] { Text("DefaultTextures"),
+					Text(UiTextureAssets.HasMobileTextures ? "MobileTextures" : "MobileTexturesUnavailable"), Text("CalamityTextures") },
+					() => (int)UiTextureAssets.Source, v => UiTextureAssets.SelectTextureSource((UiTextureSource)v));
+				items[^1].ChoiceEnabled = v => UiTextureAssets.CanSelect((UiTextureSource)v);
+				Action("HealthAndManaStyle", () => Main.ResourceSetsManager.CycleResourceSet());
+				items[^1].Display = () => Main.ResourceSetsManager.ActiveSet.DisplayedName;
+				Choice("HotbarOrientation", () => new[] { Text("FollowLayout"), Text("HotbarVertical"), Text("HotbarHorizontal") },
+					() => (int)c.HotbarStyle, v => c.HotbarStyle = (MobileHotbarStyle)v);
+				items[^1].ModSetting = true;
+				Action("NativeMinimapBorder", () => Main.MinimapFrameManagerInstance.CycleSelection());
+				items[^1].Display = () => Language.GetTextValue("UI.MinimapFrame_" + Main.MinimapFrameManagerInstance.ActiveSelectionKeyName);
 				Choice("PerformanceHudDetail", () => new[] { Text("HudMinimal"), Text("HudStandard"), Text("HudDetailed") },
 					() => Math.Clamp(c.PerformanceHudDetail, 0, 2), v => c.PerformanceHudDetail = v);
 				items[^1].ModSetting = true;
@@ -120,15 +131,11 @@ internal static class MobileSettingsCatalog
 				Toggle("ItemNames", () => Main.showItemText, v => Main.showItemText = v);
 				Toggle("HighlightNewItems", () => ItemSlot.Options.HighlightNewItems, v => ItemSlot.Options.HighlightNewItems = v);
 				Toggle("OpaqueTooltips", () => Main.SettingsEnabled_OpaqueBoxBehindTooltips, v => Main.SettingsEnabled_OpaqueBoxBehindTooltips = v);
-				Action("HealthAndManaStyle", () => Main.ResourceSetsManager.CycleResourceSet());
-				items[^1].Display = () => Main.ResourceSetsManager.ActiveSet.DisplayedName;
 				Choice("InvasionProgress", () => Enumerable.Range(124,3).Select(i => Lang.menu[i].Value).ToArray(), () => Main.invasionProgressMode, v => Main.invasionProgressMode=v);
 				Toggle("PlacementPreview", () => Main.placementPreview, v => Main.placementPreview=v);
 				Toggle("BuildingGrid", () => Main.MouseShowBuildingGrid, v => Main.MouseShowBuildingGrid=v);
 				Action("BossBarStyle", MobileNativeSettings.CycleBossBar);
 				items[^1].Display = MobileNativeSettings.BossBarLabel;
-				Action("NativeMinimapBorder", () => Main.MinimapFrameManagerInstance.CycleSelection());
-				items[^1].Display = () => Language.GetTextValue("UI.MinimapFrame_"+Main.MinimapFrameManagerInstance.ActiveSelectionKeyName);
 				Toggle("BossHealthText", () => BigProgressBarSystem.ShowText, v => { if(BigProgressBarSystem.ShowText!=v) BigProgressBarSystem.ToggleShowText(); });
 				break;
 			case 2:
@@ -178,17 +185,11 @@ internal static class MobileSettingsCatalog
 				break;
 			case 5:
 				Action("TouchControls", () => MobileMenuSystem.OpenTouchEditor());
-				Choice("ControlTextureSource", () => new[] { Text("DefaultTextures"),
-					Text(UiTextureAssets.HasMobileTextures ? "MobileTextures" : "MobileTexturesUnavailable"), Text("CalamityTextures") },
-					() => (int)UiTextureAssets.Source, v => UiTextureAssets.SelectTextureSource((UiTextureSource)v));
-				items[^1].ChoiceEnabled = v => UiTextureAssets.CanSelect((UiTextureSource)v);
 				Action("LauncherControlPacks", MobileMenuSystem.OpenLauncherControlPacks);
 				Toggle("TouchInput", () => c.EnableTouchInput, v => c.EnableTouchInput = v, true);
 				Toggle("MouseTouchSimulation", () => c.EnableMouseFallback, v => c.EnableMouseFallback = v, true);
 				Toggle("ShowMouseCursor", () => c.ShowMouseCursor, v => c.ShowMouseCursor = v, true);
 				Toggle("PinchZoom", () => c.EnablePinchZoom, v => c.EnablePinchZoom = v, true);
-				Choice("HotbarOrientation", () => new[] { Text("Vertical"), Text("Horizontal") },
-					() => (int)c.HotbarOrientation, v => c.HotbarOrientation = (MobileHotbarOrientation)v);
 				Toggle("HideGameControls", () => c.HideGameControls, v => c.HideGameControls = v, true);
 				Toggle("AutoHideControlsForKeyboardMouse", () => c.AutoHideControlsForKeyboardMouse, v => c.AutoHideControlsForKeyboardMouse = v, true);
 				ControlSizeSlider();

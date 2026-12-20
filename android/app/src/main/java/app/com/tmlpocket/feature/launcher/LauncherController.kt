@@ -77,7 +77,10 @@ internal class LauncherController(private val context: Context) {
                     .also { activeModRepository = it }
         }
     private val mobileControls get() = MobileControlsSettings(gameStorage.userData())
-    private val controlPacks = ControlLayoutPacks(File(context.filesDir, "control-layout-packs"), context.assets)
+    private val controlPacks = ControlLayoutPacks(File(context.filesDir, "control-layout-packs"), context.assets,
+        currentTextureSource = { instances.preferences(withControlTextureSource = true).getString("controlTextureSource") },
+        hasPeTextures = { installer.layoutControlArt("pe") != null },
+    )
     private val instances get() = gameStorage.instances()
     private val backups get() = SaveBackupRepository(gameStorage.userData(), File(gameStorage.root(), "backups/${instances.activeId()}"))
     private fun currentInstallation() = installer.installation(instances.versionId())
@@ -524,7 +527,8 @@ internal class LauncherController(private val context: Context) {
                                 "logs" -> JSONObject().put("text", GameCrashReports.readLogs(context))
                                 "storage" -> storage()
                                 "controls.art" -> {
-                                    val source = settings.read().optString("controlTextureSource")
+                                    val source = params.optString("source").takeIf { it in GameInstances.CONTROL_TEXTURE_SOURCES }
+                                        ?: settings.read().optString("controlTextureSource")
                                     MobileControlArtPreview.read(context, installer.layoutControlArt(source), source)
                                 }
                                 "terraria.mobile.inspect" -> MobileTerrariaPackage.inspect(context, installer)
@@ -942,7 +946,7 @@ internal class LauncherController(private val context: Context) {
                                 for (i in 0 until keys.length()) edit.remove(keys.getString(i))
                                 edit.apply()
                             }
-                            if (result.has("groups")) result.put("horizontal", mobileControls.snapshot().optString("HotbarOrientation") in listOf("Horizontal", "1"))
+                            if (result.has("groups")) result.put("horizontal", mobileControls.snapshot().horizontalHotbar)
                             result.put("artRoot", currentInstallation()?.contentRoot?.absolutePath)
                             result
                         }

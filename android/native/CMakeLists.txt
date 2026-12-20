@@ -367,6 +367,7 @@ add_library(main SHARED
     src/dotnet/dotnet_launcher.cpp
     src/dotnet/monomod_jit.cpp
     src/sdl/sdl_entry.cpp
+    src/sdl/touch_controls.cpp
 )
 if(ANDROID_ABI STREQUAL "arm64-v8a")
     set(NET10_VERSION_FILE "${CMAKE_CURRENT_SOURCE_DIR}/../runtime/runtime-version.txt")

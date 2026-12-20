@@ -1317,8 +1317,9 @@ internal object RustSettingsPacker {
         val selId = cfg.controlSelectedId
         val selected = packs.find { it.optString("id") == selId }
         val busy = cfg.controlBusy || ui.state.optBoolean("busy")
-        val canPe = ui.state.optJSONArray("installedTerraria").objects().any { it.optBoolean("hasPeTextures") }
-        val texSource = ui.preferences.optString("controlTextureSource", "drawn")
+        val canPe = cfg.hasPeTextures(ui)
+        val preview = cfg.controlPreview
+        val missingPe = !canPe && (preview?.optString("textureSource") == "pe" || selected?.optString("textureSource") == "pe")
 
         fun packName(pack: JSONObject) = if (pack.optBoolean("bundled")) ui.t(pack.optString("name")) else pack.optString("name")
 
@@ -1334,6 +1335,7 @@ internal object RustSettingsPacker {
                 "${ui.t("作者")} · $author",
                 "${ui.t("版本")} · $version",
                 desc,
+                ui.t("在游戏的自定义布局中选中控件，点「更多属性」即可调整。"),
                 selected.optInt("skippedControls").takeIf { it > 0 }?.let {
                     ui.t("此布局包中有 {count} 个控件暂不支持，导入时已跳过。").replace("{count}", it.toString())
                 },
@@ -1342,23 +1344,18 @@ internal object RustSettingsPacker {
         } else ""
 
         w.bool(busy)
-        w.bool(cfg.controlLoading)
+        w.bool(cfg.controlLoading || cfg.controlArtworkLoading || (selected != null && preview == null && cfg.controlError.isEmpty()))
         w.str(cfg.controlError)
+        w.str(if (missingPe) ui.t("PE 纹理（需先导入手机版资源）") else "")
+        w.bool(selected?.optBoolean("classic") != true)
         w.bool(cfg.controlShowBg)
         w.u64(cfg.controlBgThumbId)
-        w.u8(when {
-            texSource == "calamity" -> 2
-            canPe && texSource == "pe" -> 1
-            else -> 0
-        })
-        w.bool(canPe)
         w.str(selId)
         w.str(activeId)
         w.str(title)
-        w.str("${ui.t("作者")} · $author  |  ${ui.t("版本")} · $version")
-        w.str(desc)
+        w.str(if (selected?.optBoolean("classic") == true) desc else "$author  ·  $version")
         w.str(notesFull)
-        w.str(ui.t("控制布局包"))
+        w.str(ui.t("选择布局包"))
         w.str(ui.t("新建"))
         w.str(ui.t("导入"))
         w.str(ui.t("应用"))
@@ -1366,16 +1363,13 @@ internal object RustSettingsPacker {
         w.str(ui.t("导出"))
         w.str(ui.t("复制文件"))
         w.str(ui.t("删除"))
-        w.str(ui.t("界面与控件纹理"))
-        w.str(ui.t("PC 纹理"))
-        w.str(if (ui.language == "zh") "灾厄纹理" else "Calamity")
-        w.str(ui.t(if (canPe) "PE 纹理" else "PE 纹理（需先导入手机版资源）"))
-        w.str(ui.t("显示游戏背景"))
+        w.str(ui.t("更多"))
+        w.str(ui.t("预览背景"))
         w.str(ui.t("布局说明"))
-        w.str(ui.t("在游戏的自定义布局中选中控件，点「更多属性」即可调整。"))
+        w.str(ui.t("正在加载…"))
         w.str(ui.t(if (listing == null) "正在读取布局包…" else "尚无布局包。保存当前布局，或导入他人分享的 ZIP。"))
         w.str(ui.t("刷新"))
-        w.str(ui.t("用此包替换当前布局？"))
+        w.str(ui.t("同时应用这个包的按键布局和界面样式？"))
         w.str(ui.t("删除这个布局包？"))
 
         w.i32(packs.size)
@@ -1385,11 +1379,11 @@ internal object RustSettingsPacker {
             w.str(packName(pk))
             w.bool(id == activeId)
             w.bool(id == selId)
+            w.bool(!canPe && pk.optString("textureSource") == "pe")
         }
 
         // Compute real control layout positions for 16:9 canvas
-        val preview = cfg.controlPreview
-        val nodes = if (preview != null && !preview.optBoolean("HideGameControls")) {
+        val nodes = if (preview != null && !cfg.controlArtworkLoading && !missingPe && !preview.optBoolean("HideGameControls")) {
             val aspect = 16f / 9f
             val prefScale = preview.num("UIScale", 1f).coerceIn(0.5f, 1f)
             val uiScale = 1.05f * prefScale

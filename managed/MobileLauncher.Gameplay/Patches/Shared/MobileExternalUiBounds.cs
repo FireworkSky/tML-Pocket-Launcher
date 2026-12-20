@@ -9,7 +9,10 @@ using Terraria.UI;
 
 namespace MobileJoystick;
 
-internal readonly record struct ExternalUiBounds(string Name, Rectangle Bounds, string AdapterId = null, string ModName = null);
+internal readonly record struct ExternalUiBounds(string Name, Rectangle Bounds, string AdapterId = null, string ModName = null)
+{
+	internal LegacyUiButton Button { get; init; }
+}
 
 public sealed partial class MobileExternalUiSystem
 {
@@ -84,9 +87,7 @@ public sealed partial class MobileExternalUiSystem
 	}
 
 	private static Rectangle ScreenBounds(float x, float y, float width, float height, float scale)
-		=> new((int)MathF.Floor(x * scale), (int)MathF.Floor(y * scale),
-			(int)MathF.Ceiling((x + width) * scale) - (int)MathF.Floor(x * scale),
-			(int)MathF.Ceiling((y + height) * scale) - (int)MathF.Floor(y * scale));
+		=> ExternalUiTransform.Identity.Bounds(new Vector2(x, y), new Vector2(width, height), scale);
 
 	private static void AddBounds(List<ExternalUiBounds> result, string name, Rectangle bounds, Rectangle screen, string adapterId = null, string modName = null)
 	{

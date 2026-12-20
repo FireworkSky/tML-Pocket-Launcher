@@ -69,6 +69,8 @@ public sealed class MobileCustomControl
 	// Missing values keep the original visibility of the preset's control slot.
 	[Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
 	public bool? ShowInInventory { get; set; }
+	[Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+	public ModUiLayerPreference ModUiLayer { get; set; }
 	public List<MobileControlAction> RadialActions { get; set; } = new();
 }
 
@@ -242,6 +244,7 @@ internal static class MobileCustomControls
 			}
 
 			if (string.IsNullOrWhiteSpace(control.Id) || !ids.Add(control.Id)) control.Id = "control-" + Guid.NewGuid().ToString("N");
+			if (control.ModUiLayer?.Target is { Valid: false }) control.ModUiLayer = null;
 			control.X = ClampFinite(control.X, 0f, 1f, 0.5f);
 			control.Y = ClampFinite(control.Y, 0f, 1f, 0.5f);
 			control.Size = ClampFinite(control.Size, MinimumSize, MaximumSize, 1f);
@@ -338,6 +341,7 @@ internal static class MobileCustomControls
 			Size = control.Size,
 			Multitouch = control.Multitouch,
 			ShowInInventory = control.ShowInInventory,
+			ModUiLayer = control.ModUiLayer,
 			RadialActions = control.RadialActions?.ToList() ?? new List<MobileControlAction>()
 		};
 	}

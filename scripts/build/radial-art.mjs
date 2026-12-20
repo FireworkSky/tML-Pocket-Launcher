@@ -3,9 +3,10 @@ import { Tile, ramp } from './pixel-tile.mjs';
 // The dial is independent of the binding count. Only the selected slice
 // varies in width. All parts are drawn at the same final pixel pitch.
 const brass = ramp('110e1b 371c28 71332b a55632 d88741 f5b957 ffde87 fff3bd');
-const ocean = ramp('081323 101f33 182e46 213c55 2d5267 46788a 70a7ad');
+const ocean = ramp('121226 202960 373b7b 454a9b 5269b5 708dd3 a4c1eb');
 const wine = ramp('170c1b 2a1022 401526 57192b 782331 a6373a d0624b');
-const tide = ramp('091627 072c40 075064 057989 0ba9af 1ddccc 74ffe0 e4fff6');
+const tide = ramp('121a37 22366f 355ca3 4384bb 54a9d5 7bd0ed b7eafe f2fcff');
+const sun = ramp('1e1905 9d601a edbf49 f9db4c f9e454 fff174 fffc92 fffed1');
 const fire = ramp('230d1b 480d25 86142a bb1a31 e73337 ff6c42 ffad57 fff2aa');
 
 function medallion(t, m, g) {
@@ -111,7 +112,7 @@ export function radialDial(red) {
 // Crop to the top sector's bounding square instead of storing nine full
 // transparent dials. The pivot is (32,48), shared with RadialArtwork.
 export function radialFocus(red,count) {
-  const t=new Tile(64), g=red?fire:tide;
+  const t=new Tile(64), g=red?fire:sun;
   for(let y=0;y<48;y++)for(let x=0;x<64;x++) {
     const u=Math.abs(x-31.5),v=47.5-y,d=Math.hypot(u,v);
     const edge=(Math.PI/count-Math.atan2(u,v))*d;

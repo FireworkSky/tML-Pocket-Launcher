@@ -1,0 +1,175 @@
+package app.com.tmlpocket.feature.launcher
+
+import app.com.tmlpocket.feature.installation.GameInstances
+import java.io.File
+import java.util.zip.ZipFile
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class ControlPackStyleTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private fun ZipFile.json(name: String) =
+        getInputStream(getEntry(name)).bufferedReader().use { JSONObject(it.readText()) }
+
+    @Test fun customStylesRemainDistinctFromTheThreeClassicThemes() {
+        val packs = File("src/main/assets/control-layouts").let { if (it.isDirectory) it else File("app", it.path) }
+        assertFalse(File(packs, "svg-dual-stick.zip").exists())
+        assertEquals(ClassicLayout.PC, ClassicLayout.entries.first())
+        for ((file, source) in mapOf("calamity-mobile.zip" to "drawn",
+                "player-mobile.zip" to "drawn")) {
+            ZipFile(File(packs, file)).use { zip ->
+                val pack = ControlLayoutArchive.Pack(ControlLayoutArchive.metadata(zip.json("manifest.json")), zip.json("profile.json"))
+                assertEquals(file, source, pack.textureSource)
+            }
+        }
+        assertEquals(3, ClassicLayout.entries.map { it.id }.distinct().size)
+        assertEquals(GameInstances.CONTROL_TEXTURE_SOURCES, ClassicLayout.entries.map { it.pack().textureSource }.toSet())
+        assertEquals("灾厄布局", ClassicLayout.CALAMITY.title)
+        assertEquals("calamity", ClassicLayout.CALAMITY.pack().textureSource)
+        for (theme in ClassicLayout.entries) {
+            val archive = folder.newFile(theme.filename)
+            ControlLayoutArchive.write(archive, theme.pack())
+            ZipFile(archive).use { zip ->
+                assertEquals(theme.source, ControlLayoutArchive.metadata(zip.json("manifest.json")).textureSource)
+                assertEquals(1, zip.json("profile.json").getInt("ControlLayout"))
+                assertFalse(zip.json("profile.json").has("InterfaceLayout"))
+            }
+        }
+        assertFalse(GameInstances.controlTextureSourceFile(folder.root).exists())
+    }
+
+    @Test fun presetStyleAndValidatedManualOverridesSurviveExport() {
+        val profile = JSONObject("""{"ControlLayout":"Custom","ActiveCustomPresetIndex":1,
+            "InterfaceLayouts":{"Custom2":{"Style":"calamity"}}}""")
+        val metadata = JSONObject().put("name", "Custom").put("textureSource", "unknown")
+        val pack = ControlLayoutArchive.Pack(ControlLayoutArchive.metadata(metadata), profile)
+        assertEquals("drawn", pack.textureSource)
+        val custom = pack.copy(metadata = pack.metadata.copy(textureSource = "pe"))
+        assertEquals("pe", custom.textureSource)
+        val archive = folder.newFile("export.zip")
+        ControlLayoutArchive.write(archive, custom)
+        ZipFile(archive).use { assertEquals("pe", ControlLayoutArchive.metadata(it.json("manifest.json")).textureSource) }
+    }
+
+    @Test fun applyingSwitchesLayoutAndArtWhileMigrationKeepsTheOverride() {
+        val settings = MobileControlsSettings(folder.root)
+        val source = GameInstances.controlTextureSourceFile(folder.root)
+        File(folder.root, "MobileControls.json").writeText("""{"JoystickDeadzone":0.2}""")
+        val profile = JSONObject("""{"InterfaceLayout":{"Style":"player"}}""")
+        source.writeText("calamity")
+        settings.applyPack(profile, "player", "drawn")
+        assertEquals("drawn", source.readText())
+        val live = settings.snapshot()
+        assertEquals("player", live.getString(MobileControlsSettings.ACTIVE_PACK))
+        assertEquals("player", live.activeInterfaceLayout()?.getString("Style"))
+        assertEquals(.2, live.getDouble("JoystickDeadzone"), .0001)
+        source.writeText("pe")
+        settings.applyPack(profile, "player")
+        assertEquals("pe", source.readText())
+    }
+
+    @Test fun hudOverridesStayWithTheInstanceAcrossPackSwitches() {
+        val settings = MobileControlsSettings(folder.root)
+        val overrides = JSONObject("""{"HotbarStyle":2}""")
+        File(folder.root, "MobileControls.json").writeText(overrides.toString())
+        val playerPack = JSONObject("""{"InterfaceLayout":{"Style":"player"},"HotbarOrientation":1,"HotbarStyle":1}""")
+        settings.applyPack(playerPack, "player", "drawn")
+        fun checkOverrides() {
+            val current = settings.snapshot()
+            val exported = MobileControlsSettings.layoutOf(current)
+            for (key in overrides.keys()) {
+                assertEquals(overrides.getInt(key), current.getInt(key))
+                assertFalse(exported.has(key))
+            }
+        }
+        checkOverrides()
+        assertEquals(1, MobileControlsSettings.layoutOf(settings.snapshot()).getInt("HotbarOrientation"))
+        for (theme in ClassicLayout.entries) {
+            settings.applyPack(theme.pack().profile, theme.id, theme.source)
+            checkOverrides()
+            assertFalse(settings.snapshot().has("HotbarOrientation"))
+        }
+    }
+
+    @Test fun retiredPackRestoresTheInstancesPcDraftOnceAndKeepsAnOfflineBackup() {
+        val id = ClassicLayout.retiredIds.single { it != ClassicLayout.retiredDefaultId }
+        for (hasDraft in listOf(false, true)) {
+            val settings = MobileControlsSettings(folder.newFolder("retired-$hasDraft"))
+            val prior = JSONObject("""{"ControlLayout":2,"HotbarOrientation":1,"InterfaceLayout":{"Regions":{}},
+                "CustomPresets":[{"Name":"Edited"}],"JoystickDeadzone":0.25}""")
+            prior.put(MobileControlsSettings.ACTIVE_PACK, id)
+            File(settings.userData, "MobileControls.json").writeText(prior.toString())
+            val source = GameInstances.controlTextureSourceFile(settings.userData)
+            source.writeText("pe")
+            assertTrue(ClassicLayout.initializePc(settings, settings.snapshot()) {
+                if (hasDraft) JSONObject("""{"ControlLayout":0,"ControlScale":1.73}""") else null
+            })
+            val current = settings.snapshot()
+            assertEquals(ClassicLayout.PC.id, current.getString(MobileControlsSettings.ACTIVE_PACK))
+            assertEquals(if (hasDraft) 0 else 1, current.getInt("ControlLayout"))
+            if (hasDraft) assertEquals(1.73, current.getDouble("ControlScale"), .001)
+            assertEquals("drawn", source.readText())
+            assertFalse(current.has("CustomPresets") || current.has("InterfaceLayout") || current.has("HotbarOrientation"))
+            assertEquals(.25, current.getDouble("JoystickDeadzone"), .001)
+            assertFalse(ClassicLayout.initializePc(settings, current))
+            val backup = JSONObject(File(settings.userData, "MobileControls.retired.json").readText())
+            assertEquals("Edited", backup.getJSONArray("CustomPresets").getJSONObject(0).getString("Name"))
+        }
+    }
+
+    @Test fun directionAndPreviewRespectOnlySupportedOverrides() {
+        val profile = JSONObject("""{"ControlLayout":1,"HotbarOrientation":1}""")
+        for ((style, row) in listOf(1 to false, 2 to true, "Vertical" to false, "Horizontal" to true, 0 to true)) {
+            profile.put("HotbarStyle", style)
+            assertEquals(row, profile.horizontalHotbar)
+            val controls = app.com.tmlpocket.feature.launcher.ui.visibleControls(profile)
+            val gear = controls.single { it.optString("Id") == "button-Settings" }
+            assertEquals(row, gear.getDouble("Y") < .25)
+        }
+        profile.put("HotbarOrientation", 0).put("HotbarStyle", 3)
+        assertFalse(profile.horizontalHotbar)
+    }
+
+    @Test fun newInstancesStartOnPcAndKeepLaterChoices() {
+        val settings = MobileControlsSettings(folder.root)
+        val source = GameInstances.controlTextureSourceFile(folder.root)
+        assertTrue(ClassicLayout.initializePc(settings, settings.snapshot()))
+        assertEquals("041949c1-46a0-3068-9da9-b46c58d4894a", settings.snapshot().getString(MobileControlsSettings.ACTIVE_PACK))
+        assertEquals("drawn", source.readText())
+        settings.applyPack(ClassicLayout.PE.pack().profile, ClassicLayout.PE.id, "pe")
+        assertFalse(ClassicLayout.initializePc(settings, settings.snapshot()))
+        assertEquals(ClassicLayout.PE.id, settings.snapshot().getString(MobileControlsSettings.ACTIVE_PACK))
+        assertEquals("pe", source.readText())
+    }
+
+    @Test fun legacyDefaultMigratesOnceWithoutReplacingBindingsOrUserNames() {
+        for (name in listOf("默认布局", "我的布局")) {
+            val settings = MobileControlsSettings(folder.newFolder(name))
+            val live = JSONObject("""{"ControlLayout":2,"ControlScale":2.32,"CustomPresets":[
+                {"Name":"$name","Controls":[{"Id":"button-Jump","X":0.71}]}]}""")
+            settings.applyPack(live, "8b8f1128-28f4-3589-bcc0-03eb263eb309", "calamity")
+            assertTrue(ClassicLayout.initializePc(settings, settings.snapshot()))
+            val migrated = settings.snapshot()
+            assertEquals(ClassicLayout.PC.id, migrated.getString(MobileControlsSettings.ACTIVE_PACK))
+            assertEquals("drawn", GameInstances.controlTextureSourceFile(settings.userData).readText())
+            assertEquals(2.32, migrated.getDouble("ControlScale"), 0.0001)
+            val preset = migrated.getJSONArray("CustomPresets").getJSONObject(0)
+            assertEquals(if (name == "默认布局") "PC 布局" else name, preset.getString("Name"))
+            assertEquals(.71, preset.getJSONArray("Controls").getJSONObject(0).getDouble("X"), 0.0001)
+            assertFalse(ClassicLayout.initializePc(settings, migrated))
+        }
+    }
+
+    @Test fun aFailedProfileWriteRollsBackTheTextureChange() {
+        val settings = MobileControlsSettings(folder.root)
+        val source = GameInstances.controlTextureSourceFile(folder.root)
+        source.writeText("pe")
+        folder.newFolder("MobileControls.json")
+        assertTrue(runCatching { settings.applyPack(JSONObject(), "next", "drawn") }.isFailure)
+        assertEquals("pe", source.readText())
+    }
+}

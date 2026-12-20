@@ -2,6 +2,8 @@ package app.com.tmlpocket.feature.launcher.ui
 
 import androidx.compose.runtime.*
 import app.com.tmlpocket.feature.launcher.activeInterfaceLayout
+import app.com.tmlpocket.feature.launcher.horizontalHotbar
+import app.com.tmlpocket.feature.launcher.hotbarOverride
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.cos
@@ -23,9 +25,6 @@ internal val stickRoles = listOf("Move", "Aim", "Grapple", "Unbound")
 internal fun JSONObject.index(key: String, names: List<String>, fallback: Int = 0): Int =
     optString(key).let { it.toIntOrNull() ?: names.indexOf(it) }.takeIf { it in names.indices }
         ?: fallback
-
-internal val JSONObject.horizontalHotbar: Boolean
-    get() = index("HotbarOrientation", listOf("Vertical", "Horizontal")) == 1
 
 internal fun JSONObject.num(key: String, default: Float) =
     optDouble(key, default.toDouble()).toFloat().takeIf { it.isFinite() } ?: default
@@ -209,7 +208,7 @@ internal fun visibleControls(profile: JSONObject, aspect: Float = 16f / 9, uiSca
     val barWidth = side + (if (horizontal) 10 else 2) * (slot + gap)
     val barHeight = if (horizontal) settingsY - top + side else 5 * slot + 4 * gap
     val savedBar =
-        profile.activeInterfaceLayout()?.optJSONObject("Regions")?.optJSONObject("Hotbar")
+        profile.activeInterfaceLayout()?.optJSONObject("Regions")?.optJSONObject("Hotbar" + profile.hotbarOverride.orEmpty())
     val barScale = savedBar?.num("Scale", 1f)?.coerceIn(.5f, 2f) ?: 1f
     val bx =
         savedBar?.let { it.num("CenterX", .1f) * width - barWidth * barScale / 2 }
@@ -262,6 +261,7 @@ internal fun visibleControls(profile: JSONObject, aspect: Float = 16f / 9, uiSca
                 "CustomTexture" to skin.opt("CustomTexture"),
                 "HideModKeybindLabel" to skin.opt("HideModKeybindLabel"),
                 "ShowInInventory" to skin.opt("ShowInInventory"),
+                "ModUiLayer" to skin.opt("ModUiLayer"),
             )
         } ?: c
     }

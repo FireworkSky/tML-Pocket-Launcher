@@ -12,6 +12,7 @@ import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -22,12 +23,16 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class RustLauncherView(
     context: Context,
     private val onAction: (String) -> Unit,
+    onWallpaperFailure: (File) -> Unit,
     private val onSurfaceReset: () -> Unit = {},
 ) : SurfaceView(context), SurfaceHolder.Callback {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val renderThread = HandlerThread("tml-rust-ui").apply { start() }
     private val renderHandler = Handler(renderThread.looper)
+    private val wallpaper = WallpaperPlayback(renderHandler) { file ->
+        mainHandler.post { onWallpaperFailure(file) }
+    }
     private val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
     private val textPaint = TextPaint()
     private var font = Typeface.DEFAULT
@@ -38,7 +43,7 @@ internal class RustLauncherView(
     private var handle: Long = 0L
     private var surfaceAttached = false
     private var iconsUploaded = false
-    private var renderPaused = false
+    @Volatile private var renderPaused = true
     private var lastFrameNanos = 0L
     private var choreographer: Choreographer? = null
     private val vsyncScheduled = AtomicBoolean(false)
@@ -58,6 +63,7 @@ internal class RustLauncherView(
 
         val needsText = RustUiBridge.nativePrepareFrame(handle, dt)
         val uploaded = if (needsText) RustUiBridge.servicePendingTextRequests(handle, textPaint, font) else false
+        wallpaper.updateFrame()
         RustUiBridge.nativeRenderFrame(handle, uploaded)
         drainActionsOnRenderThread()
         scheduleNextFrameOnRenderThread()
@@ -120,11 +126,19 @@ internal class RustLauncherView(
         }
     }
 
+    fun setWallpaper(file: File?, audio: Boolean) {
+        renderHandler.post {
+            wallpaper.select(file, audio)
+            if (surfaceAttached) wallpaper.setActive(handle, !renderPaused)
+        }
+    }
+
     fun setRenderPaused(paused: Boolean) {
         if (!RustUiBridge.isLoaded) return
         renderHandler.post {
             if (renderPaused == paused) return@post
             renderPaused = paused
+            if (surfaceAttached) wallpaper.setActive(handle, !paused)
             lastFrameNanos = 0L
             if (!paused && surfaceAttached && handle != 0L) {
                 scheduleNextFrameOnRenderThread()
@@ -156,6 +170,7 @@ internal class RustLauncherView(
             vsyncScheduled.set(false)
             surfaceAttached = false
             if (handle != 0L) {
+                wallpaper.closeSurface()
                 RustUiBridge.nativeSetSurface(handle, null)
                 RustUiBridge.nativeDestroy(handle)
                 handle = 0L
@@ -182,6 +197,7 @@ internal class RustLauncherView(
                 latestState?.let { RustUiBridge.nativeSetState(handle, it) }
                 lastFrameNanos = 0L
                 if (!renderPaused) {
+                    wallpaper.setActive(handle, true)
                     scheduleNextFrameOnRenderThread()
                 }
             }
@@ -210,6 +226,7 @@ internal class RustLauncherView(
             iconsUploaded = false
             pendingThumbs.clear()
             if (handle != 0L) {
+                wallpaper.closeSurface()
                 RustUiBridge.nativeSetSurface(handle, null)
             }
             mainHandler.post { onSurfaceReset() }

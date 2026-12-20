@@ -25,15 +25,7 @@ public sealed partial class MobileExternalUiSystem : MobileSystem
 		if (Main.dedServ) return;
 		On_UserInterface.Update += UpdateExternalInterface;
 		On_UIImageButton.DrawSelf += ExternalUiElementScale.DrawImageButton;
-		MobileSettingsTouchAudio.Load();
 		LoadForeignInterfaces();
-	}
-
-	public override void PostUpdateInput()
-	{
-		if (Main.dedServ) return;
-		UpdateForeignTouchScroll();
-		DismissBoundMasterControlHint();
 	}
 
 	public override void PostSetupContent()
@@ -41,7 +33,6 @@ public sealed partial class MobileExternalUiSystem : MobileSystem
 		if (Main.dedServ) return;
 		FindForeignPanelTypes();
 		LoadRecipeBrowser();
-		LoadMagicStorageDragRendering();
 	}
 
 	// All optional mods have created their UI by this stage, regardless of
@@ -68,14 +59,8 @@ public sealed partial class MobileExternalUiSystem : MobileSystem
 		var previous = updatingSystem;
 		updatingSystem = system;
 		try {
-			// Some systems cache Mouse.GetState before calling their UserInterface.Update.
-			var target = MobileModPopupTouch.Current?.Target;
-			bool owns = target != null && inputSystems.TryGetValue(target, out var owner) && ReferenceEquals(owner, system)
-				&& inputInterfaces.TryGetValue(target, out var ui) && ReferenceEquals(ui.CurrentState, target);
-			bool custom = MobileModPopupTouch.Current is { Custom.Mod: { } mod } && mod == system.Mod?.Name;
-			using var viewport = new MobileUiScale.ViewportScope(owns && DrawnUnscaled(target) == true ? 1f : 0f);
-			using var pointer = new MobileModPopupTouch.PointerScope(owns || custom, Main.UIScale, target,
-				customPanel: custom, receiver: new(null, system.Mod?.Name, null));
+			// Plain UIState instances need a mod owner for layout classification.
+			// The mod reads Terraria's mouse directly.
 			system.UpdateUI(time);
 		} finally { updatingSystem = previous; }
 	}
@@ -108,7 +93,6 @@ public sealed partial class MobileExternalUiSystem : MobileSystem
 			}
 			return;
 		}
-		if (SuspendBrowserInput(self)) return;
 		var state = self.CurrentState;
 		using var menu = new MobileModMenuLayout(self);
 		bool fullScreen = menu.Active || IsFullScreenModPage(self);
@@ -118,18 +102,10 @@ public sealed partial class MobileExternalUiSystem : MobileSystem
 			if (updatingSystem != null) inputSystems.AddOrUpdate(state, updatingSystem);
 		}
 		using var viewport = new MobileUiScale.ViewportScope(overlay && DrawnUnscaled(state) == true ? 1f : menu.Scale);
-		var sample = fullScreen && Main.hasFocus && MobileJoystickConfig.Instance is { EnableMobileControls: true, EnableTouchInput: true }
-			? MobileTouchInput.PointerForPage(state) : null;
-		if (overlay) BindStarsDialogue(state);
-		var overlayPointer = overlay && HandleStarsFinger(state, Main.UIScale)
-			? quietStarsPointer : WandMenuPointer(state, MobileModPopupTouch.Current, Main.UIScale);
-		using var pointer = new MobileModPopupTouch.PointerScope(overlay ? overlayPointer : sample, Main.UIScale, state);
-		using var quiet = sample.HasValue ? MobileSettingsTouchAudio.Enter() : default;
 		if (overlay || fullScreen) RefreshModLayout(self, menu.NeedsRecalculate);
 		if (statSign != null && state == statSign.Root) statSign.Apply();
 		ApplyObservedBeforeInput(self.CurrentState);
 		MobileSpriteLayerLayout.UpdateInterface(orig, self, time);
-		if (overlay && ReferenceEquals(self.CurrentState, state)) MobileModPopupTouch.CompleteWithdrawal(state);
 	}
 
 	private sealed class LayoutSize { internal Vector2 Value; }
@@ -147,13 +123,13 @@ public sealed partial class MobileExternalUiSystem : MobileSystem
 	}
 
 	internal static Rectangle PanelBounds(UIElement panel)
+		=> PanelBounds(panel, MobileUiScale.CurrentScale);
+
+	private static Rectangle PanelBounds(UIElement panel, float scale)
 	{
 		if (panel == null) return Rectangle.Empty;
 		CalculatedStyle bounds = panel.GetOuterDimensions();
-		float scale = MobileUiScale.CurrentScale;
-		int x = (int)MathF.Floor(bounds.X * scale), y = (int)MathF.Floor(bounds.Y * scale);
-		return new Rectangle(x, y, (int)MathF.Ceiling((bounds.X + bounds.Width) * scale) - x,
-			(int)MathF.Ceiling((bounds.Y + bounds.Height) * scale) - y);
+		return ExternalUiTransform.Identity.Bounds(bounds.Position(), new Vector2(bounds.Width, bounds.Height), scale);
 	}
 
 	public override void Unload()
@@ -162,7 +138,6 @@ public sealed partial class MobileExternalUiSystem : MobileSystem
 		if (!Main.dedServ) {
 			On_UserInterface.Update -= UpdateExternalInterface;
 			On_UIImageButton.DrawSelf -= ExternalUiElementScale.DrawImageButton;
-			MobileSettingsTouchAudio.Unload();
 		}
 		UnloadRecipeBrowser();
 		UnloadMagicStorage();

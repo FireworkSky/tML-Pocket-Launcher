@@ -75,6 +75,7 @@ import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -127,6 +128,7 @@ class MainActivity : ComponentActivity() {
     private var pendingCrash by mutableStateOf<GameCrashReports.Report?>(null)
     private var noticeAccepted by mutableStateOf(false)
     private var rustOwnsScreen by mutableStateOf(false)
+    private var launcherResumed = false
     private var rustView: RustLauncherView? = null
     private var composeView: ComposeView? = null
     private lateinit var rustLib: RustLibraryState
@@ -225,7 +227,7 @@ class MainActivity : ComponentActivity() {
         val root = FrameLayout(this)
         val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         if (RustUiBridge.isLoaded) {
-            val rv = RustLauncherView(this, ::handleRustUiAction) {
+            val rv = RustLauncherView(this, ::handleRustUiAction, ::onWallpaperFailure) {
                 if (::rustLib.isInitialized) rustLib.resetThumbCache()
                 if (::rustCfg.isInitialized) {
                     rustCfg.resetThumbCache()
@@ -399,6 +401,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        launcherResumed = true
         enterImmersiveMode()
         rustView?.setRenderPaused(!rustOwnsScreen)
         if (noticeAccepted) {
@@ -426,6 +429,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        launcherResumed = false
         if (::rustStore.isInitialized) {
             if (activeSearchKey.startsWith("steam.")) closeInlineSearch()
             rustStore.steamPassword = ""
@@ -438,6 +442,18 @@ class MainActivity : ComponentActivity() {
 
     private fun startRustUiSync() {
         if (!RustUiBridge.isLoaded) return
+        lifecycleScope.launch {
+            // Replacing the file while already in video mode must also refresh the decoder.
+            snapshotFlow {
+                Triple(noticeAccepted && ui.preferences.optString("background") == "video",
+                    ui.wallpaperVersion, ui.preferences.optBoolean("wallpaperVideoAudio", false))
+            }.collectLatest { (enabled, _, audio) ->
+                val file = if (enabled) withContext(Dispatchers.IO) { wallpaper.currentFile() } else null
+                rustView?.setWallpaper(file, audio)
+                if (enabled && file == null && !rustCfg.wallpaperVideoBusy)
+                    ui.notify("背景视频文件不存在，请重新选择视频。")
+            }
+        }
         lifecycleScope.launch {
             snapshotFlow { ui.page to rustStore.storeStatus?.optJSONObject("steam")?.optString("phase") }
                 .distinctUntilChanged().collect { (page, phase) ->
@@ -541,7 +557,7 @@ class MainActivity : ComponentActivity() {
                     rustView?.updateState(bytes, ui.preferences.optString("launcherFont", "system"),
                         ui.launcherFontVersion, ui.launcherIconVersion)
                 }
-                rustView?.setRenderPaused(!owns)
+                rustView?.setRenderPaused(!owns || !launcherResumed)
             }
         }
     }
@@ -735,15 +751,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun onWallpaperFailure(file: File) {
+        if (!isDestroyed && !isFinishing && ui.preferences.optString("background") == "video" &&
+            wallpaper.currentFile() == file) {
+            ui.notify("背景视频无法播放，请尝试其他视频或 H.264 MP4 文件。")
+        }
+    }
+
     private fun changeWallpaperVideoFromRust(remove: Boolean) {
         if (rustCfg.wallpaperVideoBusy) return
         rustCfg.wallpaperVideoBusy = true
         ui.run {
             try {
-                if (remove || ui.request("wallpaper.pickVideo") == true) {
-                    if (remove) ui.request("wallpaper.removeVideo")
+                if (remove) {
+                    ui.request("wallpaper.removeVideo")
+                    // The mode change stops playback. Don't reload the just-deleted file.
+                    ui.request("settings.save", params("preferences" to params("background" to "none")))
+                } else if (ui.request("wallpaper.pickVideo") == true) {
                     ui.wallpaperVersion++
-                    ui.save("background", if (remove) "none" else "video")
+                    ui.request("settings.save", params("preferences" to params("background" to "video")))
                 }
             } finally {
                 rustCfg.wallpaperVideoBusy = false
@@ -1724,7 +1750,6 @@ class MainActivity : ComponentActivity() {
             action.startsWith("controls.export:") -> rustCfg.overlayControlFileMode = "export"
             action.startsWith("controls.select:") -> rustCfg.selectControlPack(ui, action.removePrefix("controls.select:"))
             action == "controls.refresh" -> rustCfg.loadControlPacks(ui)
-            action.startsWith("controls.texture:") -> ui.save("controlTextureSource", action.removePrefix("controls.texture:"))
             action == "controls.toggleBg" -> rustCfg.toggleControlBg()
             action.startsWith("controls.apply:") -> rustCfg.runControlPackAction(ui, "apply", params("id" to action.removePrefix("controls.apply:")))
             action.startsWith("controls.delete:") -> rustCfg.runControlPackAction(ui, "delete", params("id" to action.removePrefix("controls.delete:")))
@@ -2169,8 +2194,11 @@ class MainActivity : ComponentActivity() {
                 try {
                     startActivityForResult(picker, VIDEO_CHOOSER)
                 } catch (unavailable: android.content.ActivityNotFoundException) {
-                    if (picker === gallery) throw unavailable
-                    startActivityForResult(gallery, VIDEO_CHOOSER)
+                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        type = "video/*"
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }, VIDEO_CHOOSER)
                 }
                 wallpaperRequestId = id
             }

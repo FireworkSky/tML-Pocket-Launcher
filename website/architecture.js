@@ -643,8 +643,8 @@ const NODES = {
         title: { en: 'MobileLauncher.Gameplay', zh: '移动端触控与游戏内 UI 层' },
         subtitle: { en: 'Dual-stick · Inventory · Mod Keybinds', zh: '双摇杆 · 背包/制作手势 · 实时编辑器' },
         summary: {
-            en: 'Implements dual joysticks, trackpad/single-touch mouse, vanilla inventory/crafting/shop/Journey touch adaptations, mod keybind pickers, performance HUD, and live layout editor.',
-            zh: '实现双摇杆、触控板与单指鼠标、原版背包/制作/商店/旅途模式触控改造、模组快捷键选择器、性能 HUD 与游戏内实时布局编辑器。',
+            en: 'Implements dual joysticks, trackpad controls, direct menu touch, vanilla inventory/crafting/shop/Journey touch adaptations, mod keybind pickers, performance HUD, and live layout editor.',
+            zh: '实现双摇杆、触控板、菜单直触、原版背包/制作/商店/旅途模式触控改造、模组快捷键选择器、性能 HUD 与游戏内实时布局编辑器。',
         },
         paths: [
             'managed/MobileLauncher.Gameplay/Controls',

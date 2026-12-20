@@ -44,9 +44,10 @@ public sealed partial class MobileExternalUiSystem
 			if (!Available || !float.IsFinite(pixels) || pixels <= 0) return null;
 			// Custom ContainsPoint implementations also inspect Main.UIScale, the viewport
 			// and Main.MouseScreen. The caller can be in inventory or world coordinates.
-			point = MobileModPopupTouch.LocalPoint(MobileSpriteLayerLayout.NativeScreenPoint(Root, screenPoint), pixels);
+			var placement = MobileSpriteLayerLayout.PlacementFor(Root);
+			point = MobileModPopupTouch.LocalPoint(placement.Inverse(screenPoint), pixels);
 			using var viewport = new MobileUiScale.ViewportScope(Program.IsMainThread ? pixels : 0f, setInput: false);
-			using var pointer = new HitPosition(point);
+			using var pointer = new MobileModPopupTouch.PointerScope.LayerCoordinates(placement, pixels, screenPoint);
 			var hit = Root.GetElementAt(point);
 			if (ReferenceEquals(Root, starsDialogueRoot) && hit == starsDialogueArea && hit != null
 				&& !StarsDialogueTextContains(point)) return null;
@@ -145,9 +146,9 @@ public sealed partial class MobileExternalUiSystem
 		(starsSeenFingers, starsDownNow) = (starsDownNow, starsSeenFingers);
 		starsDownNow.Clear();
 		foreach (var touch in touches)
-			if (touch.State is Microsoft.Xna.Framework.Input.Touch.TouchLocationState.Pressed or Microsoft.Xna.Framework.Input.Touch.TouchLocationState.Moved) starsDownNow.Add(touch.Id);
+			if (touch.State is TouchPhase.Pressed or TouchPhase.Moved) starsDownNow.Add(touch.Id);
 		foreach (var touch in touches) {
-			var screen = MobileJoystickInput.ScaleTouchPosition(touch.Position);
+			var screen = touch.Position;
 			var point = MobileSpriteLayerLayout.NativeScreenPoint(state, screen) / scale;
 			if (starsFinger < 0) {
 				if (!starsDownNow.Contains(touch.Id) || starsSeenFingers.Contains(touch.Id)) continue;
@@ -160,11 +161,11 @@ public sealed partial class MobileExternalUiSystem
 			}
 			if (starsFinger != touch.Id) continue;
 			if (Vector2.DistanceSquared(starsLastPoint, point) > 28f * 28f || StarsButtonAt(point) != starsPressed) starsPressed = null;
-			if (touch.State is Microsoft.Xna.Framework.Input.Touch.TouchLocationState.Released or Microsoft.Xna.Framework.Input.Touch.TouchLocationState.Invalid) {
+			if (touch.State is TouchPhase.Released or TouchPhase.Invalid) {
 				var clicked = starsPressed;
 				ResetStarsFinger();
 				starsQuietFrames = 3;
-				if (touch.State == Microsoft.Xna.Framework.Input.Touch.TouchLocationState.Released && clicked != null) {
+				if (touch.State == TouchPhase.Released && clicked != null) {
 					Console.WriteLine($"[StarsTouch] direct dialogue click {(clicked == starsDialogueNext ? "next" : "choice")}");
 					clicked.LeftClick(new UIMouseEvent(clicked, point));
 				}
@@ -220,6 +221,9 @@ public sealed partial class MobileExternalUiSystem
 		}
 		baseLayers.Clear();
 		modLayers.Clear();
+		knownWindows.Clear();
+		knownLayers.Clear();
+		namedOwners.Clear();
 		MobileSpriteLayerLayout.Unload();
 		ClearObservedLayouts();
 		UnbindHeroSearch();
@@ -306,6 +310,7 @@ public sealed partial class MobileExternalUiSystem
 		finishedLayers.Clear();
 		layerOrder.Clear();
 		visibleSilkyPanels.Clear();
+		ResetControlLayers();
 		drawingSilkyPanels.Clear();
 		visibleLegacyBounds.Clear();
 		drawingLegacyBounds.Clear();
@@ -318,7 +323,7 @@ public sealed partial class MobileExternalUiSystem
 		if (MobileMenuSystem.ShouldHideModLayer(layer)) return true;
 		if (statSign != null && layer.Name == "Fargos: Stat Sheet Toggler" && MobileMenuSystem.DrawingModLayout) return true;
 		bool passive = MobileMenuSystem.DrawingEditorScene && layer.Name != MobileMenuSystem.EditorLayerName;
-		using var editorScene = new MobileMenuSystem.EditorSceneScope(passive);
+		using var editorScene = new MobileMenuSystem.EditorSceneScope(passive, maskPointer: passive && modLayers.Contains(layer));
 		string previous = drawingUiLayer;
 		bool previousUnscaled = drawingUnscaled;
 		var previousSample = layerSample;
@@ -372,10 +377,6 @@ public sealed partial class MobileExternalUiSystem
 		float scale = Main.UIScale;
 		var previousMatrix = menu.Active ? MobileItemDrawing.Transform(batch) : default;
 		bool changeMatrix = menu.Active && previousMatrix != Main.UIScaleMatrix;
-		var sample = page && Main.hasFocus && MobileJoystickConfig.Instance is { EnableMobileControls: true, EnableTouchInput: true }
-			? MobileTouchInput.PointerForPage(state) : null;
-		using var pointer = new MobileModPopupTouch.PointerScope(page ? sample : drawingUiLayer != null && IsForeignState(state)
-			? MobileModPopupTouch.ForState(state) : null, scale, state);
 		try {
 			drawingInterface = ui;
 			drewInterfaceChild = false;
@@ -398,6 +399,7 @@ public sealed partial class MobileExternalUiSystem
 
 	private static void RecordInterface(UserInterface ui, UIState state)
 	{
+		MobileSpriteLayerLayout.NativeWindowDrawn();
 		foreach (var panel in drawingInterfaces)
 			if (ReferenceEquals(panel.Interface, ui) && ReferenceEquals(panel.State, state) && panel.LayerName == drawingUiLayer) return;
 		BindStarsDialogue(state);
@@ -440,6 +442,7 @@ public sealed partial class MobileExternalUiSystem
 		bool root = drawingUiLayer != null && element.Parent == null && (element is UIState state
 			? IsForeignState(state) : PanelOwner(element, drawingUiLayer) != null);
 		if (root) {
+			MobileSpriteLayerLayout.NativeWindowDrawn();
 			MobileInventorySystem.PlaceDrawnStats(element);
 			ObserveRoot(element, drawingUiLayer);
 		}
@@ -479,7 +482,7 @@ public sealed partial class MobileExternalUiSystem
 		}
 		Check(visibleRoots, true);
 		Check(drawingRoots, false);
-		if (best.HasValue && (HitsLegacyView(screenPoint, highest) || HitsSilkyPanel(drawingSilkyPanels, screenPoint, highest)
+		if (best.HasValue && (SpriteAbove(screenPoint, highest) || HitsLegacyView(screenPoint, highest) || HitsSilkyPanel(drawingSilkyPanels, screenPoint, highest)
 			|| HitsSilkyPanel(visibleSilkyPanels, screenPoint, highest))) best = null;
 		element = best.HasValue ? hit : null; point = local;
 		return best;
@@ -487,6 +490,9 @@ public sealed partial class MobileExternalUiSystem
 
 	private static MobileModPopupTouch.Route? PlacedSpriteAt(Vector2 point)
 		=> MobileSpriteLayerLayout.SpriteAt(point, layerOrder, finishedLayers);
+
+	private static bool SpriteAbove(Vector2 point, int order) =>
+		PlacedSpriteAt(point) is { } sprite && layerOrder.TryGetValue(sprite.Layer, out int index) && index > order;
 
 	internal static string DropPanelOwner(Vector2 point)
 	{
@@ -513,7 +519,7 @@ public sealed partial class MobileExternalUiSystem
 			if (panel.Root is UIState state && IsWandMenu(state)) return state;
 			route = new(panel.LayerName, PanelOwner(panel.Root, panel.LayerName), panel.Root);
 		} else if (FrontmostLegacyView(point) is { } legacy) {
-			route = new(legacy.Name, legacy.ModName, null);
+			route = new(legacy.Name, legacy.ModName, null) { Button = legacy.Button };
 		} else if (PlacedSpriteAt(point) is { } sprite) route = sprite;
 		return null;
 	}
@@ -527,15 +533,6 @@ public sealed partial class MobileExternalUiSystem
 		layerOrder.TryGetValue(MobileJoystickSystem.HotbarLayerName, out int hotbar)
 		&& MobileJoystickInput.VisibleHotbarSlotAt(point) && !HasPanelAbove(point, hotbar);
 
-	// The final HUD pass is above every mod. When the HUD was drawn in the layer
-	// list instead, only a later panel can intercept a press on a visible control.
-	internal static bool CoversControl(Vector2 point)
-	{
-		if (!MobileJoystickSystem.ControlsDrawnInLayer ||
-			!layerOrder.TryGetValue(MobileJoystickSystem.ControlsLayerName, out int hud)) return false;
-		return HasPanelAbove(point, hud);
-	}
-
 	private static bool HasPanelAbove(Vector2 point, int hud)
 	{
 		bool Above(string layer) => layer != null && layerOrder.TryGetValue(layer, out int index) && index > hud;
@@ -548,7 +545,7 @@ public sealed partial class MobileExternalUiSystem
 	private static int starsTouchTraceCount;
 	internal static void TraceStarsPress(MobileTouchContact contact)
 	{
-		if (starsAboveAssembly == null || starsTouchTraceCount >= 160 || contact.State != Microsoft.Xna.Framework.Input.Touch.TouchLocationState.Pressed) return;
+		if (starsAboveAssembly == null || starsTouchTraceCount >= 160 || contact.State != TouchPhase.Pressed) return;
 		starsTouchTraceCount++;
 		var panel = FrontmostPanel(contact.Position, out var element, out _);
 		Console.WriteLine($"[StarsTouch] down={contact.Position} layer={panel?.LayerName ?? "-"} element={element?.GetType().Name ?? "-"} blocked={BlocksInventory(contact.Position)} button={MobileJoystickInput.ButtonOwnsContact(contact.Id)}");

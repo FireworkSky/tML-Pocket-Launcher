@@ -579,7 +579,9 @@ UI: {
 	ControlCircle: 圆形
 	ControlRectangle: 矩形
 	StickCapSize: 摇杆帽
-	DefaultLayoutName: 默认布局
+	PcLayoutName: PC 布局
+	PeLayoutName: PE 布局
+	ClassicCalamityLayoutName: 灾厄布局
 	CalamityLayoutName: 灾厄实用简洁布局
 	PlayerLayoutName: 玩家自创
 	FieldLabel: "{0}："
@@ -799,7 +801,8 @@ UI: {
 	Hair: 头发
 	HairColor: 头发颜色
 	Hardcore: 硬核
-	HealthAndManaStyle: 生命与魔力样式
+	HealthAndManaStyle: 血条样式（含魔力）
+	FollowLayout: 跟随布局包
 	HeatDistortion: 热浪扭曲
 	HiddenSuffix: （已隐藏）
 	InfoPhoneEmpty: 当前没有可显示的信息
@@ -814,6 +817,8 @@ UI: {
 	HostLaunchFailedSeeTheLog: 启动失败，请查看日志。
 	Hotbar: 快捷栏
 	HotbarOrientation: 快捷栏方向
+	HotbarVertical: 竖向双列
+	HotbarHorizontal: 横向单排
 	MobileMinimap: 手机版小地图
 	Horizontal: 横向
 	Housing: 房屋
@@ -990,9 +995,28 @@ UI: {
 	Multiplayer: 多人模式
 	MultitouchLabel: 多点触控：
 	ShowInInventory: 打开背包时显示
+	ModUiLayer: 模组 UI 层级
+	ModLayerDefault: 跟随默认
+	ModLayerAll: 所有模组 UI
+	ModLayerAbove: 上方
+	ModLayerBelow: 下方
+	ModLayerHint: 重叠时上层优先响应。要选择具体窗口，请先在游戏中打开一次。
+	ModLayerGroup: 整个图层
+	ModLayerCrafting: 合成窗口
+	ModLayerStorage: 存储窗口
+	ModLayerAllMods: 全部模组
+	ModLayerFilter: 筛选模组
+	ModLayerUnknown: 未识别模组
+	ModLayerEmpty: 未找到模组窗口。请先在游戏中打开一次。
+	ModLayerDefaultHint: 使用控件原有的显示顺序
+	ModLayerSearch: 搜索模组、窗口或 ID
+	ModLayerAllAbove: 在所有模组 UI 上方
+	ModLayerAllBelow: 在所有模组 UI 下方
+	ModLayerWindows: 窗口与图层
+	ModLayerNoMatches: 没有匹配的结果，试试其他名称或 ID。
 	Music: 音乐
 	Name: 名字
-	NativeMinimapBorder: 原版小地图边框
+	NativeMinimapBorder: 小地图边框
 	New: 新建
 	NewPlayer: 新玩家
 	NewWorld: 新世界

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Input.Touch;
 using Newtonsoft.Json.Linq;
 using Terraria;
 using Terraria.GameInput;
@@ -120,7 +119,7 @@ internal static partial class MobileJoystickInput
 			}
 			bool began = false;
 			if (!launcherGestures.TryGetValue(contact.Id, out LauncherGesture state)) {
-				if (contact.State != TouchLocationState.Pressed || PanelBlocksHudContact(contact)) continue;
+				if (contact.State != TouchPhase.Pressed || PanelBlocksHudContact(contact)) continue;
 				// Last painted control has priority.
 				MobileControlButton? hit = null;
 				for (int i = launcherButtonOrderScratch.Count - 1; i >= 0; i--) {
@@ -141,7 +140,7 @@ internal static partial class MobileJoystickInput
 			Vector2 offset = local / (button.Dimensions * .5f);
 			if (offset.LengthSquared() > 1) offset.Normalize();
 			state.Offset = offset;
-			bool valid = contact.State != TouchLocationState.Invalid;
+			bool valid = contact.State != TouchPhase.Invalid;
 			bool down = !contact.IsReleased;
 			if (down) launcherHeld.Add(button.Id);
 			switch (data.Type) {

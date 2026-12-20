@@ -5,7 +5,6 @@ using System.Globalization;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
-using Microsoft.Xna.Framework.Input.Touch;
 using Terraria;
 using Terraria.Audio;
 using Terraria.GameContent;
@@ -215,12 +214,12 @@ public sealed class MobileChatSystem : MobileSystem
 			return MobileTrackpad.ReadPointer(ref point);
 		}
 		foreach (MobileTouchContact contact in MobileJoystickInput.ActiveContacts) {
-			if (pointerId == -1 && (contact.State != TouchLocationState.Pressed || !BlocksControl(contact.Position)
+			if (pointerId == -1 && (contact.State != TouchPhase.Pressed || !BlocksControl(contact.Position)
 				|| MobileJoystickInput.ButtonOwnsContact(contact.Id) || MobileJoystickInput.NpcHudCovers(contact.Position))) continue;
 			if (pointerId != -1 && contact.Id != pointerId) continue;
 			pointerId = contactThisFrame = contact.Id;
 			point = contact.Position;
-			cancelled = contact.State == TouchLocationState.Invalid;
+			cancelled = contact.State == TouchPhase.Invalid;
 			if (contact.IsReleased) pointerId = -1;
 			return !contact.IsReleased;
 		}

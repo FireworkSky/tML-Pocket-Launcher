@@ -77,10 +77,13 @@ internal class RustSettingsState(
     private var artworkKey = ""
     var controlThumbs by mutableStateOf<Map<Int, Long>>(emptyMap())
         private set
+    var controlArtworkLoading by mutableStateOf(false)
+        private set
 
     private fun clearArtwork() {
         artworkJob?.cancel()
         artworkKey = ""
+        controlArtworkLoading = false
         controlThumbs = emptyMap()
     }
 
@@ -90,9 +93,11 @@ internal class RustSettingsState(
         if (artworkKey == key) return
         clearArtwork()
         artworkKey = key
+        if (previewTextureSource(ui) == "pe" && !hasPeTextures(ui)) return
+        controlArtworkLoading = true
         artworkJob = scope.launch {
             try {
-                val textures = ui.request("controls.art") as JSONObject
+                val textures = ui.request("controls.art", params("source" to previewTextureSource(ui))) as JSONObject
                 val images = withContext(Dispatchers.Default) { renderControlThumbnails(preview, textures, key) }
                 if (!isActive || key != controlArtKey(ui) || controlPreview !== preview) return@launch
                 for (image in images.values) uploadThumb(image.id, image.width, image.height, image.rgba)
@@ -102,13 +107,21 @@ internal class RustSettingsState(
             } catch (e: Exception) {
                 artworkKey = ""
                 controlError = e.localizedMessage.orEmpty()
+            } finally {
+                if (isActive) controlArtworkLoading = false
             }
         }
     }
 
+    fun hasPeTextures(ui: LauncherUi) = ui.state.optJSONArray("installedTerraria").objects().any { it.optBoolean("hasPeTextures") }
+
+    private fun previewTextureSource(ui: LauncherUi) =
+        controlPreview?.optString("textureSource")?.takeIf { it.isNotBlank() }
+            ?: ui.preferences.optString("controlTextureSource", "drawn")
+
     private fun controlArtKey(ui: LauncherUi) = listOf(
-        ui.state.optString("activeInstance"), controlSelectedId, ui.preferences.optString("controlTextureSource", "drawn"),
-        ui.state.optString("packageRevision"), ui.state.optJSONArray("installedTerraria").objects().any { it.optBoolean("hasPeTextures") },
+        ui.state.optString("activeInstance"), controlSelectedId, previewTextureSource(ui),
+        ui.state.optString("packageRevision"), hasPeTextures(ui),
     ).joinToString(":")
 
     // ---- Diagnostic Logs state ----
@@ -368,7 +381,7 @@ internal class RustSettingsState(
                     "export" -> ui.notify("布局包已导出")
                     "copy" -> ui.notify("布局包文件已复制")
                 }
-                loadControlPacks(ui)
+                if (!res.has("packs")) loadControlPacks(ui)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -390,6 +403,7 @@ internal class RustSettingsState(
 
     private fun loadControlPreview(ui: LauncherUi, id: String) {
         previewJob?.cancel()
+        controlError = ""
         clearArtwork()
         controlPreview = null
         if (id.isBlank()) return

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Input.Touch;
 using Terraria;
 using Terraria.GameInput;
 
@@ -11,7 +10,10 @@ namespace MobileJoystick;
 internal static class MobileModPopupTouch
 {
     internal enum Phase { Hover, Down, Hold, Up }
-    internal readonly record struct Route(string Layer, string Mod, Terraria.UI.UIElement Root);
+    internal readonly record struct Route(string Layer, string Mod, Terraria.UI.UIElement Root)
+    {
+        internal LegacyUiButton Button { get; init; }
+    }
     internal readonly record struct Sample(Vector2 Point, Phase Phase, Terraria.UI.UIState Target, int BagIndex = -1, Vector2 BagPoint = default, object SilkyUi = null, bool Untargeted = false, Route Custom = default, SlotDrop Drop = null);
 
     // Never write a mod's backing array. Keep a short-lived destination identity,
@@ -166,15 +168,15 @@ internal static class MobileModPopupTouch
             foreach (var touch in touches) {
                 if (touch.Id != finger) continue;
                 found = true;
-                point = MobileJoystickInput.ScaleTouchPosition(touch.Position);
+                point = touch.Position;
                 // A stationary finger can oscillate across a one-pixel button edge.
                 // Never filter again after a real drag has started.
                 if (!dragging && !untargeted && Vector2.DistanceSquared(point, pressPoint) < 16f) point = pressPoint;
                 else dragging = true;
-                if (touch.State == TouchLocationState.Invalid) Cancel();
+                if (touch.State == TouchPhase.Invalid) Cancel();
                 else {
                     SampleWandPoint(point);
-                    bool lifted = touch.State == TouchLocationState.Released;
+                    bool lifted = touch.State == TouchPhase.Released;
                     if (listGesture.Active) {
                         var decision = listGesture.Step(point, lifted, false);
                         scrollingList = decision == Phase.Up;
@@ -193,12 +195,12 @@ internal static class MobileModPopupTouch
         int panelFinger = -1;
         if (destination == null && (finger < 0 || untargeted && !claimedByUi)) {
             foreach (var touch in touches) {
-                if (touch.State == TouchLocationState.Pressed)
-                    MobileExternalUiSystem.TraceSilkyPress(MobileJoystickInput.ScaleTouchPosition(touch.Position), touch.Id);
-                if (touch.Id == finger || touch.State != TouchLocationState.Pressed
+                if (touch.State == TouchPhase.Pressed)
+                    MobileExternalUiSystem.TraceSilkyPress(touch.Position, touch.Id);
+                if (touch.Id == finger || touch.State != TouchPhase.Pressed
                     || MobileJoystickInput.IsStickFinger(touch.Id) || MobileJoystickInput.ButtonOwnsContact(touch.Id)
                     || MobileInventorySystem.OwnsContact(touch.Id) || Reserved(touch.Id)) continue;
-                if (!MobileExternalUiSystem.HitsModPopup(MobileJoystickInput.ScaleTouchPosition(MobileTouchInput.UiPress(touch)))) continue;
+                if (!MobileExternalUiSystem.HitsModPopup(touch.Position)) continue;
                 panelFinger = touch.Id;
                 if (finger >= 0) Cancel();
                 break;
@@ -206,9 +208,9 @@ internal static class MobileModPopupTouch
         }
         if (finger < 0 && destination == null) {
             foreach (var touch in touches) {
-                if (touch.State != TouchLocationState.Pressed || MobileJoystickInput.IsStickFinger(touch.Id)
+                if (touch.State != TouchPhase.Pressed || MobileJoystickInput.IsStickFinger(touch.Id)
                     || MobileJoystickInput.ButtonOwnsContact(touch.Id) || MobileInventorySystem.OwnsContact(touch.Id) || Reserved(touch.Id)) continue;
-                var hit = MobileJoystickInput.ScaleTouchPosition(MobileTouchInput.UiPress(touch));
+                var hit = touch.Position;
                 bool knownPanel = touch.Id == panelFinger;
                 if (!knownPanel && (panelFinger >= 0 || !AllowFallback || !MobileJoystickInput.EnabledThisFrame || Main.hideUI
                     || MobileExternalUiSystem.BlocksInventory(hit)
@@ -255,7 +257,7 @@ internal static class MobileModPopupTouch
         if (Current == null || Current.Value.Phase is Phase.Hover or Phase.Down) claimedByUi = false;
         // Never delay an item click past its gesture or replay it on a new panel.
         drewDown = false;
-        if (Current is { Phase: Phase.Down, SilkyUi: null, Untargeted: false } down && (down.Target != null || down.Custom.Layer != null)) {
+        if (Current is { Phase: Phase.Down, SilkyUi: null, Untargeted: false, Custom.Button: null } down && (down.Target != null || down.Custom.Layer != null)) {
             pendingDraw = down;
             drawInBag = Main.playerInventory;
             drawCursor = Main.mouseItem;
@@ -268,6 +270,8 @@ internal static class MobileModPopupTouch
             pressedCell = null;
         }
         MobileExternalUiSystem.DispatchCreateWandTouch(Current);
+        if (Current is { Phase: Phase.Up, Custom.Button: { } button } released)
+            MobileExternalUiSystem.ReleaseLegacyButton(button, released.Point);
     }
 
     private static void Release(Vector2 position, bool cancelled = false)
@@ -354,24 +358,35 @@ internal static class MobileModPopupTouch
         private static extern ref int LastScreenMouseY(PlayerInput unused);
         internal static Vector2 LastScreenPosition => new(LastScreenMouseX(null), LastScreenMouseY(null));
 
-        // Sprite layers enter after SetZoom_UI/Unscaled. Keep raw polling, screen
-        // caches and the two logical coordinates in the same space until End.
+        // Only the receiving panel sees native coordinates. Restore all input surfaces
+        // together, even when a mod restarts SpriteBatch or throws during its callback.
         internal readonly struct LayerCoordinates : IDisposable
         {
             private readonly bool active;
             private readonly Vector2 screen, last, input;
-            private readonly Microsoft.Xna.Framework.Input.MouseState raw, mouse, oldMouse;
+            private readonly int x, y, lastX, lastY;
+            private readonly Microsoft.Xna.Framework.Input.MouseState? raw;
+            private readonly Microsoft.Xna.Framework.Input.MouseState mouse, oldMouse;
 
-            internal LayerCoordinates(Vector2 offset, float factor, float pixels)
+            internal LayerCoordinates(ExternalUiTransform transform, float pixels, Vector2? hitTest = null)
             {
-                if (MobileMouseButtons.ScopedUiMouse is not { } scoped || !Program.IsMainThread) return;
+                if (!Program.IsMainThread || (!hitTest.HasValue && transform == ExternalUiTransform.Identity) || !(pixels > 0f)
+                    || !float.IsFinite(pixels) || !(transform.Scale > 0f) || !float.IsFinite(transform.Scale)) return;
                 active = true;
-                raw = scoped;
+                x = Main.mouseX; y = Main.mouseY;
+                lastX = Main.lastMouseX; lastY = Main.lastMouseY;
+                raw = MobileMouseButtons.ScopedUiMouse;
                 mouse = PlayerInput.MouseInfo; oldMouse = PlayerInput.MouseInfoOld;
                 input = new(PlayerInput.MouseX, PlayerInput.MouseY);
                 screen = ScreenPosition; last = LastScreenPosition;
-                var now = (screen - offset) / factor;
-                var before = (last - offset) / factor;
+                // A touch scope has already published exact screen samples. Without
+                // one, mods can also drive Main.mouseX/Y directly (e.g. a trackpad).
+                var current = raw.HasValue || LocalPoint(screen, pixels) == new Vector2(x, y)
+                    ? screen : new Vector2(x, y) * pixels;
+                var previous = raw.HasValue || LocalPoint(last, pixels) == new Vector2(lastX, lastY)
+                    ? last : new Vector2(lastX, lastY) * pixels;
+                var now = transform.Inverse(hitTest ?? current);
+                var before = transform.Inverse(hitTest ?? previous);
                 ScreenMouseX(null) = PlayerInput.MouseX = (int)now.X;
                 ScreenMouseY(null) = PlayerInput.MouseY = (int)now.Y;
                 LastScreenMouseX(null) = (int)before.X; LastScreenMouseY(null) = (int)before.Y;
@@ -380,7 +395,7 @@ internal static class MobileModPopupTouch
                 Main.lastMouseX = (int)prior.X; Main.lastMouseY = (int)prior.Y;
                 var ratio = PlayerInput.RawMouseScale;
                 var device = new Vector2(RawCoordinate(now.X, ratio.X), RawCoordinate(now.Y, ratio.Y));
-                MobileMouseButtons.ScopedUiMouse = Move(raw, device);
+                MobileMouseButtons.ScopedUiMouse = Move(raw ?? mouse, device);
                 PlayerInput.MouseInfo = Move(mouse, now); PlayerInput.MouseInfoOld = Move(oldMouse, before);
             }
 
@@ -390,6 +405,8 @@ internal static class MobileModPopupTouch
             public void Dispose()
             {
                 if (!active) return;
+                Main.mouseX = x; Main.mouseY = y;
+                Main.lastMouseX = lastX; Main.lastMouseY = lastY;
                 MobileMouseButtons.ScopedUiMouse = raw;
                 PlayerInput.MouseInfo = mouse; PlayerInput.MouseInfoOld = oldMouse;
                 PlayerInput.MouseX = (int)input.X; PlayerInput.MouseY = (int)input.Y;
@@ -401,12 +418,17 @@ internal static class MobileModPopupTouch
         internal PointerScope(bool enabled, float scale, Terraria.UI.UIState state = null, bool customPanel = false, bool silky = false, Route receiver = default)
             : this(enabled ? Current : null, scale, state, customPanel, silky, receiver) { }
 
+        // A preview has no input owner. Keep polling mods off the editor's drag
+        // even when they use Mouse.GetState instead of Main.mouseLeft.
+        internal static PointerScope Preview() => new(new Sample(new Vector2(-10000f), Phase.Hover, null), 1f, null);
+
         internal PointerScope(Sample? input, float scale, Terraria.UI.UIState state, bool customPanel = false, bool silky = false, Route receiver = default, bool syntheticClick = false)
         {
             if (!Program.IsMainThread || input is not { } sample || !float.IsFinite(scale) || scale <= 0f) return;
-            bool Receives(Sample value) => syntheticClick || value.Untargeted || (customPanel
+            // A directly dispatched button must not also click via the layer's Mouse.GetState poll.
+            bool Receives(Sample value) => value.Custom.Button == null && (syntheticClick || value.Untargeted || (customPanel
                 ? value.Target == null && silky == (value.SilkyUi != null) && Matches(value.Custom, receiver)
-                : state != null && ReferenceEquals(state, value.Target));
+                : state != null && ReferenceEquals(state, value.Target)));
             bool receivesTouch = Receives(sample);
             bool down = receivesTouch && sample.Phase is (Phase.Down or Phase.Hold);
             var offscreen = new Vector2(-10000f);

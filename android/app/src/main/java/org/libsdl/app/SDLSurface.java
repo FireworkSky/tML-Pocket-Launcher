@@ -224,6 +224,8 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
     }
 
     // Touch events
+    private static native void nativeCancelTouches();
+
     static boolean isMousePointer(MotionEvent event, int index) {
         int tool = event.getToolType(index);
         return tool == MotionEvent.TOOL_TYPE_MOUSE ||
@@ -291,6 +293,7 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
                 }
 
                 SDLActivity.onNativeTouch(touchDevId, pointerId, action, x, y, p);
+                if (action == MotionEvent.ACTION_CANCEL && i == 0) nativeCancelTouches();
             }
 
             // Non-primary up/down

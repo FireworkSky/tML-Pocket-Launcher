@@ -101,9 +101,8 @@
     </header>
 
     <main id="main" tabindex="-1">
-        <!-- Scenic Hero -->
+        <!-- Hero -->
         <section class="hero" id="top" aria-labelledby="hero-title">
-            <div class="hero-backdrop" aria-hidden="true"></div>
             <div class="wrap hero-layout">
                 <liquid-glass class="hero-card" radius="28" variant="regular">
                     <div class="hero-copy">
@@ -136,20 +135,6 @@
                         </div>
                     </div>
                 </liquid-glass>
-
-                <div class="preview-stage">
-                    <liquid-glass class="preview-glass" radius="26" variant="clear" interactive>
-                        <figure class="preview-inner">
-                            <a class="preview-frame" data-lightbox href="./assets/2.jpg" aria-label="Enlarge the launcher screenshot">
-                                <img src="./assets/2.jpg" width="2560" height="1158" alt="English launcher home screen showing game files, tModLoader status, mod management and the play button">
-                            </a>
-                            <figcaption class="preview-bar">
-                                <span class="preview-caption-tag">HOME DASHBOARD · 2560 × 1158</span>
-                                <a class="preview-zoom-link" data-lightbox href="./assets/2.jpg">View full-size <span aria-hidden="true">↗</span></a>
-                            </figcaption>
-                        </figure>
-                    </liquid-glass>
-                </div>
             </div>
         </section>
 
@@ -517,18 +502,5 @@
             </liquid-glass>
         </div>
     </footer>
-
-    <!-- Full-size Screenshot Lightbox -->
-    <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Full-size launcher screenshot" hidden>
-        <liquid-glass class="lightbox-shell" radius="24" variant="regular">
-            <div class="lightbox-inner">
-                <div class="lightbox-top">
-                    <span>tML Pocket Launcher · Home Screen</span>
-                    <button type="button" class="lightbox-close" aria-label="Close preview">×</button>
-                </div>
-                <img src="./assets/2.jpg" alt="">
-            </div>
-        </liquid-glass>
-    </div>
 </body>
 </html>

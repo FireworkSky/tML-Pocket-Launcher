@@ -127,7 +127,6 @@ public partial class MobileInventorySystem : MobileSystem
 
 	public override void Load()
 	{
-		RegisterDropAdapters();
 		if (!Main.dedServ) On_Main.DoDraw_UpdateCameraPosition += UpdateInventoryCamera;
 		if (!Main.dedServ) On_Main.DrawInventory += DrawInventory;
 		if (!Main.dedServ) On_Main.InputTextChest += InputTextChest;
@@ -272,7 +271,7 @@ public partial class MobileInventorySystem : MobileSystem
 		// Real contacts own their press/release edges; do not mix in that mouse.
 		if (!trackpadEnabled && hasTouch) pointerNeedsRelease = true;
 		bool StartsOnInventory(MobileTouchContact contact) => contact.Id >= 0
-			&& contact.State == Microsoft.Xna.Framework.Input.Touch.TouchLocationState.Pressed
+			&& contact.State == TouchPhase.Pressed
 			&& (HitArea(contact.Position) || IsHousingRoomPosition(contact.Position));
 
 		pointerDown = !hasTouch && !previousTouch && !pointerNeedsRelease && mouse.LeftButton == ButtonState.Pressed;
@@ -300,7 +299,7 @@ public partial class MobileInventorySystem : MobileSystem
 			touchId = contact.Id;
 			pointer = contact.Position;
 			pointerDown = !contact.IsReleased;
-			pointerCancelled = contact.State == Microsoft.Xna.Framework.Input.Touch.TouchLocationState.Invalid;
+			pointerCancelled = contact.State == TouchPhase.Invalid;
 			touchInput = true;
 			if (contact.IsReleased) touchId = -1;
 			break;
@@ -333,7 +332,6 @@ public partial class MobileInventorySystem : MobileSystem
 			return;
 		}
 		UpdateWorldUse(!hasTouch && pointerDown && !previous);
-		UpdateMagicStorageTouch();
 		if (touchCursorItem != null) {
 			if (Main.mouseItem.IsAir || !ReferenceEquals(touchCursorItem, Main.mouseItem)) touchCursorItem = null;
 			else if (worldUseFinger >= 0) touchCursorPosition = cursorUsePosition;
@@ -429,12 +427,6 @@ public partial class MobileInventorySystem : MobileSystem
 		bool phoneWasOpen = infoPanelOpen;
 		bool loadoutWasOpen = loadoutOpen;
 		BeginInventoryGestureFrame(fresh);
-		if (!editorRendering && fresh && pointerPressed && !phoneWasOpen && !loadoutWasOpen && !inventoryToolsOpen && !craftingCategoryOpen
-			&& !dragSource.HasValue && MobileCalamityUiSystem.TryUseMachineSlot(pointer, Main.mouseItem, 0, true)) {
-			used = true;
-			ConsumeNativeClick();
-			CloseRecipeDetails();
-		}
 		BeginInventoryToolsFrame();
 		if (loadoutWasOpen) {
 			used = toolsBlockFrame = true;
@@ -616,7 +608,7 @@ public partial class MobileInventorySystem : MobileSystem
 							selectedContainerItem = slot.Item;
 							selectedContainerId = Main.LocalPlayer.chest;
 						}
-						if (context is 8 or 9 or 10 or 11 or 12 or 16 or 17 or 18 or 19 or 20 or 33) SelectEquipment(slot);
+						if (slot.IsEquipment) SelectEquipment(slot);
 						BeginInventoryDrag(slot);
 						if (!items[index].IsAir && !MobileExternalUiSystem.HasBagStoragePanel) OpenItemDetails(slot);
 					}
@@ -631,7 +623,9 @@ public partial class MobileInventorySystem : MobileSystem
 			? dragRemainder : slot.Item;
 		bool selectedCoinOrAmmo = rightPage == 2 && context is (ItemSlot.Context.InventoryCoin or ItemSlot.Context.InventoryAmmo)
 			&& index == selectedSlot && !dragging && !magicDragging && !HasSelectedMagicSlot;
-		DrawPhoneSlot(displayed, context, index, element, locked, dropTarget && bag || selectedCoinOrAmmo);
+		bool dim = dragging && dragFromTouch && dragSource is { IsAccessory: true } && !slot.IsAccessory
+			&& (slot.IsEquipment || context is ItemSlot.Context.InventoryAmmo or ItemSlot.Context.InventoryCoin);
+		DrawPhoneSlot(displayed, context, index, element, locked, dropTarget && bag || selectedCoinOrAmmo, dim);
 		bool selectedStorage = !dragging && !magicDragging && selectedContainerSlot is { } selected && selected.Index == index
 			&& ReferenceEquals(selected.Items, items) && ContainerSelectionValid;
 		if ((dropTarget && !bag) || selectedStorage) Border(r, Color.Yellow);

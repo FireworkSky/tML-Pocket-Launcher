@@ -242,6 +242,15 @@ function helm(t,p) {
   ],{...p.silver,x:p.ink,r:liquids.heal[3],f:liquids.heal[4],g:p.brass[2],a:p.brass[0],h:p.brass[4]});
 }
 
+// This control historically uses the editor palette instead of the stick's.
+export function editorMove() {
+  const tile=new Tile(GLYPH);
+  const palette={ink:'#1d1d40',silver:ramp('303069 515193 7c8ccd bbd7eb e3e8f2'),
+    brass:ramp('3a341a 856600 e9b000 f4d957 fbf28e')};
+  compass(tile,'move',palette);
+  return tile.outline(palette.ink,1);
+}
+
 export function icon(kind,themed=false) {
   const t=new Tile(GLYPH), p=themed?crimson:pc;
   switch(kind) {

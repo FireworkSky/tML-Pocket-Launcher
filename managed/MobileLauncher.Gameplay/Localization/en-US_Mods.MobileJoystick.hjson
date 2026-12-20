@@ -579,7 +579,9 @@ UI: {
 	ControlCircle: Circle
 	ControlRectangle: Rectangle
 	StickCapSize: Stick cap
-	DefaultLayoutName: Default layout
+	PcLayoutName: PC layout
+	PeLayoutName: PE layout
+	ClassicCalamityLayoutName: Calamity layout
 	CalamityLayoutName: Compact Calamity layout
 	PlayerLayoutName: Player-made layout
 	FieldLabel: "{0}:"
@@ -800,6 +802,7 @@ UI: {
 	HairColor: Hair Color
 	Hardcore: Hardcore
 	HealthAndManaStyle: Health and mana style
+	FollowLayout: Follow layout pack
 	HeatDistortion: Heat distortion
 	HiddenSuffix: " (hidden)"
 	InfoPhoneEmpty: No active info displays
@@ -814,6 +817,8 @@ UI: {
 	HostLaunchFailedSeeTheLog: Host launch failed. See the log.
 	Hotbar: Hotbar
 	HotbarOrientation: Hotbar orientation
+	HotbarVertical: Vertical (2 columns)
+	HotbarHorizontal: Horizontal (1 row)
 	MobileMinimap: Mobile minimap
 	Horizontal: Horizontal
 	Housing: Housing
@@ -990,9 +995,28 @@ UI: {
 	Multiplayer: Multiplayer
 	MultitouchLabel: Multitouch:
 	ShowInInventory: Show when inventory is open
+	ModUiLayer: Mod UI layer
+	ModLayerDefault: Use default
+	ModLayerAll: All mod UIs
+	ModLayerAbove: Above
+	ModLayerBelow: Below
+	ModLayerHint: The top layer gets the tap. Open a window in game once to list it here.
+	ModLayerGroup: Entire layer
+	ModLayerCrafting: Crafting window
+	ModLayerStorage: Storage window
+	ModLayerAllMods: All mods
+	ModLayerFilter: Filter by mod
+	ModLayerUnknown: Unknown mod
+	ModLayerEmpty: No mod windows found. Open one in game first.
+	ModLayerDefaultHint: Keep the original control order
+	ModLayerSearch: Search mods, windows or IDs
+	ModLayerAllAbove: Above all mod UIs
+	ModLayerAllBelow: Below all mod UIs
+	ModLayerWindows: Windows and layers
+	ModLayerNoMatches: No matches. Try another name or ID.
 	Music: Music
 	Name: Name
-	NativeMinimapBorder: Native minimap border
+	NativeMinimapBorder: Minimap border
 	New: New
 	NewPlayer: New Player
 	NewWorld: New World

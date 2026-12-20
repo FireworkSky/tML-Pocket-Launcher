@@ -73,6 +73,7 @@ pub const GL_STREAM_DRAW: GLenum = 0x88E0;
 pub const GL_STATIC_DRAW: GLenum = 0x88E4;
 
 pub const GL_TEXTURE_2D: GLenum = 0x0DE1;
+pub const GL_TEXTURE_EXTERNAL_OES: GLenum = 0x8D65;
 pub const GL_TEXTURE0: GLenum = 0x84C0;
 pub const GL_TEXTURE1: GLenum = 0x84C1;
 pub const GL_TEXTURE_MIN_FILTER: GLenum = 0x2801;
@@ -193,6 +194,7 @@ extern "C" {
     pub fn glUniform4f(location: GLint, v0: GLfloat, v1: GLfloat, v2: GLfloat, v3: GLfloat);
     pub fn glUniform4fv(location: GLint, count: GLsizei, value: *const GLfloat);
     pub fn glUniform2fv(location: GLint, count: GLsizei, value: *const GLfloat);
+    pub fn glUniformMatrix4fv(location: GLint, count: GLsizei, transpose: GLboolean, value: *const GLfloat);
 
     pub fn glGenerateMipmap(target: GLenum);
     pub fn glGenTextures(n: GLsizei, textures: *mut GLuint);

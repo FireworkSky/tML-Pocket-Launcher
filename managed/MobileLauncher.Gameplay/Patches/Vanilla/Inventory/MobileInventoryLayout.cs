@@ -102,7 +102,7 @@ internal readonly struct MobileInventoryLayout
 	public InventoryElement Defense => Element("Defense", MobileInterfaceRegion.Equipment, Right(280, 260, 44, 44));
 	public InventoryElement Inventory(int slot)
 	{
-		Rectangle bounds = MobileJoystickConfig.Instance?.HotbarOrientation == MobileHotbarOrientation.Horizontal
+		Rectangle bounds = MobileJoystickConfig.Instance?.HotbarMode.Orientation == MobileHotbarOrientation.Horizontal
 			? InventoryCell(slot % 10, slot / 10)
 			: InventoryDefault(slot);
 		return Element(inventoryIds[slot], MobileInterfaceRegion.InventoryItems, bounds);
@@ -226,6 +226,17 @@ internal readonly struct MobileInventoryLayout
 		int x = anchor.Center.X < Width / 2 ? anchor.Right + padding : anchor.Left - padding - width;
 		int y = Math.Clamp(anchor.Top, padding, Math.Max(padding, Height - padding - height));
 		return new Rectangle(Math.Clamp(x, left, Math.Max(left, right - width)), y, width, height);
+	}
+	public Rectangle EquipmentDetails(Rectangle anchor, float desiredWidth, float desiredHeight)
+	{
+		int gap = Math.Max(1, (int)(6 * Scale));
+		int inset = SideInset + gap;
+		int left = anchor.Left - gap - inset, right = Width - inset - anchor.Right - gap;
+		int width = Math.Max(1, (int)Math.Min(desiredWidth, Math.Min(500 * Scale, Math.Max(left, right))));
+		int height = Math.Max(1, (int)Math.Min(desiredHeight, Math.Min(Height - 2 * gap, 340 * Scale)));
+		int x = left >= right ? anchor.Left - gap - width : anchor.Right + gap;
+		int y = Math.Clamp(anchor.Bottom - height / 2, gap, Math.Max(gap, Height - gap - height));
+		return new Rectangle(Math.Clamp(x, inset, Math.Max(inset, Width - inset - width)), y, width, height);
 	}
 	public Rectangle HotbarDetails(Rectangle slot, Rectangle group, float desiredWidth, float desiredHeight)
 	{

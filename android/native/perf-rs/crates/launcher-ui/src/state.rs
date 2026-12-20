@@ -717,6 +717,7 @@ pub struct ControlPackItem {
     pub name: String,
     pub active: bool,
     pub selected: bool,
+    pub locked: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -740,15 +741,14 @@ pub struct ControlsState {
     pub busy: bool,
     pub loading: bool,
     pub error: String,
+    pub unavailable: String,
+    pub can_delete: bool,
     pub show_bg: bool,
     pub bg_thumb_id: u64,
-    pub texture_source: u8,
-    pub can_pe: bool,
     pub selected_id: String,
     pub active_id: String,
     pub selected_title: String,
     pub selected_meta: String,
-    pub selected_desc: String,
     pub selected_notes_full: String,
     pub s_header: String,
     pub s_new: String,
@@ -758,13 +758,10 @@ pub struct ControlsState {
     pub s_export: String,
     pub s_copy: String,
     pub s_delete: String,
-    pub s_tex_label: String,
-    pub s_tex_drawn: String,
-    pub s_tex_calamity: String,
-    pub s_tex_pe: String,
+    pub s_more: String,
     pub s_bg_label: String,
     pub s_notes_label: String,
-    pub s_hint: String,
+    pub s_loading: String,
     pub s_empty: String,
     pub s_refresh: String,
     pub s_apply_confirm: String,
@@ -2241,15 +2238,14 @@ impl UiState {
                 let busy = r.read_bool()?;
                 let loading = r.read_bool()?;
                 let error = r.read_str()?;
+                let unavailable = r.read_str()?;
+                let can_delete = r.read_bool()?;
                 let show_bg = r.read_bool()?;
                 let bg_thumb_id = r.read_u64()?;
-                let texture_source = r.read_u8()?;
-                let can_pe = r.read_bool()?;
                 let selected_id = r.read_str()?;
                 let active_id = r.read_str()?;
                 let selected_title = r.read_str()?;
                 let selected_meta = r.read_str()?;
-                let selected_desc = r.read_str()?;
                 let selected_notes_full = r.read_str()?;
                 let s_header = r.read_str()?;
                 let s_new = r.read_str()?;
@@ -2259,13 +2255,10 @@ impl UiState {
                 let s_export = r.read_str()?;
                 let s_copy = r.read_str()?;
                 let s_delete = r.read_str()?;
-                let s_tex_label = r.read_str()?;
-                let s_tex_drawn = r.read_str()?;
-                let s_tex_calamity = r.read_str()?;
-                let s_tex_pe = r.read_str()?;
+                let s_more = r.read_str()?;
                 let s_bg_label = r.read_str()?;
                 let s_notes_label = r.read_str()?;
-                let s_hint = r.read_str()?;
+                let s_loading = r.read_str()?;
                 let s_empty = r.read_str()?;
                 let s_refresh = r.read_str()?;
                 let s_apply_confirm = r.read_str()?;
@@ -2278,6 +2271,7 @@ impl UiState {
                         name: r.read_str()?,
                         active: r.read_bool()?,
                         selected: r.read_bool()?,
+                        locked: r.read_bool()?,
                     });
                 }
                 let nn = (r.read_u32()? as usize).min(128);
@@ -2302,15 +2296,14 @@ impl UiState {
                     busy,
                     loading,
                     error,
+                    unavailable,
+                    can_delete,
                     show_bg,
                     bg_thumb_id,
-                    texture_source,
-                    can_pe,
                     selected_id,
                     active_id,
                     selected_title,
                     selected_meta,
-                    selected_desc,
                     selected_notes_full,
                     s_header,
                     s_new,
@@ -2320,13 +2313,10 @@ impl UiState {
                     s_export,
                     s_copy,
                     s_delete,
-                    s_tex_label,
-                    s_tex_drawn,
-                    s_tex_calamity,
-                    s_tex_pe,
+                    s_more,
                     s_bg_label,
                     s_notes_label,
-                    s_hint,
+                    s_loading,
                     s_empty,
                     s_refresh,
                     s_apply_confirm,

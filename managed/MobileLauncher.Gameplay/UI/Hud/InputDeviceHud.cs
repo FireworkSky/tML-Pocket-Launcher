@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
-using Microsoft.Xna.Framework.Input.Touch;
 using ReLogic.Graphics;
 using Terraria;
 using Terraria.GameContent;
@@ -105,10 +104,10 @@ internal static partial class InputDeviceHud
 		return KeyboardOpen && KeyboardBounds.Contains(point) || MouseOpen && MouseBounds.Contains(point);
 	}
 
-	internal static bool Consume(int id, TouchLocationState state, Vector2 normalized)
+	internal static bool Consume(int id, TouchPhase state, Vector2 normalized)
 	{
 		bool owned = fingers.TryGetValue(id, out var contact);
-		if (!owned && (state != TouchLocationState.Pressed || !Hit(normalized))) return false;
+		if (!owned && (state != TouchPhase.Pressed || !Hit(normalized))) return false;
 		CapturedThisSample = true;
 		Vector2 p = Pixel(normalized);
 		if (!owned) {
@@ -139,7 +138,7 @@ internal static partial class InputDeviceHud
 			box = MovePanel(box, (int)p.X - contact.Grip.X, (int)p.Y - contact.Grip.Y, viewport);
 			contact.Dragged |= box != contact.DragBox;
 			contact.DragBox = box;
-			if (contact.Dragged && state == TouchLocationState.Released) SavePlacement(contact);
+			if (contact.Dragged && state == TouchPhase.Released) SavePlacement(contact);
 		}
 		Vector2 delta = p - contact.Last;
 		if (contact.Part is Part.Pad or Part.Left or Part.Right) motion += delta;
@@ -148,10 +147,10 @@ internal static partial class InputDeviceHud
 			contact.WheelTravel -= delta.Y;
 			int steps = (int)(contact.WheelTravel / threshold);
 			if (steps != 0) { scroll += steps; contact.Scrolled = true; contact.WheelTravel -= steps * threshold; }
-			if (state == TouchLocationState.Released && !contact.Scrolled) middleClick = true;
+			if (state == TouchPhase.Released && !contact.Scrolled) middleClick = true;
 		}
 		contact.Last = p;
-		if (state == TouchLocationState.Released) fingers.Remove(id);
+		if (state == TouchPhase.Released) fingers.Remove(id);
 		else fingers[id] = contact;
 		return true;
 	}

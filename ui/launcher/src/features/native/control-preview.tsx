@@ -46,6 +46,7 @@ export type Profile = {
   UIFontScale?: number;
   EdgePadding?: number;
   HotbarOrientation?: number | string;
+  HotbarStyle?: 'Vertical' | 'Horizontal';
   InterfaceLayout?: { FormatVersion: number; Style?: string; Regions: Record<string, Position>; InventoryTextures?: Record<string, string>; InventoryElements?: Record<string, Position>; InventoryElementTextures?: Record<string, string> };
   EnableTouchInput?: boolean;
   HideGameControls?: boolean;
@@ -63,7 +64,9 @@ function hotbarGeometry(profile: Profile, viewport: Viewport) {
   const side = Math.max(16, Math.trunc(38 * scale));
   const slot = Math.max(16, Math.trunc(50 * scale));
   const gap = Math.max(2, Math.trunc(3 * scale));
-  const horizontal = profile.HotbarOrientation === 1 || profile.HotbarOrientation === 'Horizontal';
+  const horizontal = profile.HotbarStyle
+    ? profile.HotbarStyle === 'Horizontal'
+    : profile.HotbarOrientation === 1 || profile.HotbarOrientation === 'Horizontal';
   const settingsY = top + (slot + gap) * (horizontal ? 1 : 4);
   return {
     inset,
@@ -780,7 +783,9 @@ export function previewLayout(profile: Profile, viewport: Viewport) {
   const customControls = mode === 2 && !preset?.UseMobileLayoutPositions ? preset?.Controls : undefined;
   const builtInMode = mode === 2 ? defaultControlMode : mode;
   const hotbar = hotbarGeometry(profile, viewport);
-  const savedHotbar = profile.InterfaceLayout?.FormatVersion === 1 ? profile.InterfaceLayout.Regions?.Hotbar : undefined;
+  const savedHotbar = profile.InterfaceLayout?.FormatVersion === 1
+    ? profile.InterfaceLayout.Regions?.[`Hotbar${profile.HotbarStyle ?? ''}`]
+    : undefined;
   let hotbarPosition: Position | undefined;
   if (savedHotbar) {
     const maxScale = Math.min((viewport.width - 2 * hotbar.inset) / hotbar.width, (viewport.height - 8) / hotbar.height);

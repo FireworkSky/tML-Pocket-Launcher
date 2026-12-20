@@ -175,6 +175,12 @@ public partial class MobileInventorySystem
 					if (!gestureSlot.Item.IsAir) OpenItemDetails(gestureSlot);
 				}
 				bool tracking = selecting || dragSource is InventoryGestureSlot source && source.SameSlot(gestureSlot);
+				if (tracking && dragging && dragFromTouch) {
+					// Render an empty origin without modifying the live mod slot.
+					DrawPhoneSlot(dragRemainder, Math.Abs(context), itemIndex, element, !enabled);
+					Main.inventoryBack = back;
+					continue;
+				}
 				bool left = Main.mouseLeft;
 				if (tracking) Main.mouseLeft = false;
 				try {

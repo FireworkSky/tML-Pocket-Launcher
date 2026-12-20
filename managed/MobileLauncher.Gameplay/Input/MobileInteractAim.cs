@@ -1,5 +1,4 @@
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Input.Touch;
 using Terraria;
 using Terraria.GameInput;
 
@@ -98,7 +97,7 @@ internal static partial class MobileJoystickInput
                 if (contact.Id != interactFingerId) continue;
                 found = true;
                 interactContactThisFrame = contact.Id;
-                if (contact.State == TouchLocationState.Invalid || !IsButtonAvailable(interactButton) || (MouseItemBlocksWorld && !MobileInventorySystem.Active)
+                if (contact.State == TouchPhase.Invalid || !IsButtonAvailable(interactButton) || (MouseItemBlocksWorld && !MobileInventorySystem.Active)
                     || interactHoldInWorld && !CanHoldInteractInWorld || interactStartedInBag && !MobileInventorySystem.Active) {
                     interactFingerId = int.MinValue;
                     break;
@@ -127,7 +126,7 @@ internal static partial class MobileJoystickInput
         }
         if (!InteractHeld && (interactContactThisFrame == int.MinValue || interactHoldInWorld && !interactCommitted)) {
             foreach (MobileTouchContact contact in Contacts) {
-                if (contact.State != TouchLocationState.Pressed || IsGrappleContact(contact.Id) || IsRadialContact(contact.Id)
+                if (contact.State != TouchPhase.Pressed || IsGrappleContact(contact.Id) || IsRadialContact(contact.Id)
                     || contact.Id == joystickFingerId || contact.Id == attackFingerId || (MouseItemBlocksWorld && !MobileInventorySystem.Active)
                     || PanelBlocksHudContact(contact)) continue;
                 foreach (MobileControlButton button in Layout.Buttons) {

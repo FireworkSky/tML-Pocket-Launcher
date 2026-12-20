@@ -83,8 +83,11 @@ extern "C" void rs_bridge_detach_current_thread() {
     mobile_launcher_detach_current_thread();
 }
 
+extern "C" void tml_pocket_clear_sdl_contacts();
+
 extern "C" JNIEXPORT void JNICALL
 Java_app_com_tmlpocket_feature_game_GameHostActivity_nativeSetHardwareInput(JNIEnv*, jobject, jboolean active) {
+    if (active) tml_pocket_clear_sdl_contacts();
     std::lock_guard lock(mouse_mutex);
     mouse_available = false;
     mouse_edges.clear();

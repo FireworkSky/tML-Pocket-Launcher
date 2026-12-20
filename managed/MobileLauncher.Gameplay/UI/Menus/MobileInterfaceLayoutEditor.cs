@@ -105,9 +105,14 @@ internal sealed class MobileInterfaceLayoutEditor
 		livePanels.Clear();
 	}
 
+	private static MobileHotbarMode HotbarMode => MobileJoystickConfig.Instance?.HotbarMode ?? default;
+	private static MobileInterfaceRegion StorageRegion(MobileInterfaceRegion region) =>
+		region == MobileInterfaceRegion.Hotbar ? HotbarMode.Region : region;
+
 	public MobileInterfaceRegionLayout Resolve(MobileInterfaceRegion region, int width, int height)
 	{
-		MobileInterfaceRegionLayout entry = Draft?.Get(region) ?? new MobileInterfaceRegionLayout();
+		var entry = (region == MobileInterfaceRegion.Hotbar ? HotbarMode.Placement(Draft) : Draft?.Get(region))
+			?? new MobileInterfaceRegionLayout();
 		Rectangle bounds = DefaultBounds(region, width, height);
 		return new MobileInterfaceRegionLayout {
 			CenterX = float.IsNaN(entry.CenterX) ? bounds.Center.X / Math.Max(1f, width) : entry.CenterX,
@@ -117,7 +122,7 @@ internal sealed class MobileInterfaceLayoutEditor
 	}
 
 	private static bool FitRegionHeight(MobileInterfaceRegion region) => region != MobileInterfaceRegion.Hotbar
-		|| MobileJoystickConfig.Instance?.HotbarOrientation == MobileHotbarOrientation.Horizontal;
+		|| HotbarMode.Orientation == MobileHotbarOrientation.Horizontal;
 
 	public float MaximumScale(MobileInterfaceRegion region, int width, int height)
 		=> MobileInterfaceLayoutProfile.MaximumScaleFor(DefaultBounds(region, width, height), new Rectangle(0, 0, width, height), FitRegionHeight(region));
@@ -148,7 +153,7 @@ internal sealed class MobileInterfaceLayoutEditor
 		float cy = Math.Clamp(entry.CenterY * height, safe.Top + halfHeight, safe.Bottom - halfHeight);
 		cx = Math.Clamp(cx + delta.X, safe.Left + halfWidth, safe.Right - halfWidth);
 		cy = Math.Clamp(cy + delta.Y, safe.Top + halfHeight, safe.Bottom - halfHeight);
-		Draft.Set(region, new MobileInterfaceRegionLayout { CenterX = cx / Math.Max(1f, width), CenterY = cy / Math.Max(1f, height), Scale = entry.Scale });
+		Draft.Set(StorageRegion(region), new MobileInterfaceRegionLayout { CenterX = cx / Math.Max(1f, width), CenterY = cy / Math.Max(1f, height), Scale = entry.Scale });
 	}
 
 	public void SetInventoryTexture(string key, string uri)
@@ -214,14 +219,14 @@ internal sealed class MobileInterfaceLayoutEditor
 			Draft.Set(region, new MobileInterfaceRegionLayout { CenterX = center.X / width, CenterY = center.Y / height, Scale = nextScale });
 			return;
 		}
-		Draft.Set(region, new MobileInterfaceRegionLayout { CenterX = entry.CenterX, CenterY = entry.CenterY, Scale = nextScale });
+		Draft.Set(StorageRegion(region), new MobileInterfaceRegionLayout { CenterX = entry.CenterX, CenterY = entry.CenterY, Scale = nextScale });
 		ClampToViewport(region, bounds, width, height);
 	}
 
 	public void ResetSelected(int width, int height)
 	{
 		PushUndo();
-		Draft.Reset(Selected);
+		Draft.Reset(StorageRegion(Selected));
 	}
 
 	public void RestoreDefaults()
@@ -394,7 +399,7 @@ internal sealed class MobileInterfaceLayoutEditor
 		float halfHeight = Math.Min(defaults.Height * entry.Scale * .5f, safe.Height * .5f);
 		float cx = Math.Clamp(bounds.Center.X, safe.Left + halfWidth, safe.Right - halfWidth);
 		float cy = Math.Clamp(bounds.Center.Y, safe.Top + halfHeight, safe.Bottom - halfHeight);
-		Draft.Set(region, new MobileInterfaceRegionLayout { CenterX = cx / Math.Max(1f, width), CenterY = cy / Math.Max(1f, height), Scale = entry.Scale });
+		Draft.Set(StorageRegion(region), new MobileInterfaceRegionLayout { CenterX = cx / Math.Max(1f, width), CenterY = cy / Math.Max(1f, height), Scale = entry.Scale });
 	}
 
 	private void PushUndo()

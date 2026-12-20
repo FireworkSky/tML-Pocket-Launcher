@@ -1,9 +1,21 @@
 package app.com.tmlpocket.feature.launcher
 
+import app.com.tmlpocket.feature.installation.GameInstances
 import app.com.tmlpocket.feature.mods.ModRepository
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
+
+// HotbarOrientation is part of the pack. HotbarStyle belongs to the running instance.
+internal val JSONObject.hotbarOverride: String?
+    get() = when (optString("HotbarStyle")) {
+        "1", "Vertical" -> "Vertical"
+        "2", "Horizontal" -> "Horizontal"
+        else -> null
+    }
+
+internal val JSONObject.horizontalHotbar: Boolean
+    get() = hotbarOverride?.let { it == "Horizontal" } ?: (optString("HotbarOrientation") in listOf("Horizontal", "1"))
 
 // Select before reducing a preview to one custom preset. The runtime accepts both enum names and numbers.
 internal fun JSONObject.activeInterfaceLayout(): JSONObject? {
@@ -52,14 +64,35 @@ internal class MobileControlsSettings(val userData: File) {
         ModRepository.write(target, boundedJson(settings))
     }
 
-    fun applyPack(profile: JSONObject, id: String) {
+    fun backupRetiredLayout(settings: JSONObject) {
+        val backup = File(userData, "MobileControls.retired.json")
+        if (!backup.exists()) ModRepository.write(backup, boundedJson(settings))
+    }
+
+    fun applyPack(profile: JSONObject, id: String, textureSource: String? = null) {
         val settings = snapshot()
         for (key in LAYOUT_FIELDS) {
             if (profile.has(key)) settings.put(key, profile.get(key)) else settings.remove(key)
         }
         // The managed config preserves extension data when the in-game editor saves.
         settings.put(ACTIVE_PACK, id)
-        ModRepository.write(target, boundedJson(settings))
+        val json = boundedJson(settings)
+        // Seeding and appearance migrations must keep the user's current in-game override.
+        if (textureSource == null) return ModRepository.write(target, json)
+        require(textureSource in GameInstances.CONTROL_TEXTURE_SOURCES)
+        val file = GameInstances.controlTextureSourceFile(userData)
+        val previous = file.takeIf { it.isFile && it.length() <= 64 }?.readText()
+        if (previous == textureSource) return ModRepository.write(target, json)
+        ModRepository.write(file, textureSource)
+        try {
+            ModRepository.write(target, json)
+        } catch (failure: Exception) {
+            runCatching {
+                if (previous == null) java.nio.file.Files.deleteIfExists(file.toPath())
+                else ModRepository.write(file, previous)
+            }.exceptionOrNull()?.let(failure::addSuppressed)
+            throw failure
+        }
     }
 
     private fun withoutRemovedControls(profile: JSONObject): JSONObject {

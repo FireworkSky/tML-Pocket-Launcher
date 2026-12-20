@@ -336,6 +336,29 @@ struct BackdropProgram {
 }
 
 #[cfg(target_os = "android")]
+struct WallpaperProgram {
+    prog: GLuint,
+    u_video: GLint,
+    u_transform: GLint,
+    u_crop: GLint,
+}
+
+#[cfg(any(target_os = "android", test))]
+fn cover_crop(video_aspect: f32, screen_aspect: f32) -> (f32, f32) {
+    let ratio = screen_aspect / video_aspect;
+    (ratio.min(1.0), ratio.recip().min(1.0))
+}
+
+#[test]
+fn wallpaper_covers_the_viewport_without_stretching() {
+    for (video, screen) in [(16.0 / 9.0, 16.0 / 9.0), (9.0 / 16.0, 2.2), (2.4, 1.5), (1.0, 0.6)] {
+        let (u, v) = cover_crop(video, screen);
+        assert!(u > 0.0 && v > 0.0 && u.max(v) == 1.0);
+        assert!((video * u / v - screen).abs() < 1e-5);
+    }
+}
+
+#[cfg(target_os = "android")]
 struct BlitProgram {
     prog: GLuint,
     u_tex: GLint,
@@ -409,6 +432,11 @@ pub struct GlRenderer {
     #[cfg(target_os = "android")]
     backdrop_prog: Option<BackdropProgram>,
     #[cfg(target_os = "android")]
+    wallpaper_prog: Option<WallpaperProgram>,
+    // Borrowed GL name. The Android render thread owns and releases the texture.
+    #[cfg(target_os = "android")]
+    wallpaper: Option<(GLuint, f32, [f32; 16])>,
+    #[cfg(target_os = "android")]
     blit_prog: Option<BlitProgram>,
     #[cfg(target_os = "android")]
     glass_prog: Option<GlassProgram>,
@@ -449,6 +477,10 @@ impl GlRenderer {
             #[cfg(target_os = "android")]
             backdrop_prog: None,
             #[cfg(target_os = "android")]
+            wallpaper_prog: None,
+            #[cfg(target_os = "android")]
+            wallpaper: None,
+            #[cfg(target_os = "android")]
             blit_prog: None,
             #[cfg(target_os = "android")]
             glass_prog: None,
@@ -470,6 +502,7 @@ impl GlRenderer {
 
     #[cfg(target_os = "android")]
     pub unsafe fn set_window(&mut self, window: *mut c_void, atlas: &mut TextureAtlas) -> bool {
+        self.wallpaper = None;
         self.destroy_surface_only();
         if !self.window.is_null() {
             ANativeWindow_release(self.window);
@@ -634,6 +667,31 @@ impl GlRenderer {
     }
 
     #[cfg(target_os = "android")]
+    pub unsafe fn set_wallpaper(&mut self, texture: GLuint, aspect: f32, transform: *const f32) -> bool {
+        if texture == 0 {
+            self.wallpaper = None;
+            return true;
+        }
+        if !self.is_ready() || !aspect.is_finite() || aspect <= 0.0 || transform.is_null() {
+            return false;
+        }
+        // Keep external-texture support optional for devices without the ESSL3 extension.
+        if self.wallpaper_prog.is_none() {
+            let Some(prog) = compile_program(shaders::FULLSCREEN_VS, shaders::WALLPAPER_FS) else {
+                return false;
+            };
+            self.wallpaper_prog = Some(WallpaperProgram {
+                prog,
+                u_video: loc(prog, b"uVideo\0"),
+                u_transform: loc(prog, b"uTransform\0"),
+                u_crop: loc(prog, b"uCrop\0"),
+            });
+        }
+        self.wallpaper = Some((texture, aspect, *(transform as *const [f32; 16])));
+        true
+    }
+
+    #[cfg(target_os = "android")]
     unsafe fn ensure_backdrop_fbo(&mut self, w: i32, h: i32) {
         if w <= 0 || h <= 0 {
             return;
@@ -734,6 +792,9 @@ impl GlRenderer {
                 if let Some(p) = self.backdrop_prog.take() {
                     glDeleteProgram(p.prog);
                 }
+                if let Some(p) = self.wallpaper_prog.take() {
+                    glDeleteProgram(p.prog);
+                }
                 if let Some(p) = self.blit_prog.take() {
                     glDeleteProgram(p.prog);
                 }
@@ -784,11 +845,21 @@ impl GlRenderer {
         glDisable(GL_CULL_FACE);
         glDisable(GL_SCISSOR_TEST);
 
-        // Pass 1: Render flowing Liquid Glass / themed backdrop into backdrop FBO.
-        if let Some(bp) = &self.backdrop_prog {
-            glBindFramebuffer(GL_FRAMEBUFFER, self.backdrop_fbo);
-            glViewport(0, 0, self.backdrop_w, self.backdrop_h);
-            glDisable(GL_BLEND);
+        // Pass 1: both the screen blit and refractive panels sample this same backdrop.
+        glBindFramebuffer(GL_FRAMEBUFFER, self.backdrop_fbo);
+        glViewport(0, 0, self.backdrop_w, self.backdrop_h);
+        glDisable(GL_BLEND);
+        if let (Some(wp), Some((texture, aspect, matrix))) = (&self.wallpaper_prog, &self.wallpaper) {
+            let (sx, sy) = cover_crop(*aspect, vw / vh);
+            glUseProgram(wp.prog);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_EXTERNAL_OES, *texture);
+            glUniform1i(wp.u_video, 0);
+            glUniform2f(wp.u_crop, sx, sy);
+            glUniformMatrix4fv(wp.u_transform, 1, GL_FALSE, matrix.as_ptr());
+            glBindVertexArray(self.empty_vao);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+        } else if let Some(bp) = &self.backdrop_prog {
             glUseProgram(bp.prog);
 
             let mode = match state.skin {
@@ -1236,7 +1307,10 @@ unsafe fn compile_shader(ty: GLenum, src: &str) -> Option<GLuint> {
 #[cfg(target_os = "android")]
 unsafe fn compile_program(vs_src: &str, fs_src: &str) -> Option<GLuint> {
     let vs = compile_shader(GL_VERTEX_SHADER, vs_src)?;
-    let fs = compile_shader(GL_FRAGMENT_SHADER, fs_src)?;
+    let Some(fs) = compile_shader(GL_FRAGMENT_SHADER, fs_src) else {
+        glDeleteShader(vs);
+        return None;
+    };
     let prog = glCreateProgram();
     glAttachShader(prog, vs);
     glAttachShader(prog, fs);

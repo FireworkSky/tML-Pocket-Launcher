@@ -8,6 +8,7 @@ namespace MobileJoystick;
 
 public enum MobileControlLayoutMode { Simple, Advanced, Custom }
 public enum MobileHotbarOrientation { Vertical, Horizontal }
+public enum MobileHotbarStyle { FollowLayout, Vertical, Horizontal }
 public enum MobileTargetLockPriority { Nearest, NearCursor }
 public enum MobileAimMode { ByCategory = 0, AimAndUse = 1 }
 public enum MobileCursorStyle {
@@ -142,12 +143,16 @@ public class MobileJoystickConfig
 	public bool UseMobileMinimap { get; set; } = true;
 
 	public bool LargeMinimap { get; set; }
+	public MobileHotbarStyle HotbarStyle { get; set; }
+
 	public bool InventoryCameraShift { get; set; } = true;
 	public int PerformanceHudDetail { get; set; } = 1;
 
 	public MobileControlLayoutMode ControlLayout { get; set; } = DefaultControlLayout;
 
+	// The launcher replaces this field when applying a pack. Keep the user's choice separate.
 	public MobileHotbarOrientation HotbarOrientation { get; set; } = MobileHotbarOrientation.Vertical;
+	internal MobileHotbarMode HotbarMode => new(HotbarStyle, HotbarOrientation);
 
 	public MobileTargetLockPriority TargetLockPriority { get; set; } = MobileTargetLockPriority.Nearest;
 
@@ -210,8 +215,10 @@ public class MobileJoystickConfig
 	[JsonProperty] internal PanelPlacement? KeyboardPanelPlacement { get; set; }
 	[JsonProperty] internal PanelPlacement? MousePanelPlacement { get; set; }
 
-	internal const string DefaultLayoutPackId = "8b8f1128-28f4-3589-bcc0-03eb263eb309";
-	internal bool IsDefaultLayoutPack => ActiveLayoutPackId == DefaultLayoutPackId;
+	internal const string PcLayoutPackId = "041949c1-46a0-3068-9da9-b46c58d4894a";
+	internal const string PeLayoutPackId = "227b1d9c-d7c8-3f61-9974-b871c971b2f1";
+	internal const string CalamityLayoutPackId = "90019757-4f04-32c0-850c-b0d7b0f6f3a4";
+	internal bool IsDefaultLayoutPack => ActiveLayoutPackId is PcLayoutPackId or PeLayoutPackId or CalamityLayoutPackId;
 	internal const float MinControlScale = .6f;
 	internal float MaxControlScale => IsDefaultLayoutPack ? 2.5f : 2f;
 	// Keep the stored physical multiplier so existing layouts retain their button dimensions.
@@ -291,6 +298,8 @@ public class MobileJoystickConfig
 		if (!Enum.IsDefined(TargetLockPriority)) TargetLockPriority = MobileTargetLockPriority.Nearest;
 		if (!Enum.IsDefined(AimMode)) AimMode = MobileAimMode.AimAndUse;
 		if (!Enum.IsDefined(CursorStyle)) CursorStyle = MobileCursorStyle.Vanilla;
+		if (!Enum.IsDefined(HotbarOrientation)) HotbarOrientation = MobileHotbarOrientation.Vertical;
+		if (!Enum.IsDefined(HotbarStyle)) HotbarStyle = MobileHotbarStyle.FollowLayout;
 		EdgePadding = Math.Clamp(EdgePadding, 0, 96);
 		CursorSensitivity = float.IsFinite(CursorSensitivity) ? Math.Clamp(CursorSensitivity, .25f, 3f) : 1f;
 		CrosshairSensitivity = float.IsFinite(CrosshairSensitivity) ? Math.Clamp(CrosshairSensitivity, .25f, 3f) : CursorSensitivity;

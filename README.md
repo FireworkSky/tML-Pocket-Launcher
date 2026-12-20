@@ -83,6 +83,7 @@ Install these tools on either Windows or Linux before building:
 - JDK 21 (or an Android Studio JBR 21)
 - Android SDK Platform 37, NDK `30.0.14904198 rc1`, and CMake `3.28.3`, `3.31.6`, or `3.22.1` (Gradle automatically picks from those versions under `$ANDROID_HOME/cmake/`)
 - Git and Python 3.10+ (`python` on Windows, `python3` on Linux)
+- Node.js 22+ for compiling the built-in PC and Calamity touch artwork
 - A precompiled Terraria `1.4.4.9` / tModLoader `2026.09.3.1` directory for compile-only references (copied to ignored `build/game-references/`, never packaged in the APK)
 
 Set `JAVA_HOME` and `ANDROID_HOME` in your environment, or create an ignored `android/local.properties` containing `sdk.dir=<path-to-android-sdk>`.

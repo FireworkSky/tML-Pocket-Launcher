@@ -10,9 +10,9 @@ namespace MobileJoystick;
 internal static partial class MobileMenuFrame
 {
 	private static Color SettingsTrim => UiTextureAssets.UseCalamityTextures
-		? new Color(211, 123, 55) : new Color(79, 148, 169);
+		? new Color(211, 123, 55) : PcUiPalette.Trim;
 	internal static Color SettingsValue => UiTextureAssets.UseCalamityTextures
-		? new Color(255, 220, 149) : new Color(171, 238, 230);
+		? new Color(255, 220, 149) : new Color(200, 224, 255);
 
 	private static void SettingsDividers(SpriteBatch batch, MobileMenuLayout layout)
 	{
@@ -21,6 +21,7 @@ internal static partial class MobileMenuFrame
 		ReadOnlySpan<int> separators = [76, 417];
 		foreach (int y in separators) {
 			batch.Draw(pixel, layout.At(16, y, 504, 2), trim * .55f);
+			if (PcUiPalette.Active) continue;
 			batch.Draw(pixel, layout.At(16, y, 14, 2), trim);
 			batch.Draw(pixel, layout.At(506, y, 14, 2), trim);
 		}
@@ -40,7 +41,7 @@ internal static partial class MobileMenuFrame
 
 	internal static Rectangle SettingsHeadingText(SpriteBatch batch, MobileMenuLayout layout)
 	{
-		if (UiTextureAssets.UseMobileTextures) return layout.Title;
+		if (UiTextureAssets.UseMobileTextures || PcUiPalette.Active) return layout.Title;
 		var clasp = UiTextureAssets.Request("MenuChrome/PlayerSliderKnob").Value;
 		batch.Draw(clasp, layout.At(131, -20, 26, 28), Color.White);
 		batch.Draw(clasp, layout.At(379, -20, 26, 28), Color.White);
@@ -98,7 +99,7 @@ internal static partial class MobileMenuFrame
 		DrawMenuPanel(batch, "CreationRow", row, Color.White * (pe ? .82f : 1f), scale, 12);
 		if (!pe) {
 			int size = Math.Max(1, (int)(26 * scale));
-			var glyph = UiTextureAssets.Request(SettingGlyph(item.LabelKey)).Value;
+			var glyph = MenuIcon(SettingGlyph(item.LabelKey));
 			batch.Draw(glyph, new Rectangle(row.X + (int)(11 * scale), row.Center.Y - size / 2, size, size), Color.White);
 		}
 		int left = pe ? 11 : 42;
@@ -166,7 +167,7 @@ internal static partial class MobileMenuFrame
 		int height = Math.Max((int)(25 * layout.Scale), track.Height * layout.ListHeight / (count * 52));
 		var thumb = new Rectangle(track.X, track.Y + (int)((track.Height - height) * scroll / maximum), track.Width, height);
 		batch.Draw(pixel, thumb, pe ? peColor : SettingsTrim);
-		if (pe) return;
+		if (pe || PcUiPalette.Active) return;
 		int bevel = Math.Max(1, (int)(2 * layout.Scale));
 		batch.Draw(pixel, new Rectangle(thumb.X, thumb.Y, thumb.Width, bevel), SettingsValue);
 		batch.Draw(pixel, new Rectangle(thumb.X, thumb.Bottom - bevel, thumb.Width, bevel), SettingsValue);

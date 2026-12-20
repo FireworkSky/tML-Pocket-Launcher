@@ -8,6 +8,8 @@ using Terraria.ModLoader;
 
 namespace MobileJoystick;
 
+internal sealed record LegacyUiButton(object View, EventHandler Click, FieldInfo ExclusiveControl);
+
 public sealed partial class MobileExternalUiSystem
 {
 	private sealed class LegacyViewApi
@@ -22,6 +24,8 @@ public sealed partial class MobileExternalUiSystem
 		internal Func<object, bool> Visible, OverridesMouse, InParent, UpdateWhenOutOfBounds;
 		internal Func<object, IEnumerable> Children;
 		internal Func<IEnumerable<(string Name, object View)>> Roots;
+		internal Func<object, EventHandler> LeftClick;
+		internal LegacyUiButton CollapseButton;
 	}
 	private static readonly List<LegacyViewApi> legacyViews = new();
 	private static List<ExternalUiBounds> drawingLegacyBounds = new(), visibleLegacyBounds = new();
@@ -52,6 +56,7 @@ public sealed partial class MobileExternalUiSystem
 			Height = CompilePropertyGetter<float>(type.GetProperty("Height")),
 			Visible = CompilePropertyGetter<bool>(type.GetProperty("Visible")),
 			OverridesMouse = CompilePropertyGetter<bool>(type.GetProperty("OverridesMouse")),
+			LeftClick = CompileFieldGetter<EventHandler>(type.GetField("onLeftClick", Flags)),
 			Children = CompileFieldGetter<IEnumerable>(type.GetField("children")),
 			InParent = CompileZeroArgMethod<bool>(type.GetMethod("InParent", Flags, null, Type.EmptyTypes, null)),
 			UpdateWhenOutOfBounds = CompilePropertyGetter<bool>(type.GetProperty("UpdateWhenOutOfBounds"))
@@ -89,7 +94,7 @@ public sealed partial class MobileExternalUiSystem
 	}
 
 	private static void CollectLegacyView(LegacyViewApi api, object view, string name, Rectangle screen, int depth, string path,
-		bool containerOnly = false, LegacyUiTransform? inherited = null)
+		bool containerOnly = false, LegacyUiTransform? inherited = null, bool collapseArrow = false)
 	{
 		if (depth > 32 || !api.Visible(view)) return;
 		Vector2 position = api.Position(view) - api.Origin(view);
@@ -110,19 +115,41 @@ public sealed partial class MobileExternalUiSystem
 		}
 		if (inherited == null && TryLegacyTransform(view, out var placement)) inherited = placement;
 		if (inherited is { } transform) {
-			position = transform.Place(position);
-			bounds = ScreenBounds(position.X, position.Y, width * transform.Scale, height * transform.Scale, Main.UIScale);
+			bounds = transform.Placement.Bounds(position, new Vector2(width, height), Main.UIScale);
 			if (transform.ClipSlidingWindow) bounds = Rectangle.Intersect(bounds, transform.Clip(screen, Main.UIScale));
 		}
 		if (heroBar && heroServiceBar.IsInstanceOfType(view) && bounds.Intersects(screen)) heroBarSeen = observedFrame;
-		if (!containerOnly && api.OverridesMouse(view) && !viewport)
+		// The arrow sits outside the service bar. Its backing image has the same
+		// bounds, so ordinary rectangle coalescing loses the actual click target.
+		if (collapseArrow && api.OverridesMouse(view) && api.LeftClick?.Invoke(view) is { } click && bounds.Intersects(screen)) {
+			if (api.CollapseButton?.View != view || api.CollapseButton.Click != click)
+				api.CollapseButton = new(view, click, api.BaseView.GetField("exclusiveControl", Flags));
+			// Grow away from the icons, including when the bar is below the screen.
+			int extra = Math.Max(0, Math.Min(screen.Width, screen.Height) / 24 - bounds.Height);
+			bounds.Y -= extra;
+			bounds.Height += extra;
+			drawingLegacyBounds.Add(new(name, Rectangle.Intersect(bounds, screen), ModName: api.ModName) { Button = api.CollapseButton });
+		} else if (!containerOnly && api.OverridesMouse(view) && !viewport)
 			AddBounds(drawingLegacyBounds, name, bounds, screen, modName: api.ModName);
 		if (api.Children(view) is not IEnumerable children) return;
+		object arrow = heroBar && heroServiceBar.IsInstanceOfType(view) ? heroArrow?.Invoke(view) : null;
 		foreach (object child in children) {
 			if (child == null || (api.InParent != null && api.UpdateWhenOutOfBounds?.Invoke(child) != true && !api.InParent(child))) continue;
 			string childPath = path == null ? null : LegacyChildPath(view, child, children, path);
-			CollectLegacyView(api, child, name, screen, depth + 1, childPath, inherited: inherited);
+			CollectLegacyView(api, child, name, screen, depth + 1, childPath, inherited: inherited, collapseArrow: ReferenceEquals(child, arrow));
 		}
+	}
+
+	// HERO polls the mouse in Draw. A quick tap can finish between two draws.
+	// Use its own click event once, only if the same visible arrow still owns release.
+	internal static void ReleaseLegacyButton(LegacyUiButton button, Vector2 point)
+	{
+		if (!Main.hasFocus || Main.gameMenu || Main.hideUI || Main.mapFullscreen || Main.ingameOptionsWindow || Main.inFancyUI
+			|| MobileMenuSystem.DrawingEditorScene || HotbarAbovePanels(point) || FrontmostSilkyUi(point) != null
+			|| CapturePanel(point, out var route) != null || !ReferenceEquals(route.Button, button)) return;
+		if (button.ExclusiveControl?.GetValue(null) is { } exclusive && !ReferenceEquals(exclusive, button.View)) return;
+		try { button.Click(button.View, EventArgs.Empty); }
+		catch (Exception error) { MobileControlsSession.Logger.Warn("Could not activate the HERO toolbar arrow", error); }
 	}
 
 	private static ExternalUiBounds? FrontmostLegacyView(Vector2 point)
@@ -139,7 +166,7 @@ public sealed partial class MobileExternalUiSystem
 		}
 		Check(visibleLegacyBounds, true);
 		Check(drawingLegacyBounds, false);
-		return best;
+		return best.HasValue && SpriteAbove(point, highest) ? null : best;
 	}
 
 	private static bool HitsLegacyView(Vector2 point, int minLayer = -1)

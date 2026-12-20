@@ -19,13 +19,19 @@ internal static class MobileKeyboardButton
     internal static bool Hit(Vector2 normalized) {
         Vector2 point = normalized * new Vector2(PlayerInput.RealScreenWidth, PlayerInput.RealScreenHeight);
         foreach (var button in buttons)
-            if (IsVisible(button) && button.Contains(point)) return true;
+            if (IsVisible(button) && button.Contains(point)
+                && !MobileExternalUiSystem.CoversControl(point, MobileExternalUiSystem.ControlOrder(button.Id, keyboard: true))) return true;
         return false;
     }
 
     internal static void Clear() => buttons.Clear();
 
-    internal static void Draw(SpriteBatch batch) {
+    private static bool prepared;
+    internal static void BeginFrame() => prepared = false;
+
+    private static void Prepare() {
+        if (prepared) return;
+        prepared = true;
         buttons.Clear();
         var config = MobileJoystickConfig.Instance;
         if (config?.EnableMobileControls != true || !config.EnableTouchInput || config.HideGameControls ||
@@ -47,17 +53,27 @@ internal static class MobileKeyboardButton
                 customTexture: control.CustomTexture, appearance: control.Appearance, showInInventory: control.ShowInInventory, customControl: control);
             if (IsVisible(button)) buttons.Add(button);
         }
+    }
+
+    internal static void Draw(SpriteBatch batch) {
+        Prepare();
         if (buttons.Count == 0) return;
         batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,
             DepthStencilState.None, RasterizerState.CullCounterClockwise);
-        try {
-            Color color = Color.White * config.Opacity;
-            foreach (var button in buttons) {
-                if (button.Launcher != null) LauncherControlArtwork.Draw(batch, button, color);
-                else if (!LauncherControlArtwork.DrawGameButton(batch, button, color, false) && !CustomControlTextures.Draw(batch, button.CustomTexture, button.Center, new Vector2(button.Radius * 2), LauncherControlArtwork.TextureTint(button.Appearance, color)))
-                    MobileControlArtwork.DrawButton(batch, button.Action, button.Center, button.Radius, color, textureName: button.TextureName);
-            }
-        }
+        try { DrawGroup(batch, ControlLayerPlan.Default); }
         finally { batch.End(); }
+    }
+
+    internal static void DrawGroup(SpriteBatch batch, int gap) {
+        Prepare();
+        if (buttons.Count == 0) return;
+        Color color = Color.White * MobileJoystickConfig.Instance.Opacity;
+        foreach (var button in buttons) {
+            if (MobileExternalUiSystem.ControlGap(button.Id) != gap) continue;
+            if (gap != ControlLayerPlan.Default) MobileExternalUiSystem.RecordLowered(button);
+            if (button.Launcher != null) LauncherControlArtwork.Draw(batch, button, color);
+            else if (!LauncherControlArtwork.DrawGameButton(batch, button, color, false) && !CustomControlTextures.Draw(batch, button.CustomTexture, button.Center, new Vector2(button.Radius * 2), LauncherControlArtwork.TextureTint(button.Appearance, color)))
+                MobileControlArtwork.DrawButton(batch, button.Action, button.Center, button.Radius, color, textureName: button.TextureName);
+        }
     }
 }

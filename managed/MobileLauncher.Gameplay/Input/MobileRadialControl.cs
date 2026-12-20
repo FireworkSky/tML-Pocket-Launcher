@@ -1,6 +1,5 @@
 using System;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Input.Touch;
 
 namespace MobileJoystick;
 
@@ -28,9 +27,9 @@ internal sealed class MobileRadialControl
 	{
 		releasedSlot = -1;
 		if (!Active || contact.Id != ContactId) return null;
-		if (contact.State == TouchLocationState.Invalid) { Reset(); return null; }
+		if (contact.State == TouchPhase.Invalid) { Reset(); return null; }
 		Selection = Select(contact.Position - Button.Center);
-		if (contact.State != TouchLocationState.Released) {
+		if (contact.State != TouchPhase.Released) {
 			if (Button.Action == MobileControlAction.RadialMenu) {
 				bool bound = Selection == MobileControlAction.ModKeybind && Button.RadialModKeybinds?.Count > SelectedSlot;
 				keyHold.Update(SelectedSlot, bound ? Button.RadialModKeybinds[SelectedSlot] : null, bound ? Button.CustomControl?.AdditionalKeys(SelectedSlot) : null);

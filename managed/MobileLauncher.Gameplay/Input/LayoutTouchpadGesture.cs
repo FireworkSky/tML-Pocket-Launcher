@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Input.Touch;
 
 namespace MobileJoystick;
 
@@ -32,12 +31,12 @@ internal sealed class LayoutTouchpadGesture
 		MobileTouchContact? first = null, second = null, released = null;
 		Vector2? finalA = null, finalB = null;
 		foreach (var contact in contacts) {
-			if (pair is { } ids && contact.State != TouchLocationState.Invalid) {
+			if (pair is { } ids && contact.State != TouchPhase.Invalid) {
 				if (contact.Id == ids.Item1) finalA = contact.Position;
 				if (contact.Id == ids.Item2) finalB = contact.Position;
 			}
 			if (contact.IsReleased) {
-				if (contact.Id == finger && contact.State == TouchLocationState.Released) released = contact;
+				if (contact.Id == finger && contact.State == TouchPhase.Released) released = contact;
 			} else if (!first.HasValue) first = contact;
 			else second ??= contact;
 		}
@@ -75,7 +74,7 @@ internal sealed class LayoutTouchpadGesture
 			return (delta, tap, 0);
 		}
 		if (touch.Id != finger) {
-			if (touch.State != TouchLocationState.Pressed) { Reset(); return default; }
+			if (touch.State != TouchPhase.Pressed) { Reset(); return default; }
 			finger = touch.Id;
 			start = previous = touch.Position;
 			started = now;

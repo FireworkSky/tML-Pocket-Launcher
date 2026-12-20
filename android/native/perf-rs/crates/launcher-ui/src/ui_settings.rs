@@ -1268,6 +1268,70 @@ fn draw_setting_block(
 // 2. Controls Pack Library & Live 16:9 Control Canvas Preview
 // ---------------------------------------------------------------------------
 
+struct PackLayout {
+    library: Rect,
+    preview: Rect,
+    canvas: Rect,
+    columns: usize,
+    heading: bool,
+    row_h: f32,
+    height: f32,
+}
+
+impl PackLayout {
+    fn new(body: Rect, portrait: bool, count: usize, scroll: f32, dp: f32) -> Self {
+        let wide = !portrait && body.w >= 532.0 * dp;
+        let gap = 10.0 * dp;
+        let pad = 12.0 * dp;
+        let chrome = 108.0 * dp;
+        let max_canvas_h = (body.h - chrome).max(148.0 * dp);
+        let library_w = if wide {
+            // Give spare width to the list when a short screen limits the 16:9 preview.
+            (body.w - gap - pad * 2.0 - max_canvas_h * 16.0 / 9.0)
+                .clamp((body.w * 0.29).clamp(180.0 * dp, 300.0 * dp), (body.w * 0.39).min(340.0 * dp))
+        } else {
+            body.w
+        };
+        let preview_w = if wide { body.w - library_w - gap } else { body.w };
+        let natural_h = (preview_w - 2.0 * pad).max(dp) * 9.0 / 16.0;
+        let canvas_h = if wide { natural_h.min(max_canvas_h) } else { natural_h };
+        let canvas_w = canvas_h * 16.0 / 9.0;
+        let preview_h = canvas_h + chrome;
+        let columns = if wide || body.w < 302.0 * dp { 1 } else { 2 };
+        let rows = count.div_ceil(columns);
+        // The page title already names this list. Omit the extra heading on short screens.
+        let heading = !wide || preview_h >= (96.0 + rows as f32 * 44.0) * dp;
+        let list_chrome = if heading { 96.0 } else { 62.0 } * dp;
+        let row_h = if wide {
+            ((preview_h - list_chrome) / rows.max(1) as f32).clamp(40.0 * dp, 64.0 * dp)
+        } else {
+            46.0 * dp
+        };
+        let library_h = (rows as f32 * row_h + list_chrome).max(if wide { preview_h } else { 0.0 });
+        let y = body.y - scroll;
+        let library = Rect::new(body.x, if wide { y } else { y + preview_h + gap }, library_w, library_h);
+        // Long libraries can scroll past the top without taking the preview off screen.
+        let preview = if wide {
+            Rect::new(library.right() + gap, body.y - scroll.min((preview_h - body.h).max(0.0)), preview_w, preview_h)
+        } else {
+            Rect::new(body.x, y, preview_w, preview_h)
+        };
+        let canvas = Rect::new(preview.x + (preview.w - canvas_w) * 0.5, preview.y + 56.0 * dp, canvas_w, canvas_h);
+        let height = if wide { library_h.max(preview_h) } else { preview_h + gap + library_h };
+        Self { library, preview, canvas, columns, heading, row_h, height }
+    }
+
+    fn row(&self, i: usize, dp: f32) -> Rect {
+        let w = (self.library.w - 16.0 * dp) / self.columns as f32;
+        Rect::new(
+            self.library.x + 10.0 * dp + (i % self.columns) as f32 * w,
+            self.library.y + (if self.heading { 42.0 } else { 8.0 }) * dp + (i / self.columns) as f32 * self.row_h,
+            w - 4.0 * dp,
+            self.row_h - 2.0 * dp,
+        )
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn build_controls(
     ctrl: &mut UiController,
@@ -1283,179 +1347,228 @@ pub fn build_controls(
     let liquid = state.skin == Skin::Liquid;
     let card_r = if liquid { 22.0 * dp } else { 12.0 * dp };
     let power = if liquid { 4.0 } else { 2.0 };
-    let start_y = body_rect.y - ctrl.scroll_y;
-    let mut y = start_y;
+    let layout = PackLayout::new(body_rect, portrait, co.packs.len(), ctrl.scroll_y, dp);
+    let library = layout.library;
+    let preview = layout.preview;
+    let pad = 12.0 * dp;
+    let enabled = !co.busy && !co.loading && co.unavailable.is_empty();
+    let primary = palette.primary;
+    let muted = palette.on_surface_variant;
 
-    // Top Pack Selector Bar (or side column on wide screens)
-    let wide = !portrait && body_rect.w >= 680.0 * dp;
-    let mut flow = FlowLayout::new(body_rect.x + 12.0 * dp, body_rect.right() - 12.0 * dp, y + 10.0 * dp, 34.0 * dp, 6.0 * dp, 6.0 * dp);
-    let r_new = flow.place(measure_pill_w(atlas, &co.s_new, 12.0 * dp, true, dp));
-    let r_imp = flow.place(measure_pill_w(atlas, &co.s_import, 12.0 * dp, true, dp));
-    let mut pack_rects = Vec::with_capacity(co.packs.len());
-    for pack in &co.packs {
-        let lbl = if pack.active { format!("✓ {}", pack.name) } else { pack.name.clone() };
-        pack_rects.push((flow.place(measure_pill_w(atlas, &lbl, 12.0 * dp, false, dp)), lbl));
+    list.glass(glass_spec(state, palette, library, card_r, power, 0.95, Rgba::TRANSPARENT, 0.0));
+    if layout.heading {
+        let count = co.packs.len().to_string();
+        let count_w = measure_text_w(atlas, &count, 11.5 * dp, false, 40.0 * dp).0;
+        list.text(atlas, &co.s_header, library.x + 16.0 * dp, library.y + 12.0 * dp,
+                  13.0 * dp, true, library.w - count_w - 40.0 * dp, 1, 0, palette.on_surface);
+        list.text(atlas, &count, library.right() - count_w - 16.0 * dp, library.y + 13.0 * dp,
+                  11.5 * dp, false, count_w + dp, 1, 0, muted);
     }
-    let bar_h = (flow.bottom() - y) + 10.0 * dp;
-    let bar_r = Rect::new(body_rect.x, y, body_rect.w, bar_h);
-    list.glass(glass_spec(state, palette, bar_r, card_r, power, 0.9, Rgba::TRANSPARENT, 0.0));
 
-    let p = ctrl.push_hit(5000, r_new, "controls.new", !co.busy);
-    draw_pill_button(state, palette, r_new, &co.s_new, Some(icon_id::PLUS), PillStyle::Primary, !co.busy, p, dp, atlas, list);
-    let p = ctrl.push_hit(5001, r_imp, "controls.import", !co.busy);
-    draw_pill_button(state, palette, r_imp, &co.s_import, Some(icon_id::FOLDER), PillStyle::Normal, !co.busy, p, dp, atlas, list);
-    for (i, (pack, (pr, lbl))) in co.packs.iter().zip(pack_rects.iter()).enumerate() {
-        let p = ctrl.push_hit(5010 + i as u32, *pr, format!("controls.select:{}", pack.id), !co.busy);
-        draw_pill_button(
-            state,
-            palette,
-            *pr,
-            lbl,
-            None,
-            if pack.selected { PillStyle::Selected } else { PillStyle::Normal },
-            !co.busy,
-            p,
-            dp,
-            atlas,
-            list,
-        );
+    for (i, pack) in co.packs.iter().enumerate() {
+        let row = layout.row(i, dp);
+        if !is_visible_y(row.y, row.h, body_rect, dp) { continue; }
+        let press = ctrl.push_hit(50_000 + i as u32, row.inset(0.0, -dp), format!("controls.select:{}", pack.id), !co.busy);
+        let tint = if pack.selected { primary } else if pack.locked { muted } else { palette.on_surface };
+        if pack.selected || press > 0.0 {
+            let alpha = if pack.selected { if state.dark { 0.22 } else { 0.12 } } else { 0.0 };
+            list.rect_rounded(row, 11.0 * dp, power, tint.with_alpha(alpha + press * 0.08));
+        }
+        // A check is reserved for the active pack. Highlighting follows the preview.
+        if pack.active || pack.locked {
+            let size = 16.0 * dp;
+            list.icon(Rect::new(row.right() - size - 9.0 * dp, row.y + (row.h - size) * 0.5, size, size),
+                      if pack.locked { icon_id::LOCK } else { icon_id::CHECK },
+                      if pack.locked { muted } else { palette.success });
+        }
+        let tw = row.w - (if pack.active || pack.locked { 40.0 } else { 20.0 }) * dp;
+        let font = 12.5 * dp;
+        let (_, th) = measure_text_w(atlas, &pack.name, font, pack.selected, tw);
+        list.text(atlas, &pack.name, row.x + 10.0 * dp, row.y + (row.h - th) * 0.5,
+                  font, pack.selected, tw, 1, 0, tint);
     }
-    y += bar_h + 10.0 * dp;
+
+    let button_w = (library.w - 2.0 * pad - 8.0 * dp) * 0.5;
+    for (i, (label, icon, action)) in [
+        (&co.s_new, icon_id::PLUS, "controls.new"),
+        (&co.s_import, icon_id::FOLDER, "controls.import"),
+    ].into_iter().enumerate() {
+        let r = Rect::new(library.x + pad + i as f32 * (button_w + 8.0 * dp),
+                          library.bottom() - 46.0 * dp, button_w, 36.0 * dp);
+        let icon = (measure_pill_w(atlas, label, 12.0 * dp, true, dp) <= button_w + 6.0 * dp).then_some(icon);
+        let p = ctrl.push_hit(5000 + i as u32, r, action, !co.busy);
+        draw_pill_button(state, palette, r, label, icon, PillStyle::Normal, !co.busy, p, dp, atlas, list);
+    }
 
     if !co.error.is_empty() {
-        let er = Rect::new(body_rect.x, y, body_rect.w, 64.0 * dp);
-        list.glass(glass_spec(state, palette, er, card_r, power, 0.9, Rgba::TRANSPARENT, 0.0));
-        let rw = measure_pill_w(atlas, &co.s_refresh, 12.0 * dp, true, dp);
-        let rr = Rect::new(er.right() - 14.0 * dp - rw, er.y + 15.0 * dp, rw, 34.0 * dp);
-        let p = ctrl.push_hit(5200, rr, "controls.refresh", true);
-        draw_pill_button(state, palette, rr, &co.s_refresh, Some(icon_id::RESET), PillStyle::Primary, true, p, dp, atlas, list);
-        list.text(atlas, &co.error, er.x + 14.0 * dp, er.y + 18.0 * dp, 12.5 * dp, false, (rr.x - er.x - 24.0 * dp).max(80.0 * dp), 2, 0, palette.error);
-        return (er.bottom() - start_y) + 14.0 * dp;
+        list.glass(glass_spec(state, palette, preview, card_r, power, 0.9, Rgba::TRANSPARENT, 0.0));
+        let rw = measure_pill_w(atlas, &co.s_refresh, 12.0 * dp, true, dp).min(preview.w - 2.0 * pad);
+        let rr = Rect::new(preview.x + (preview.w - rw) * 0.5, preview.bottom() - 52.0 * dp, rw, 38.0 * dp);
+        list.text(atlas, &co.error, preview.x + pad, preview.y + pad, 12.5 * dp, false,
+                  preview.w - 2.0 * pad, 6, 1, palette.error);
+        let p = ctrl.push_hit(5200, rr, "controls.refresh", !co.loading);
+        draw_pill_button(state, palette, rr, &co.s_refresh, Some(icon_id::RESET), PillStyle::Primary, !co.loading, p, dp, atlas, list);
+        return layout.height;
     }
-
     if co.selected_id.is_empty() {
-        let er = Rect::new(body_rect.x, y, body_rect.w, 170.0 * dp);
-        draw_empty_state(state, palette, er, icon_id::LAYOUT, &co.s_header, &co.s_empty, dp, atlas, list);
-        return (er.bottom() - start_y) + 14.0 * dp;
+        draw_empty_state(state, palette, preview, icon_id::LAYOUT, &co.s_header, &co.s_empty, dp, atlas, list);
+        return layout.height;
     }
 
-    // Detail Split: Metadata card + Live 16:9 OpenGL ES 3.0 Control Canvas
-    let pad = 14.0 * dp;
-    let gap = 10.0 * dp;
-    let (meta_r, canvas_box_r) = if wide {
-        let meta_w = (body_rect.w * 0.36).clamp(220.0 * dp, 310.0 * dp);
-        let cw = body_rect.w - meta_w - gap;
-        let canvas_h = (cw * 9.0 / 16.0).clamp(180.0 * dp, 360.0 * dp);
-        let h = canvas_h.max(310.0 * dp) + 52.0 * dp;
-        (
-            Rect::new(body_rect.x, y, meta_w, h),
-            Rect::new(body_rect.x + meta_w + gap, y, cw, h),
-        )
+    list.glass(glass_spec(state, palette, preview, card_r, power, 0.95, Rgba::TRANSPARENT, 0.0));
+    let x = preview.x + pad;
+    let right = preview.right() - pad;
+    let applied = co.selected_id == co.active_id;
+    let label = if applied { &co.s_applied } else { &co.s_apply };
+    let apply_w = measure_pill_w(atlas, label, 12.0 * dp, true, dp).max(80.0 * dp).min(preview.w * 0.44);
+    let apply_r = Rect::new(right - apply_w, preview.y + 9.0 * dp, apply_w, 38.0 * dp);
+    let text_w = apply_r.x - x - 8.0 * dp;
+    list.text(atlas, &co.selected_title, x, preview.y + 7.0 * dp, 15.0 * dp, true, text_w, 1, 0, palette.on_surface);
+    list.text(atlas, &co.selected_meta, x, preview.y + 29.0 * dp, 11.5 * dp, false, text_w, 1, 0, muted);
+    if applied {
+        draw_badge(apply_r, label, primary.with_alpha(0.12), primary, 12.0 * dp, true, atlas, list);
     } else {
-        let canvas_h = (body_rect.w * 9.0 / 16.0).clamp(160.0 * dp, 300.0 * dp) + 56.0 * dp;
-        let meta_h = 330.0 * dp;
-        (
-            Rect::new(body_rect.x, y + canvas_h + gap, body_rect.w, meta_h),
-            Rect::new(body_rect.x, y, body_rect.w, canvas_h),
-        )
-    };
-
-    // --- 16:9 Live Control Canvas Card ---
-    list.glass(glass_spec(state, palette, canvas_box_r, card_r, power, 0.9, Rgba::TRANSPARENT, 0.0));
-    let avail_w = canvas_box_r.w - pad * 2.0;
-    let avail_h = (canvas_box_r.h - pad * 2.0 - 44.0 * dp).max(120.0 * dp);
-    let mut cw = avail_w;
-    let mut ch = cw * 9.0 / 16.0;
-    if ch > avail_h {
-        ch = avail_h;
-        cw = ch * 16.0 / 9.0;
+        let action = format!("confirm:controls.apply:{}\x1f{}\x1f{}\x1f{}\x1f0",
+                             co.selected_id, co.selected_title, co.s_apply_confirm, co.s_apply);
+        let p = ctrl.push_hit(5210, apply_r, action, enabled);
+        draw_pill_button(state, palette, apply_r, label, Some(icon_id::CHECK), PillStyle::Primary, enabled, p, dp, atlas, list);
     }
-    let canvas_r = Rect::new(
-        canvas_box_r.x + (canvas_box_r.w - cw) * 0.5,
-        canvas_box_r.y + pad,
-        cw,
-        ch,
-    );
-    draw_control_canvas(state, co, palette, canvas_r, dp, atlas, list);
-
-    // Bottom Action Row inside Canvas Card (Apply / Export / Copy / Delete)
-    let act_y = canvas_box_r.bottom() - pad - 34.0 * dp;
-    let mut aflow = FlowLayout::new(canvas_box_r.x + pad, canvas_box_r.right() - pad, act_y, 34.0 * dp, 8.0 * dp, 6.0 * dp);
-    let r_app = aflow.place(measure_pill_w(atlas, &co.s_apply, 12.0 * dp, true, dp));
-    let r_exp = aflow.place(measure_pill_w(atlas, &co.s_export, 12.0 * dp, true, dp));
-    let r_cpy = aflow.place(measure_pill_w(atlas, &co.s_copy, 12.0 * dp, true, dp));
-    let r_del = aflow.place(measure_pill_w(atlas, &co.s_delete, 12.0 * dp, true, dp));
-
-    let apply_act = format!("confirm:controls.apply:{}\x1f{}\x1f{}\x1f{}\x1f0", co.selected_id, co.selected_title, co.s_apply_confirm, co.s_apply);
-    let p = ctrl.push_hit(5210, r_app, apply_act, !co.busy);
-    draw_pill_button(state, palette, r_app, &co.s_apply, Some(icon_id::CHECK), PillStyle::Primary, !co.busy, p, dp, atlas, list);
-    let p = ctrl.push_hit(5211, r_exp, format!("controls.export:{}", co.selected_id), !co.busy);
-    draw_pill_button(state, palette, r_exp, &co.s_export, Some(icon_id::EXPORT), PillStyle::Normal, !co.busy, p, dp, atlas, list);
-    let p = ctrl.push_hit(5212, r_cpy, format!("controls.copy:{}", co.selected_id), !co.busy);
-    draw_pill_button(state, palette, r_cpy, &co.s_copy, Some(icon_id::COPY), PillStyle::Normal, !co.busy, p, dp, atlas, list);
-    let del_act = format!("confirm:controls.delete:{}\x1f{}\x1f{}\x1f{}\x1f1", co.selected_id, co.selected_title, co.s_delete_confirm, co.s_delete);
-    let p = ctrl.push_hit(5213, r_del, del_act, !co.busy);
-    draw_pill_button(state, palette, r_del, &co.s_delete, Some(icon_id::TRASH), PillStyle::Destructive, !co.busy, p, dp, atlas, list);
-
-    // --- Metadata & Texture Settings Card ---
-    list.glass(glass_spec(state, palette, meta_r, card_r, power, 0.95, Rgba::TRANSPARENT, 0.0));
-    let mx = meta_r.x + pad;
-    let mw = meta_r.w - pad * 2.0;
-    let mut my = meta_r.y + pad;
-
-    let is_active = co.selected_id == co.active_id;
-    let badge_w = if is_active { measure_text_w(atlas, &co.s_applied, 10.5 * dp, true, 90.0 * dp).0 + 16.0 * dp } else { 0.0 };
-    let (_, th) = list.text(atlas, &co.selected_title, mx, my, 15.0 * dp, true, (mw - badge_w - 6.0 * dp).max(60.0 * dp), 1, 0, palette.on_surface);
-    if is_active {
-        draw_badge(
-            Rect::new(meta_r.right() - pad - badge_w, my, badge_w, 22.0 * dp),
-            &co.s_applied,
-            palette.selected,
-            palette.primary,
-            10.5 * dp,
-            true,
-            atlas,
-            list,
-        );
+    if !co.unavailable.is_empty() {
+        draw_empty_state(state, palette, layout.canvas, icon_id::LOCK, &co.selected_title, &co.unavailable, dp, atlas, list);
+    } else {
+        draw_control_canvas(state, co, palette, layout.canvas, dp, atlas, list);
     }
-    my += th.max(22.0 * dp) + 4.0 * dp;
-    let (_, mh) = list.text(atlas, &co.selected_meta, mx, my, 11.5 * dp, false, mw, 2, 0, palette.on_surface_variant);
-    my += mh + 10.0 * dp;
+    if co.loading && co.nodes.is_empty() && co.unavailable.is_empty() {
+        list.text(atlas, &co.s_loading, layout.canvas.x, layout.canvas.y + layout.canvas.h * 0.5 - 9.0 * dp,
+                  12.0 * dp, false, layout.canvas.w, 1, 1, Rgba::WHITE);
+    }
 
-    // Control texture selector
-    list.text(atlas, &co.s_tex_label, mx, my, 12.0 * dp, true, mw, 1, 0, palette.on_surface);
-    my += 20.0 * dp;
-    let mut tflow = FlowLayout::new(mx, mx + mw, my, 30.0 * dp, 6.0 * dp, 6.0 * dp);
-    let r_td = tflow.place(measure_pill_w(atlas, &co.s_tex_drawn, 11.5 * dp, false, dp));
-    let r_tc = tflow.place(measure_pill_w(atlas, &co.s_tex_calamity, 11.5 * dp, false, dp));
-    let r_tp = tflow.place(measure_pill_w(atlas, &co.s_tex_pe, 11.5 * dp, false, dp).min(mw));
-    let p = ctrl.push_hit(5220, r_td, "controls.texture:drawn", !co.busy);
-    draw_pill_button(state, palette, r_td, &co.s_tex_drawn, None, if co.texture_source == 0 { PillStyle::Selected } else { PillStyle::Normal }, !co.busy, p, dp, atlas, list);
-    let p = ctrl.push_hit(5224, r_tc, "controls.texture:calamity", !co.busy);
-    draw_pill_button(state, palette, r_tc, &co.s_tex_calamity, None, if co.texture_source == 2 { PillStyle::Selected } else { PillStyle::Normal }, !co.busy, p, dp, atlas, list);
-    let p = ctrl.push_hit(5221, r_tp, "controls.texture:pe", !co.busy && co.can_pe);
-    draw_pill_button(state, palette, r_tp, &co.s_tex_pe, None, if co.texture_source == 1 && co.can_pe { PillStyle::Selected } else { PillStyle::Normal }, !co.busy && co.can_pe, p, dp, atlas, list);
-    my = tflow.bottom() + 12.0 * dp;
+    let footer_y = layout.canvas.bottom() + 7.0 * dp;
+    let more_w = measure_pill_w(atlas, &co.s_more, 12.0 * dp, false, dp).min(preview.w * 0.32);
+    let more_r = Rect::new(right - more_w, footer_y, more_w, 36.0 * dp);
+    let notes_w = measure_pill_w(atlas, &co.s_notes_label, 12.0 * dp, true, dp);
+    let bg_w = measure_text_w(atlas, &co.s_bg_label, 12.0 * dp, false, 240.0 * dp).0 + 60.0 * dp;
+    let inline_notes = more_r.x - x >= bg_w + notes_w + 20.0 * dp;
+    let notes_r = Rect::new(more_r.x - 8.0 * dp - notes_w, footer_y, notes_w, 36.0 * dp);
+    let bg_right = if inline_notes { notes_r.x } else { more_r.x } - 8.0 * dp;
+    let bg = Rect::new(x, footer_y - 2.0 * dp, (bg_right - x).min(bg_w), 40.0 * dp);
+    let press = ctrl.push_hit(5222, bg, "controls.toggleBg", true);
+    let sw = Rect::new(x, bg.y + 7.0 * dp, if liquid { 48.0 } else { 42.0 } * dp, 26.0 * dp);
+    draw_toggle_switch(state, palette, sw, co.show_bg, true, press, dp, list);
+    let label_w = (bg.right() - sw.right() - 8.0 * dp).max(dp);
+    let (_, th) = measure_text_w(atlas, &co.s_bg_label, 12.0 * dp, false, label_w);
+    list.text(atlas, &co.s_bg_label, sw.right() + 8.0 * dp, bg.y + (bg.h - th) * 0.5,
+              12.0 * dp, false, label_w, 1, 0, muted);
 
-    // Show game background switch
-    let sw_w = if state.skin == Skin::Liquid { 48.0 * dp } else { 40.0 * dp };
-    let sw_h = if state.skin == Skin::Liquid { 26.0 * dp } else { 24.0 * dp };
-    let sw_r = Rect::new(mx + mw - sw_w, my, sw_w, sw_h);
-    let p_sw = ctrl.push_hit(5222, Rect::new(mx, my - 4.0 * dp, mw, 34.0 * dp), "controls.toggleBg", true);
-    list.text(atlas, &co.s_bg_label, mx, my + 4.0 * dp, 12.0 * dp, false, mw - sw_w - 8.0 * dp, 1, 0, palette.on_surface);
-    draw_toggle_switch(state, palette, sw_r, co.show_bg, true, p_sw, dp, list);
-    my += 34.0 * dp;
+    let info = || format!("info:{}\x1f{}", co.s_notes_label, co.selected_notes_full);
+    if inline_notes {
+        let p = ctrl.push_hit(5223, notes_r, info(), true);
+        draw_pill_button(state, palette, notes_r, &co.s_notes_label, Some(icon_id::INFO), PillStyle::Normal, true, p, dp, atlas, list);
+    }
+    let p = ctrl.push_hit(5211, more_r, "dropdown.toggle:5211", !co.busy);
+    draw_pill_button(state, palette, more_r, &co.s_more, None, PillStyle::Normal, !co.busy, p, dp, atlas, list);
+    if ctrl.open_dropdown_id == Some(5211) {
+        let item = |label: &str, action: String| SettingChip {
+            label: label.to_owned(), action, selected: false, enabled: !co.busy, progress: -1,
+        };
+        let mut items = Vec::with_capacity(4);
+        if !inline_notes {
+            items.push(item(&co.s_notes_label, info()));
+        }
+        items.push(item(&co.s_export, format!("controls.export:{}", co.selected_id)));
+        items.push(item(&co.s_copy, format!("controls.copy:{}", co.selected_id)));
+        if co.can_delete {
+            items.push(item(&co.s_delete, format!("confirm:controls.delete:{}\x1f{}\x1f{}\x1f{}\x1f1",
+                                                 co.selected_id, co.selected_title, co.s_delete_confirm, co.s_delete)));
+        }
+        ctrl.active_dropdown = Some(OpenDropdown { anchor: more_r, items });
+    }
+    layout.height
+}
 
-    // Notes row (tap for full info modal)
-    let notes_r = Rect::new(mx, my, mw, 34.0 * dp);
-    let p = ctrl.push_hit(5223, notes_r, format!("info:{}\x1f{}", co.s_notes_label, co.selected_notes_full), true);
-    draw_pill_button(state, palette, notes_r, &co.s_notes_label, Some(icon_id::INFO), PillStyle::Normal, true, p, dp, atlas, list);
-    my += 42.0 * dp;
+#[cfg(test)]
+mod pack_tests {
+    use super::*;
 
-    list.text(atlas, &co.s_hint, mx, my, 11.0 * dp, false, mw, 3, 0, palette.on_surface_variant);
+    #[test]
+    fn all_six_built_ins_fit_a_landscape_phone() {
+        let body = Rect::new(0., 0., 798., 347.);
+        let layout = PackLayout::new(body, false, 6, 0., 1.);
+        assert!(layout.height <= body.h + 0.01);
+        assert!(layout.row(5, 1.).bottom() < body.bottom() - 46.);
+        assert_eq!(layout.columns, 1);
+    }
 
-    let bottom = meta_r.bottom().max(canvas_box_r.bottom());
-    (bottom - start_y) + 14.0 * dp
+    #[test]
+    fn cards_fit_both_orientations_and_long_libraries_keep_the_preview_visible() {
+        for (w, h) in [(280., 570.), (360., 680.), (532., 280.), (740., 320.), (1120., 720.)] {
+            let body = Rect::new(14., 52., w, h);
+            for count in [0, 1, 4, 5, 7, 40] {
+                let layout = PackLayout::new(body, w < 480., count, 0., 1.);
+                let canvas = layout.canvas;
+                assert!((canvas.w / canvas.h - 16. / 9.).abs() < 0.001);
+                assert!(canvas.x >= layout.preview.x && canvas.right() <= layout.preview.right());
+                assert!(layout.library.right() <= layout.preview.x || layout.preview.bottom() <= layout.library.y);
+                for i in 0..count {
+                    let row = layout.row(i, 1.);
+                    assert!(row.right() <= layout.library.right() && row.h >= 38.);
+                    assert!(row.bottom() <= layout.library.bottom() - 46.);
+                }
+                if w >= 532. && layout.height > h {
+                    let last = PackLayout::new(body, false, count, layout.height - h, 1.);
+                    assert!(last.preview.bottom() <= body.bottom() + 0.01);
+                    assert!(last.canvas.y >= body.y);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn preview_selection_stays_separate_from_apply_and_file_actions() {
+        for (width, height) in [(310., 690.), (740., 324.)] {
+            let mut co = ControlsState {
+                active_id: "0".into(), selected_id: "1".into(), selected_title: "Test".into(), can_delete: true,
+                s_apply: "Apply".into(), s_more: "More".into(), s_bg_label: "Preview background".into(),
+                s_notes_label: "Description".into(),
+                packs: (0..4).map(|i| ControlPackItem {
+                    id: i.to_string(), name: "Long name ".repeat(8), active: i == 0, selected: i == 1, locked: false,
+                }).collect(),
+                ..Default::default()
+            };
+            let body = Rect::new(0., 0., width, height);
+            let render = |co: &ControlsState| {
+                let mut ctrl = UiController::new();
+                ctrl.hit_clip = Some(body);
+                ctrl.open_dropdown_id = Some(5211);
+                let st = UiState::default();
+                build_controls(&mut ctrl, &st, co, &ThemePalette::for_skin(st.skin, st.dark),
+                               body, width < 480., 1., &mut TextureAtlas::new(), &mut DrawList::new());
+                ctrl
+            };
+            let ctrl = render(&co);
+            assert_eq!(ctrl.hits.iter().filter(|h| h.action.starts_with("controls.select:")).count(), 4);
+            assert!(!ctrl.hits.iter().any(|h| h.action.starts_with("controls.texture:")));
+            assert!(ctrl.hits.iter().any(|h| h.enabled && h.action.starts_with("confirm:controls.apply:1\x1f")));
+            let menu = ctrl.active_dropdown.unwrap();
+            for prefix in ["controls.export:1", "controls.copy:1", "confirm:controls.delete:1\x1f"] {
+                assert!(menu.items.iter().any(|item| item.action.starts_with(prefix)));
+            }
+            for (i, hit) in ctrl.hits.iter().enumerate() {
+                for other in &ctrl.hits[..i] {
+                    let (a, b) = (hit.rect, other.rect);
+                    assert!(a.right() <= b.x || b.right() <= a.x || a.bottom() <= b.y || b.bottom() <= a.y);
+                }
+            }
+            co.active_id = "1".into();
+            assert!(!render(&co).hits.iter().any(|h| h.action.starts_with("confirm:controls.apply:")));
+            co.active_id = "0".into();
+            co.unavailable = "Import mobile assets first".into();
+            co.can_delete = false;
+            let locked = render(&co);
+            assert!(!locked.hits.iter().any(|h| h.enabled && h.action.starts_with("confirm:controls.apply:")));
+            assert!(!locked.active_dropdown.unwrap().items.iter().any(|i| i.action.starts_with("confirm:controls.delete:")));
+        }
+    }
 }
 
 fn draw_control_canvas(

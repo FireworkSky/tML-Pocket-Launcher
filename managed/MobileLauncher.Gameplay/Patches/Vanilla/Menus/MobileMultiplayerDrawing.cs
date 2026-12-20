@@ -72,7 +72,7 @@ internal sealed partial class MobileMultiplayerSystem
 		Nine("MultiplayerRow", row, Color.White);
 		Rectangle cell(int x, int y, int width, int height) => new(row.X + S(x), row.Y + S(y), S(width), S(height));
 		string icon = "Images/UI/Icon" + (room.HardMode ? "Hallow" : "") + (room.Crimson ? "Crimson" : "Corruption");
-		var backdrop = new Color(33, 45, 80, 190);
+		var backdrop = PcUiPalette.Active ? PcUiPalette.Backdrop * .8f : new Color(33, 45, 80, 190);
 		Main.spriteBatch.Draw(TextureAssets.MagicPixel.Value, cell(9, 8, 70, 69), backdrop);
 		DrawIcon(Main.Assets.Request<Texture2D>(icon, AssetRequestMode.ImmediateLoad).Value, cell(12, 11, 64, 63));
 		Label($"{room.World}  ({room.Players}/{room.Capacity})", cell(90, 6, 385, 36), 1.17f * layout.Scale, false);
@@ -95,8 +95,9 @@ internal sealed partial class MobileMultiplayerSystem
 		Label(T("Multiplayer"), geometry.Title, 1.5f * geometry.Scale, display: true);
 		DrawTab(geometry.JoinTab, T("Join"), "JoinIcon", !host, geometry.Scale);
 		DrawTab(geometry.HostTab, T("Host"), "HostIcon", host, geometry.Scale);
-		Main.spriteBatch.Draw(TextureAssets.MagicPixel.Value, geometry.At(369, 130, 542, 2), new Color(29, 43, 80, 175));
-		Main.spriteBatch.Draw(TextureAssets.MagicPixel.Value, geometry.At(369, 473, 542, 2), new Color(29, 43, 80, 175));
+		Color divider = PcUiPalette.Active ? PcUiPalette.Divider * .6f : new Color(29, 43, 80, 175);
+		Main.spriteBatch.Draw(TextureAssets.MagicPixel.Value, geometry.At(369, 130, 542, 2), divider);
+		Main.spriteBatch.Draw(TextureAssets.MagicPixel.Value, geometry.At(369, 473, 542, 2), divider);
 	}
 
 	private static void DrawTab(Rectangle bounds, string text, string icon, bool selected, float scale)

@@ -67,8 +67,7 @@ internal sealed class ExternalUiLayoutAdapter
 		Rectangle bounds = Bounds;
 		if (bounds.IsEmpty) return;
 		Vector2 screen = new(Math.Max(1, PlayerInput.RealScreenWidth), Math.Max(1, PlayerInput.RealScreenHeight));
-		Vector2 half = Vector2.Min(bounds.Size(), screen) * .5f;
-		Vector2 clamped = clampToScreen ? Vector2.Clamp(center, half, screen - half) : center;
+		Vector2 clamped = clampToScreen ? ExternalUiTransform.ClampCenter(center, bounds.Size(), screen) : center;
 		try { SetCenter(clamped); } catch { }
 	}
 
@@ -165,7 +164,14 @@ internal static class ExternalUiLayoutRegistry
 			apply();
 		}
 		return Register(id, nameKey, visible, bounds, center => Place(center, Layout(id)?.Scale ?? 1f),
-			canScale ? () => Layout(id)?.Scale ?? 1f : null, canScale ? scale => Place(bounds().Center.ToVector2(), scale) : null,
+			canScale ? () => Layout(id)?.Scale ?? 1f : null, canScale ? scale => {
+				var current = Layout(id);
+				var box = bounds();
+				// Keep the fractional anchor throughout the slider gesture. A rounded
+				// bounding rectangle can grow by a pixel at either edge on every draw.
+				Place(current != null ? new Vector2(current.CenterX * PlayerInput.RealScreenWidth, current.CenterY * PlayerInput.RealScreenHeight)
+					: box.Location.ToVector2() + box.Size() * .5f, scale);
+			} : null,
 			() => { }, null, Reset, usesProfile: true, displayName: displayName);
 	}
 

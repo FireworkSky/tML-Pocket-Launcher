@@ -6,7 +6,7 @@
 - JDK 21
 - Android SDK Platform 37 and NDK 30.0.14904198 rc1
 - CMake 3.22.1, Git and PowerShell
-- Node.js 22+ and npm for the historical browser demo
+- Node.js 22+ for the built-in control artwork. The historical browser demo also uses npm.
 
 Configure `JAVA_HOME` and `ANDROID_HOME` locally, or use an ignored `android/local.properties` with `sdk.dir`. Do not embed developer machine paths in committed files. Native dependency sources live under `external/`; managed game sources are not build inputs.
 
