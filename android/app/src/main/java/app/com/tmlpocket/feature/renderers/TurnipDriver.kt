@@ -17,12 +17,38 @@ import java.io.IOException
 import java.util.concurrent.FutureTask
 import org.tukaani.xz.XZInputStream
 
+internal class GpuTurboPolicy {
+    var requested = false
+        private set
+    var activityResumed = false
+        private set
+    var thermallyThrottled = false
+        private set
+
+    val shouldBeActive: Boolean
+        get() = requested && activityResumed && !thermallyThrottled
+
+    fun request(enabled: Boolean) {
+        requested = enabled
+    }
+
+    fun setActivityResumed(resumed: Boolean) {
+        activityResumed = resumed
+    }
+
+    fun setThermallyThrottled(throttled: Boolean) {
+        thermallyThrottled = throttled
+    }
+}
+
 object TurnipDriver {
     private const val TAG = "tMLPocketTurnip"
     private const val DRIVER_TAG = "turnip-51359de9"
 
     @Volatile private var libraryLoaded = false
-    @Volatile private var turboRequested = false
+    private val turboLock = Any()
+    private val turboPolicy = GpuTurboPolicy()
+    private var turboActive = false
     @Volatile private var activeMarker: File? = null
     @Volatile var lastFallbackReason: String? = null
         private set
@@ -105,23 +131,51 @@ object TurnipDriver {
         }
     }
 
+    private fun syncTurboLocked() {
+        val wanted = libraryLoaded && turboPolicy.shouldBeActive
+        if (wanted == turboActive) return
+        val applied = runCatching { setTurbo(wanted) }.getOrDefault(false)
+        if (applied) {
+            turboActive = wanted
+        } else {
+            Log.w(TAG, "Could not ${if (wanted) "enable" else "disable"} Turnip GPU turbo")
+        }
+    }
+
     fun setGpuTurbo(enabled: Boolean) {
-        turboRequested = enabled
-        if (libraryLoaded) runCatching { setTurbo(enabled) }
+        synchronized(turboLock) {
+            turboPolicy.request(enabled)
+            syncTurboLocked()
+        }
     }
 
     fun onActivityPaused() {
-        if (libraryLoaded && turboRequested) runCatching { setTurbo(false) }
+        synchronized(turboLock) {
+            turboPolicy.setActivityResumed(false)
+            syncTurboLocked()
+        }
     }
 
     fun onActivityResumed() {
-        if (libraryLoaded && turboRequested) runCatching { setTurbo(true) }
+        synchronized(turboLock) {
+            turboPolicy.setActivityResumed(true)
+            syncTurboLocked()
+        }
+    }
+
+    fun onThermalPressure(pressure: Int) {
+        synchronized(turboLock) {
+            turboPolicy.setThermallyThrottled(pressure >= 2)
+            syncTurboLocked()
+        }
     }
 
     fun onActivityDestroyed() {
-        val wasActive = libraryLoaded && turboRequested
-        turboRequested = false
-        if (wasActive) runCatching { setTurbo(false) }
+        synchronized(turboLock) {
+            turboPolicy.request(false)
+            turboPolicy.setActivityResumed(false)
+            syncTurboLocked()
+        }
     }
 
     internal fun isElfAlignedForPageSize(file: File, pageSize: Long): Boolean {
@@ -160,6 +214,24 @@ object TurnipDriver {
                 sawLoad
             }
         }.getOrDefault(false)
+    }
+
+    internal fun prepareWithMarker(pending: File, token: String, prepareDriver: () -> Boolean): Boolean {
+        pending.parentFile?.mkdirs()
+        runCatching { pending.writeText(token) }
+        var ready = false
+        try {
+            ready = prepareDriver()
+            return ready
+        } finally {
+            // A native process crash leaves the marker. A caught failure must allow another try.
+            activeMarker = if (ready) pending else null
+            if (!ready) runCatching { pending.delete() }
+            synchronized(turboLock) {
+                libraryLoaded = ready
+                syncTurboLocked()
+            }
+        }
     }
 
     fun enable(context: Context, id: String): Boolean {
@@ -209,14 +281,10 @@ object TurnipDriver {
             Os.setenv("MESA_DISK_CACHE_SINGLE_FILE", "1", false)
             Os.setenv("MESA_SHADER_CACHE_DIR", cacheDir.absolutePath, false)
             System.loadLibrary("tml_turnip")
-            pending.parentFile?.mkdirs()
-            runCatching { pending.writeText(token) }
-            val ok = prepare(context.applicationInfo.nativeLibraryDir + "/", dir.absolutePath + "/", driver.name)
-            libraryLoaded = ok
-            if (ok) activeMarker = pending else {
-                runCatching { pending.delete() }
-                lastFallbackReason = "Custom Vulkan driver failed to initialize; using system Vulkan."
+            val ok = prepareWithMarker(pending, token) {
+                prepare(context.applicationInfo.nativeLibraryDir + "/", dir.absolutePath + "/", driver.name)
             }
+            if (!ok) lastFallbackReason = "Custom Vulkan driver failed to initialize; using system Vulkan."
             ok
         } catch (failure: LinkageError) {
             Log.w(TAG, "Turnip loader unavailable", failure)

@@ -2,6 +2,7 @@ package app.com.tmlpocket.core.runtime
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.system.Os
@@ -215,16 +216,24 @@ object GameRuntime {
         // Recompiling a hooked method on ARMv7 can leave its Thumb entry invalid.
         val tiering = if (android.os.Process.is64Bit()) "1" else "0"
         setEnvironment("DOTNET_TieredCompilation", tiering)
-        // Keep QuickJitForLoops disabled so hot game/mod loops compile straight to optimized Tier 1.
+        // Keep QuickJitForLoops disabled so one-shot mod-load loops and hot combat loops
+        // compile straight to optimized Tier 1 (PrepareMethod ignores QuickJit anyway).
         setEnvironment("DOTNET_TC_QuickJitForLoops", "0")
         setEnvironment("DOTNET_TieredPGO", tiering)
         val frameRateCap = preferences.getInt("gameFrameRateCap")
         val hyperOs = isHyperOs()
-        val useVulkanMailbox = frameRateCap == 0 || hyperOs || extremePerf
+        val useVulkanMailbox = frameRateCap == 0 || hyperOs || extremePerf || !swappyEnabled
+        val forceVulkanMailboxVsync = shouldForceVulkanMailboxVsync(
+            frameRateCap = frameRateCap,
+            swappyEnabled = swappyEnabled,
+            hyperOs = hyperOs,
+            customVulkanDriver = false,
+        )
         setEnvironment("TML_HYPEROS_VULKAN_MAILBOX", if (hyperOs) "1" else "0")
         setEnvironment("TML_VULKAN_MAILBOX", if (useVulkanMailbox) "1" else "0")
-        if (useVulkanMailbox) {
-            Log.i(TAG, "Vulkan MAILBOX fallback enabled (frameRateCap=$frameRateCap, hyperOs=$hyperOs, model=${Build.MODEL}, SDK=${Build.VERSION.SDK_INT})")
+        setEnvironment("FNA3D_VULKAN_FORCE_MAILBOX_VSYNC", if (forceVulkanMailboxVsync) "1" else "0")
+        if (useVulkanMailbox || forceVulkanMailboxVsync) {
+            Log.i(TAG, "Vulkan MAILBOX enabled (frameRateCap=$frameRateCap, swappy=$swappyEnabled, vsyncMailbox=$forceVulkanMailboxVsync, hyperOs=$hyperOs, model=${Build.MODEL}, SDK=${Build.VERSION.SDK_INT})")
         }
         setEnvironment("TML_RENDER_RESOLUTION_PATH", GameInstances.renderResolutionFile(File(prepared.userDataDirectory)).absolutePath)
         val renderResolution = preferences.optInt("renderResolutionPercent", 100)
@@ -237,10 +246,19 @@ object GameRuntime {
                 customHeight in LauncherSettings.MIN_CUSTOM_RESOLUTION_HEIGHT..LauncherSettings.MAX_CUSTOM_RESOLUTION_HEIGHT &&
                 customWidth >= customHeight
         val fixed1080p = !useCustomResolution && preferences.optBoolean("fixed1080p")
+        val decoupledWorldScale = preferences.optBoolean("decoupledWorldScale", false)
+        val dynamicResolutionScale = preferences.optBoolean("dynamicResolutionScale", false)
+        // Only consulted while Decoupled World Scale is on: it becomes the BackBuffer percentage so
+        // the UI/menu layer can render below native while the world target keeps its own size.
+        val uiResolution = preferences.optInt("uiResolutionPercent", 100)
+            .coerceIn(LauncherSettings.MIN_UI_RESOLUTION_PERCENT, LauncherSettings.MAX_UI_RESOLUTION_PERCENT)
         setEnvironment("TML_RENDER_RESOLUTION_PERCENT", renderResolution.toString())
         setEnvironment("TML_FIXED_2400_1080", if (fixed1080p) "1" else "0")
         setEnvironment("TML_CUSTOM_RESOLUTION_WIDTH", if (useCustomResolution) customWidth.toString() else "0")
         setEnvironment("TML_CUSTOM_RESOLUTION_HEIGHT", if (useCustomResolution) customHeight.toString() else "0")
+        setEnvironment("TML_DECOUPLED_WORLD_SCALE", if (decoupledWorldScale) "1" else "0")
+        setEnvironment("TML_DYNAMIC_RES_SCALE", if (dynamicResolutionScale) "1" else "0")
+        setEnvironment("TML_UI_RESOLUTION_PERCENT", uiResolution.toString())
         val requestedUpscaleFilter = when (preferences.optString("worldUpscaleFilter", "smooth").lowercase()) {
             "crisp", "cas" -> preferences.optString("worldUpscaleFilter").lowercase()
             else -> "smooth"
@@ -268,6 +286,8 @@ object GameRuntime {
         val worldUpscaleFilter = if (requestedUpscaleFilter == "cas" && !supportsCas) "smooth" else requestedUpscaleFilter
         val backbufferCasEnabled = shouldEnableBackbufferCas(
             worldUpscaleFilter = worldUpscaleFilter,
+            decoupledWorldScale = decoupledWorldScale,
+            uiResolutionPercent = uiResolution,
             renderResolutionPercent = renderResolution,
             useCustomResolution = useCustomResolution,
             fixed1080p = fixed1080p,
@@ -283,16 +303,15 @@ object GameRuntime {
         val glesDiscardTargets = supportsAstc && preferences.optBoolean("glesDiscardTargets", true)
         setEnvironment("TML_GLES_DISCARD_TARGETS", if (glesDiscardTargets) "1" else "0")
         setEnvironment("TML_GLES_DISCARD_DEPTH", if (supportsAstc) "1" else "0")
-        val explicitTextureMemorySaving = if (preferences.has("textureMemorySaving")) {
-            preferences.optBoolean("textureMemorySaving")
-        } else {
-            null
-        }
-        val autoTextureMemorySaving = explicitTextureMemorySaving == null &&
-            supportsAstc &&
-            (recommendedTier == "low" || totalRamMiB in 1L..8192L || !android.os.Process.is64Bit())
-        val textureMemorySaving = supportsAstc && (explicitTextureMemorySaving ?: autoTextureMemorySaving)
-        if (autoTextureMemorySaving) {
+        val astcResolution = resolveTextureMemorySaving(
+            preferences = preferences,
+            supportsAstc = supportsAstc,
+            recommendedTier = recommendedTier,
+            totalRamMiB = totalRamMiB,
+            is64Bit = android.os.Process.is64Bit(),
+        )
+        val textureMemorySaving = astcResolution.enabled
+        if (astcResolution.autoEnabled) {
             Log.i(TAG, "Auto-enabled ASTC texture memory saving (tier=$recommendedTier, ram=${totalRamMiB}MiB, 64bit=${android.os.Process.is64Bit()})")
         }
         setEnvironment("TML_TEXTURE_MEMORY_SAVING", if (textureMemorySaving) "1" else "0")
@@ -346,12 +365,18 @@ object GameRuntime {
 
     internal fun shouldEnableBackbufferCas(
         worldUpscaleFilter: String,
+        decoupledWorldScale: Boolean,
+        uiResolutionPercent: Int,
         renderResolutionPercent: Int,
         useCustomResolution: Boolean,
         fixed1080p: Boolean,
     ): Boolean {
         if (worldUpscaleFilter != "cas") return false
-        return useCustomResolution || fixed1080p || renderResolutionPercent < 100
+        return if (decoupledWorldScale) {
+            uiResolutionPercent < 100
+        } else {
+            useCustomResolution || fixed1080p || renderResolutionPercent < 100
+        }
     }
 
     internal fun cleanOrphanAstcFiles(cacheDir: File): Int {
@@ -365,6 +390,46 @@ object GameRuntime {
         return removed
     }
 
+    internal data class TextureMemorySavingResolution(
+        val enabled: Boolean,
+        val autoEnabled: Boolean,
+    )
+
+    internal fun resolveTextureMemorySaving(
+        preferences: org.json.JSONObject,
+        supportsAstc: Boolean,
+        recommendedTier: String,
+        totalRamMiB: Long,
+        is64Bit: Boolean,
+    ): TextureMemorySavingResolution {
+        val explicit = if (preferences.has("textureMemorySaving")) {
+            preferences.optBoolean("textureMemorySaving", false)
+        } else {
+            null
+        }
+        return resolveTextureMemorySaving(explicit, supportsAstc, recommendedTier, totalRamMiB, is64Bit)
+    }
+
+    internal fun resolveTextureMemorySaving(
+        explicitPreference: Boolean?,
+        supportsAstc: Boolean,
+        recommendedTier: String,
+        totalRamMiB: Long,
+        is64Bit: Boolean,
+    ): TextureMemorySavingResolution {
+        if (!supportsAstc) return TextureMemorySavingResolution(enabled = false, autoEnabled = false)
+        if (explicitPreference != null) {
+            return TextureMemorySavingResolution(
+                enabled = explicitPreference,
+                autoEnabled = false,
+            )
+        }
+        // Narrow auto-ASTC to <= 6 GiB (plus low-tier / 32-bit) so 8 GB phones avoid
+        // synchronous mid-gameplay ASTC stalls while 3-6 GB devices stay protected.
+        val auto = recommendedTier == "low" || totalRamMiB in 1L..6144L || !is64Bit
+        return TextureMemorySavingResolution(enabled = auto, autoEnabled = auto)
+    }
+
     internal fun autoManagedHeapLimitMiB(totalMemBytes: Long, availMemBytes: Long = 0L): Int {
         if (totalMemBytes <= 0L) return 0
         val mib = 1024L * 1024L
@@ -372,14 +437,66 @@ object GameRuntime {
         // Marketed 4 GB / 6 GB phones report ~3.5-3.85 GiB / ~5.4-5.85 GiB in MemTotal.
         // Size from totalMem (like v0.1.17) instead of transient availMem, which excludes cached
         // background apps that Android reclaims on demand and otherwise halves the GC heap cap.
+        // Keep <= 4 GiB devices capped at 1024-1280 MiB so Android LMKD has headroom.
         val fourGbClass = 3328L * mib
-        val totalCapMiB = if (totalMemBytes >= fourGbClass) {
-            (minOf(totalMemBytes * 60L / 100L, totalMemBytes - 2L * gib, 12L * gib).coerceAtLeast(1536L * mib) / mib).toInt()
-        } else {
-            ((totalMemBytes * 50L / 100L).coerceAtLeast(512L * mib) / mib).toInt()
+        val fourGbCeiling = 4096L * mib
+        val totalCapMiB = when {
+            totalMemBytes > fourGbCeiling ->
+                (minOf(totalMemBytes * 60L / 100L, totalMemBytes - 2L * gib, 12L * gib).coerceAtLeast(1536L * mib) / mib).toInt()
+            totalMemBytes >= fourGbClass ->
+                (minOf(totalMemBytes - 2304L * mib, 1280L * mib).coerceAtLeast(1024L * mib) / mib).toInt()
+            else ->
+                (minOf(totalMemBytes * 40L / 100L, 1024L * mib).coerceAtLeast(512L * mib) / mib).toInt()
         }
         val capped = totalCapMiB.coerceIn(LauncherSettings.MIN_MANAGED_HEAP_LIMIT_MIB, safeMaxManagedHeapLimitMiB(totalMemBytes))
         return ((capped / 256) * 256).coerceAtLeast(LauncherSettings.MIN_MANAGED_HEAP_LIMIT_MIB)
+    }
+
+    internal fun resolveGcGen0SizeHex(
+        totalMemBytes: Long,
+        gcConserveMemory: String,
+        performanceProfile: String,
+    ): String? {
+        if (totalMemBytes <= 0L) return null
+        val mib = 1024L * 1024L
+        val fourGbClass = 3328L * mib
+        val sixGbClass = 5120L * mib
+        val tenGbClass = 9216L * mib
+        return when (gcConserveMemory) {
+            "0" -> when (performanceProfile) {
+                "ultra" -> when {
+                    totalMemBytes >= tenGbClass -> "2000000"  // 32 MiB Gen0 floor on 12-16 GB devices
+                    totalMemBytes >= sixGbClass -> "1400000"  // 20 MiB Gen0 floor
+                    totalMemBytes >= fourGbClass -> "a00000"  // 10 MiB Gen0 floor
+                    else -> "400000"
+                }
+                "max" -> when {
+                    totalMemBytes >= tenGbClass -> "1800000"  // 24 MiB Gen0 floor on 12-16 GB devices
+                    totalMemBytes >= sixGbClass -> "1000000"  // 16 MiB Gen0 floor
+                    totalMemBytes >= fourGbClass -> "800000"  // 8 MiB Gen0 floor
+                    else -> "400000"                          // 4 MiB Gen0 floor on < 3.3 GB devices
+                }
+                "high" -> when {
+                    totalMemBytes >= tenGbClass -> "1400000"  // 20 MiB Gen0 floor on 12-16 GB devices
+                    totalMemBytes >= sixGbClass -> "c00000"   // 12 MiB Gen0 floor
+                    totalMemBytes >= fourGbClass -> "600000"  // 6 MiB Gen0 floor
+                    else -> "400000"                          // 4 MiB Gen0 floor on < 3.3 GB devices
+                }
+                else -> when {
+                    totalMemBytes >= tenGbClass -> "c00000"   // 12 MiB Gen0 floor on 12-16 GB devices
+                    totalMemBytes >= sixGbClass -> "800000"   // 8 MiB Gen0 floor
+                    else -> "400000"                          // 4 MiB Gen0 floor on <= 4 GB devices
+                }
+            }
+            "7" -> when {
+                totalMemBytes >= sixGbClass -> "400000"  // 4 MiB Gen0 floor on >= 6 GB devices (prevents Gen0->Gen1 promotion storm in aggressive mode)
+                else -> "200000"                         // 2 MiB Gen0 floor on <= 4 GB devices
+            }
+            else -> when {
+                totalMemBytes >= sixGbClass -> "400000"  // 4 MiB Gen0 floor (balanced / power-saving)
+                else -> "200000"                         // 2 MiB Gen0 floor on <= 4 GB devices
+            }
+        }
     }
 
     internal fun safeMaxManagedHeapLimitMiB(totalMemBytes: Long): Int {
@@ -407,9 +524,6 @@ object GameRuntime {
         if (totalMem <= 0L) return
 
         val mib = 1024L * 1024L
-        val fourGbClass = 3328L * mib
-        val sixGbClass = 5120L * mib
-        val tenGbClass = 9216L * mib
         val autoMiB = autoManagedHeapLimitMiB(totalMem, memInfo.availMem)
         val safeMaxMiB = safeMaxManagedHeapLimitMiB(totalMem)
         val effectiveMiB = if (requestedHeapLimitMiB > 0) {
@@ -437,43 +551,7 @@ object GameRuntime {
         }
         setEnvironment("DOTNET_GCHighMemPercent", highMemHex)
 
-        val gen0 = when (gcConserveMemory) {
-            "0" -> when (gcProfile) {
-                "ultra" -> when {
-                    totalMem >= tenGbClass -> "2000000"  // 32 MiB Gen0 floor on 12-16 GB devices
-                    totalMem >= sixGbClass -> "1400000"  // 20 MiB Gen0 floor
-                    totalMem >= fourGbClass -> "a00000"  // 10 MiB Gen0 floor
-                    else -> null
-                }
-                "max" -> when {
-                    totalMem >= tenGbClass -> "1800000"  // 24 MiB Gen0 floor on 12-16 GB devices
-                    totalMem >= sixGbClass -> "1000000"  // 16 MiB Gen0 floor
-                    totalMem >= fourGbClass -> "800000"  // 8 MiB Gen0 floor
-                    else -> null
-                }
-                "high" -> when {
-                    totalMem >= tenGbClass -> "1400000"  // 20 MiB Gen0 floor on 12-16 GB devices
-                    totalMem >= sixGbClass -> "c00000"   // 12 MiB Gen0 floor
-                    totalMem >= fourGbClass -> "600000"  // 6 MiB Gen0 floor
-                    else -> null
-                }
-                else -> when {
-                    totalMem >= tenGbClass -> "c00000"   // 12 MiB Gen0 floor on 12-16 GB devices
-                    totalMem >= sixGbClass -> "800000"   // 8 MiB Gen0 floor
-                    totalMem >= fourGbClass -> "400000"  // 4 MiB Gen0 floor
-                    else -> null
-                }
-            }
-            "7" -> when {
-                totalMem >= fourGbClass -> "200000" // 2 MiB Gen0 floor (prevents Gen0 thrashing in aggressive mode)
-                else -> null
-            }
-            else -> when {
-                totalMem >= sixGbClass -> "400000"  // 4 MiB Gen0 floor (balanced / power-saving)
-                totalMem >= fourGbClass -> "200000" // 2 MiB Gen0 floor
-                else -> null
-            }
-        }
+        val gen0 = resolveGcGen0SizeHex(totalMem, gcConserveMemory, gcProfile)
         val gen0Hex = if (gen0 != null) {
             setEnvironment("DOTNET_GCgen0size", gen0)
             gen0
@@ -550,6 +628,13 @@ object GameRuntime {
         }
     }
 
+    internal fun shouldForceVulkanMailboxVsync(
+        frameRateCap: Int,
+        swappyEnabled: Boolean,
+        hyperOs: Boolean,
+        customVulkanDriver: Boolean,
+    ): Boolean = frameRateCap == 0 || hyperOs || !swappyEnabled || customVulkanDriver
+
     private val xiaomiBrands = setOf("xiaomi", "redmi", "poco")
     private fun isXiaomi() = Build.MANUFACTURER.trim().lowercase() in xiaomiBrands ||
         Build.BRAND.trim().lowercase() in xiaomiBrands
@@ -592,10 +677,35 @@ object GameRuntime {
         }
     }
 
-    private fun needsAdreno740UbwcFlagHint(): Boolean {
-        if (Build.VERSION.SDK_INT < 35) return false
-        val soc = Build.SOC_MODEL.orEmpty().trim().uppercase()
-        return soc.startsWith("SM8550") || soc.startsWith("QCS8550") || soc == "KALAMA"
+    private const val VULKAN_API_1_3 = 0x00403000
+
+    internal data class TurnipUbwcPolicy(
+        val disableUbwc: Boolean,
+        val enableTpUbwcFlagHint: Boolean,
+    )
+
+    internal fun supportsSystemVulkan13(context: Context): Boolean = runCatching {
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, VULKAN_API_1_3)
+    }.getOrDefault(false)
+
+    internal fun shouldBlockSystemDxvk(effectiveDriver: String, hasSystemVulkan13: Boolean): Boolean =
+        effectiveDriver == "system" && !hasSystemVulkan13
+
+    internal fun resolveTurnipUbwcPolicy(
+        dxvk: Boolean,
+        sdkInt: Int,
+        socModel: String,
+        gpuRenderer: String,
+    ): TurnipUbwcPolicy {
+        if (dxvk) return TurnipUbwcPolicy(disableUbwc = true, enableTpUbwcFlagHint = false)
+        val soc = socModel.trim().uppercase()
+        val isAdreno740 = soc.startsWith("SM8550") || soc.startsWith("QCS8550") || soc == "KALAMA"
+        if (isAdreno740 && sdkInt >= 35) {
+            return TurnipUbwcPolicy(disableUbwc = false, enableTpUbwcFlagHint = true)
+        }
+        // Keep UBWC enabled on Vulkan/ANGLE (including Adreno 8xx): forcing TU_DEBUG=noubwc with sysmem
+        // cuts Adreno 830 world FPS by ~34% without overriding Android 16 aimapper UBWC swapchains.
+        return TurnipUbwcPolicy(disableUbwc = false, enableTpUbwcFlagHint = false)
     }
 
     private fun enableTurnip(
@@ -605,12 +715,17 @@ object GameRuntime {
         dxvk: Boolean,
     ): Boolean {
         configureTurnipEnvironment(context, selectedDriver)
+        val ubwcPolicy = resolveTurnipUbwcPolicy(
+            dxvk = dxvk,
+            sdkInt = Build.VERSION.SDK_INT,
+            socModel = Build.SOC_MODEL.orEmpty(),
+            gpuRenderer = EngineEffectsConfig.readCachedGpuRenderer(context),
+        )
         val options = System.getenv("TU_DEBUG").orEmpty().split(',').filterTo(linkedSetOf()) { it.isNotBlank() }
-        // Keep noubwc for DXVK's tiled-frame workaround; Vulkan/ANGLE keep full UBWC speed.
-        if (dxvk) options.add("noubwc")
+        if (ubwcPolicy.disableUbwc) options.add("noubwc")
         if (preferences.optBoolean("turnipSysmem")) options.add("sysmem")
         if (options.isNotEmpty()) setEnvironment("TU_DEBUG", options.joinToString(","))
-        if (!dxvk && needsAdreno740UbwcFlagHint()) {
+        if (ubwcPolicy.enableTpUbwcFlagHint) {
             // Android 15+ SM8550/Adreno 740 firmware sets TP_UBWC_FLAG_HINT=1 in SurfaceFlinger; match it without disabling UBWC.
             val devFeatures = System.getenv("FD_DEV_FEATURES").orEmpty().split(':').filterTo(linkedSetOf()) { it.isNotBlank() }
             if (devFeatures.none { it.startsWith("enable_tp_ubwc_flag_hint=") }) {
@@ -711,6 +826,9 @@ object GameRuntime {
                     } else Log.w(TAG, "DXVK Vulkan driver '$selectedDriver' unavailable; requesting system Vulkan")
                 }
                 setEnvironment("TML_VULKAN_DRIVER_ID", effectiveDriver)
+                check(!shouldBlockSystemDxvk(effectiveDriver, supportsSystemVulkan13(context))) {
+                    "DXVK requires Vulkan 1.3+ (system driver is older); use OpenGL/ANGLE or Turnip on Adreno"
+                }
                 val dxvkCacheDir = File(File(context.cacheDir, "dxvk-state-cache"), effectiveDriver)
                 if (dxvkCacheDir.isDirectory || dxvkCacheDir.mkdirs()) {
                     setEnvironment("DXVK_STATE_CACHE_PATH", dxvkCacheDir.absolutePath)

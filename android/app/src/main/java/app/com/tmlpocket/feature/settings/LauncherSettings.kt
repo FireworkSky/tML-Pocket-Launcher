@@ -101,8 +101,9 @@ class LauncherSettings(private val context: Context) {
                     result.put("customResolutionWidth", savedSize.first)
                     result.put("customResolutionHeight", savedSize.second)
                 } else if (RESOLUTION_FIELDS.none(result::has)) {
-                    result.put("fixed1080p", true)
-                    result.put("customResolutionEnabled", false)
+                    result.put("customResolutionEnabled", true)
+                    result.put("customResolutionWidth", DEFAULT_CUSTOM_RESOLUTION_WIDTH)
+                    result.put("customResolutionHeight", DEFAULT_CUSTOM_RESOLUTION_HEIGHT)
                 }
                 if (!result.has("glesDiscardTargets")) {
                     result.put("glesDiscardTargets", true)
@@ -136,6 +137,7 @@ class LauncherSettings(private val context: Context) {
         return context.createConfigurationContext(configuration)
     }
 
+    @Synchronized
     fun save(patch: JSONObject): JSONObject {
         val result = read()
         for (key in patch.keys()) {
@@ -196,6 +198,8 @@ class LauncherSettings(private val context: Context) {
                 "shaderLowPrecision",
                 "fixed1080p",
                 "customResolutionEnabled",
+                "decoupledWorldScale",
+                "dynamicResolutionScale",
                 "adpfEnabled",
                 "swappyEnabled",
                 "fastModLoad",
@@ -210,6 +214,7 @@ class LauncherSettings(private val context: Context) {
                 "vulkanDriver" -> require(value == "system" || value == "turnip" || (value is String && ImportedVulkanDrivers(context).find(value) != null)) { "The selected driver is not installed" }
                 "rendererPlugin" -> require(value is String && RendererSelection.isValidIdentity(value))
                 "renderResolutionPercent" -> require(value is Number && value.toInt() in MIN_RENDER_RESOLUTION_PERCENT..MAX_RENDER_RESOLUTION_PERCENT)
+                "uiResolutionPercent" -> require(value is Number && value.toInt() in MIN_UI_RESOLUTION_PERCENT..MAX_UI_RESOLUTION_PERCENT)
                 "customResolutionWidth" -> require(value is Number && value.toInt() in MIN_CUSTOM_RESOLUTION_WIDTH..MAX_CUSTOM_RESOLUTION_WIDTH)
                 "customResolutionHeight" -> require(value is Number && value.toInt() in MIN_CUSTOM_RESOLUTION_HEIGHT..MAX_CUSTOM_RESOLUTION_HEIGHT)
                 "managedMemoryMode" -> require(value in listOf("default", "balanced", "aggressive"))
@@ -329,12 +334,16 @@ class LauncherSettings(private val context: Context) {
 
         internal const val DEFAULT_CUSTOM_RESOLUTION_WIDTH = 1600
         internal const val DEFAULT_CUSTOM_RESOLUTION_HEIGHT = 720
-        const val MIN_CUSTOM_RESOLUTION_WIDTH = 640
+        // Decoupled World Scale renders the world into its own target, so the custom size is a world
+        // size: keep the floor low enough for values like 240x160 (patch floor is 128x96).
+        const val MIN_CUSTOM_RESOLUTION_WIDTH = 200
         const val MAX_CUSTOM_RESOLUTION_WIDTH = 3840
-        const val MIN_CUSTOM_RESOLUTION_HEIGHT = 480
+        const val MIN_CUSTOM_RESOLUTION_HEIGHT = 100
         const val MAX_CUSTOM_RESOLUTION_HEIGHT = 2160
         const val MIN_RENDER_RESOLUTION_PERCENT = 25
         const val MAX_RENDER_RESOLUTION_PERCENT = 100
+        const val MIN_UI_RESOLUTION_PERCENT = 25
+        const val MAX_UI_RESOLUTION_PERCENT = 100
         const val MIN_MANAGED_HEAP_LIMIT_MIB = 512
         const val MAX_MANAGED_HEAP_LIMIT_MIB = 12288
         val PERFORMANCE_PROFILES = listOf("power-saving", "balanced", "high", "max", "ultra", "custom")
@@ -354,7 +363,7 @@ class LauncherSettings(private val context: Context) {
         val INSTANCE_FIELDS = RESOLUTION_FIELDS + setOf(
             "fna3dSdl", "fna3dVersion", "rendererPlugin", "vulkanDriver",
             "gameFrameRateCap", "highRefreshRate", "vulkanDiagnostics",
-            "glesDiscardTargets", "textureMemorySaving", "textureOriginalsOnDisk", "worldUpscaleFilter", "shaderLowPrecision", "managedMemoryMode", "managedHeapLimitMiB",
+            "glesDiscardTargets", "textureMemorySaving", "textureOriginalsOnDisk", "worldUpscaleFilter", "decoupledWorldScale", "dynamicResolutionScale", "uiResolutionPercent", "shaderLowPrecision", "managedMemoryMode", "managedHeapLimitMiB",
             "gameCores", "steadyCores", "gpuHighClock", "turnipSysmem",
             "dotnetRuntime", "cpuScheduling", "performanceProfile", "perfCustomCpu", "perfCustomAdpf", "perfCustomThermal", "perfCustomGc", "adpfEnabled", "swappyEnabled", "fastModLoad", "modLoadFastPath", "backgroundModLoading",
             "launchArguments", "autoBackup", "controlTextureSource",
