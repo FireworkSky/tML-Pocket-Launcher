@@ -5,6 +5,14 @@ description: Choose the owner, package, source set and test location before crea
 
 # Place launcher code by responsibility
 
+## Neutral project text
+
+Keep source files, documentation and skills free of tool, model and assistant brand names unless the project requirement explicitly calls for a product name. Use neutral descriptions of workflows and contributors.
+
+## Cohesive commits
+
+Group related source, test, localization, build and documentation changes into one logical commit. Do not commit after a small edit or a single-file adjustment. Before committing, review the complete feature diff and keep separate commits only for independent features or upstream merge ancestry.
+
 ## Decide before writing
 
 1. Run `git status --short`. Trace an existing action or symbol from its caller to the owner and test. Check nearby files, package declarations and build inputs. Search by behavior as well as filename.

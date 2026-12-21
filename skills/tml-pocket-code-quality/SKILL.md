@@ -5,6 +5,14 @@ description: Review and improve tML Pocket Launcher changes for release readines
 
 # tML Pocket Launcher code quality
 
+## Neutral project text
+
+Keep source files, documentation and skills free of tool, model and assistant brand names unless the project requirement explicitly calls for a product name. Use neutral descriptions of workflows and contributors.
+
+## Cohesive commits
+
+Group related source, test, localization, build and documentation changes into one logical commit. Do not commit after a small edit or a single-file adjustment. Before committing, review the complete feature diff and keep separate commits only for independent features or upstream merge ancestry.
+
 Apply the sections relevant to the changed behavior. Check cleanup and test coverage during every change review.
 
 ## Review the change set

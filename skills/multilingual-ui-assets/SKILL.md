@@ -5,6 +5,14 @@ description: Check all five Android launcher locales for labels, settings, error
 
 # Multilingual UI and assets
 
+## Neutral project text
+
+Keep source files, documentation and skills free of tool, model and assistant brand names unless the project requirement explicitly calls for a product name. Use neutral descriptions of workflows and contributors.
+
+## Cohesive commits
+
+Group related source, test, localization, build and documentation changes into one logical commit. Do not commit after a small edit or a single-file adjustment. Before committing, review the complete feature diff and keep separate commits only for independent features or upstream merge ancestry.
+
 Use English for source code, comments, diagnostics and default UI text. Keep Chinese in localization resources and language-specific fixture data, including for tests, scripts and native code. Preserve explicit language selections and the opt-in system setting. Never hide source text with Unicode escapes. Run `python scripts/checks/check_source_language.py` for both checkouts.
 
 Treat a visible string as incomplete until the supported locales, placeholders, fallback, and layout behavior are checked together.
