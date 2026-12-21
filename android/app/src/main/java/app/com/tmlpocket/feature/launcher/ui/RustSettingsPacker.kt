@@ -45,6 +45,7 @@ internal object RustSettingsPacker {
         SearchHit("游戏渲染", "渲染模式", "OpenGL ES 3、SDL GPU Vulkan 或 MobileGlues 渲染插件", "renderer fna3d sdl3 vulkan opengl gles mobileglues plugin"),
         SearchHit("性能与运行", ".NET 堆内存上限", "自定义 CoreCLR 托管堆内存上限（仅 64 位）", "heap limit ram allocator memory xmx dotnet coreclr"),
         SearchHit("性能与运行", "游戏特效与流畅度", "按手机配置选择低配、中配、高配或旗舰，自定义粒子上限、光照速度与流畅度开关", "game effects speed preset low mid high flagship particles dust lighting thermal cull custom perfconfig", flag = "effects"),
+        SearchHit("性能与运行", "配置预设", "导出或导入性能与游戏渲染设置", "import export settings preset json performance rendering dotnet angle low mid high custom"),
         SearchHit("性能与运行", "设备与内存信息", "查看机型、内存与模组负载，并提供建议内存配置", "device model specs ram memory mods recommended", flag = "adv"),
         SearchHit("性能与运行", ".NET 内存回收", "调整 CoreCLR 垃圾回收频率，缓解低内存设备闪退", "gc memory ram oom dotnet managed", flag = "adv"),
         SearchHit("性能与运行", "ADPF 性能提示", "向系统报告帧耗时与游戏状态，关闭可恢复系统默认调度", "adpf performance hint game state clock cpu throttle", flag = "adv"),
@@ -336,6 +337,43 @@ internal object RustSettingsPacker {
                 presets = resPresets,
             ),
         )
+        val decoupled = p.optBoolean("decoupledWorldScale", false)
+        dispPanel.blocks.add(
+            BlockOut.ToggleRow(
+                ui.t("保持 UI 清晰（仅缩放游戏世界）"),
+                ui.t("菜单、聊天和 HUD 的内部渲染分辨率。100% = 原生清晰，降低可节省 GPU，但也会拉远镜头，世界看起来更小。世界分辨率仍使用上方的设置。"),
+                decoupled,
+                action = "pref.bool:decoupledWorldScale=${if (decoupled) 0 else 1}",
+            ),
+        )
+        if (decoupled) {
+            val uiPct = p.optInt("uiResolutionPercent", 100).coerceIn(25, 100)
+            val uiPresets = listOf(25, 50, 75, 100).map { v ->
+                ChipOut("$v%", "pref.int:uiResolutionPercent=$v", uiPct == v)
+            }
+            dispPanel.blocks.add(
+                BlockOut.SliderBlock(
+                    id = 107,
+                    title = ui.t("UI 分辨率"),
+                    value = uiPct,
+                    min = 25,
+                    max = 100,
+                    step = 5,
+                    valueText = "$uiPct%",
+                    unit = "%",
+                    actionPrefix = "slider:uires",
+                    presets = uiPresets,
+                ),
+            )
+        }
+        val drs = p.optBoolean("dynamicResolutionScale", false)
+        dispPanel.blocks.add(
+            BlockOut.ToggleRow(
+                ui.t("动态分辨率缩放 DRS（实验，仅缩放世界）"),
+                checked = drs,
+                action = "pref.bool:dynamicResolutionScale=${if (drs) 0 else 1}",
+            ),
+        )
         val filters = linkedMapOf("smooth" to "平滑（柔和）", "crisp" to "锐利像素（点采样）")
         if (engine == Fna3dVersion.CURRENT && (renderer == "native" || renderer == "vulkan" || isAngle)) {
             filters["cas"] = "CAS 锐化（清晰边缘）"
@@ -358,7 +396,15 @@ internal object RustSettingsPacker {
 
         val plugins = ui.state.optJSONArray("rendererPlugins").objects()
         val rendererChips = renderers.map { (id, lbl) -> ChipOut(ui.t(lbl), "pref.set:rendererPlugin=$id", renderer == id) }
-        dispPanel.blocks.add(BlockOut.ChipsRow(title = ui.t("渲染模式"), chips = rendererChips))
+        val selectedVulkanDriver = p.optString("vulkanDriver", "system")
+        val hasSystemVulkan13 = android.os.Build.VERSION.SDK_INT >= 33 &&
+            context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, 0x00403000)
+        val dxvkWarning = if (dxvk && selectedVulkanDriver == "system" && !hasSystemVulkan13) {
+            ui.t("当前设备系统 Vulkan 低于 1.3，DXVK 无法启动并将回退到 OpenGL ES 3（Adreno 设备可切换 Turnip）")
+        } else {
+            ""
+        }
+        dispPanel.blocks.add(BlockOut.ChipsRow(title = ui.t("渲染模式"), warning = dxvkWarning, chips = rendererChips))
         if (plugins.isNotEmpty()) {
             dispPanel.blocks.add(
                 BlockOut.ActionRow(
@@ -396,7 +442,7 @@ internal object RustSettingsPacker {
             val gles = p.optBoolean("glesDiscardTargets", false)
             driversPanel.blocks.add(BlockOut.ToggleRow(ui.t("GLES 离屏渲染优化（实验）"), checked = gles, action = "pref.bool:glesDiscardTargets=${if (gles) 0 else 1}"))
         }
-        if (renderer == "vulkan" || dxvk) {
+        if (renderer == "vulkan" || dxvk || isAngle) {
             val compat = ui.state.optBoolean("customVulkanSupported")
             val drivers = linkedMapOf("system" to ui.t("系统驱动（默认）"))
             if (compat) drivers["turnip"] = ui.t("Turnip（实验性，仅兼容 Adreno）")
@@ -587,6 +633,17 @@ internal object RustSettingsPacker {
                 background, action = "pref.bool:backgroundModLoading=${if (background) 0 else 1}",
             ))
         }
+        val presetBusy = ui.state.optBoolean("busy")
+        memPanel.blocks.add(
+            BlockOut.ActionRow(
+                title = ui.t("配置预设"),
+                detail = ui.t("导出或导入性能与游戏渲染设置。"),
+                buttons = listOf(
+                    BtnOut(ui.t("导出"), "settings.exportPreset", enabled = !presetBusy),
+                    BtnOut(ui.t("导入"), "settings.importPreset", enabled = !presetBusy),
+                ),
+            ),
+        )
         out.add(memPanel)
 
         // --- Panel 4: Advanced & Power-User Settings (Collapsed by default for normal users!) ---

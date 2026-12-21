@@ -15,6 +15,32 @@ import android.view.SurfaceView
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
+// Lifecycle and screen ownership change independently on the main thread. The render
+// thread reads the combined result even before its queued callback cleanup runs.
+internal class LauncherRenderState(private val onPauseChanged: (Boolean) -> Unit) {
+    var resumed = false
+        set(value) {
+            field = value
+            sync()
+        }
+    var ownsScreen = false
+        set(value) {
+            field = value
+            sync()
+        }
+
+    @Volatile
+    var paused = true
+        private set
+
+    private fun sync() {
+        val next = !resumed || !ownsScreen
+        if (paused == next) return
+        paused = next
+        onPauseChanged(next)
+    }
+}
+
 /**
  * Hardware-accelerated `SurfaceView` hosting the Rust OpenGL ES 3.0 Liquid Glass UI engine
  * (`tml-launcher-ui-rs`). Runs all EGL/GLES work on a dedicated VSYNC-driven render thread.
@@ -43,7 +69,8 @@ internal class RustLauncherView(
     private var handle: Long = 0L
     private var surfaceAttached = false
     private var iconsUploaded = false
-    @Volatile private var renderPaused = true
+    val renderState = LauncherRenderState(::onRenderPauseChanged)
+    private val renderPaused get() = renderState.paused
     private var lastFrameNanos = 0L
     private var choreographer: Choreographer? = null
     private val vsyncScheduled = AtomicBoolean(false)
@@ -66,7 +93,11 @@ internal class RustLauncherView(
         wallpaper.updateFrame()
         RustUiBridge.nativeRenderFrame(handle, uploaded)
         drainActionsOnRenderThread()
-        scheduleNextFrameOnRenderThread()
+        if (uploaded || RustUiBridge.nativeNeedsRedraw(handle)) {
+            scheduleNextFrameOnRenderThread()
+        } else {
+            lastFrameNanos = 0L
+        }
     }
 
     init {
@@ -133,11 +164,9 @@ internal class RustLauncherView(
         }
     }
 
-    fun setRenderPaused(paused: Boolean) {
+    private fun onRenderPauseChanged(paused: Boolean) {
         if (!RustUiBridge.isLoaded) return
         renderHandler.post {
-            if (renderPaused == paused) return@post
-            renderPaused = paused
             if (surfaceAttached) wallpaper.setActive(handle, !paused)
             lastFrameNanos = 0L
             if (!paused && surfaceAttached && handle != 0L) {
@@ -155,6 +184,9 @@ internal class RustLauncherView(
             if (handle != 0L) {
                 RustUiBridge.nativeBack(handle)
                 drainActionsOnRenderThread()
+                if (surfaceAttached && !renderPaused) {
+                    scheduleNextFrameOnRenderThread()
+                }
             }
         }
     }
@@ -169,6 +201,7 @@ internal class RustLauncherView(
             choreographer?.removeFrameCallback(frameCallback)
             vsyncScheduled.set(false)
             surfaceAttached = false
+            iconsUploaded = false
             if (handle != 0L) {
                 wallpaper.closeSurface()
                 RustUiBridge.nativeSetSurface(handle, null)
@@ -223,7 +256,7 @@ internal class RustLauncherView(
             choreographer?.removeFrameCallback(frameCallback)
             vsyncScheduled.set(false)
             surfaceAttached = false
-            iconsUploaded = false
+            // EGLContext and uploaded icon/atlas textures persist across surface detach/reattach.
             pendingThumbs.clear()
             if (handle != 0L) {
                 wallpaper.closeSurface()

@@ -60,6 +60,8 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
     private external fun nativeSurfaceMouse(x: Float, y: Float, buttons: Int)
     private var hardwareDeviceId: Int? = null
     private var ignoringEdgeTouch = false
+    private var edgeTouchDownX = 0f
+    private var edgeTouchDownY = 0f
 
     private fun selectHardwareDevice(id: Int?) {
         if (!bridgeAttached || id == hardwareDeviceId) return
@@ -76,7 +78,7 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
     }
 
     private fun isSystemEdgeGestureStart(event: MotionEvent): Boolean {
-        val edgeSlopPx = 32f * resources.displayMetrics.density
+        val edgeSlopPx = 16f * resources.displayMetrics.density
         val width = window?.decorView?.width?.toFloat()?.takeIf { it > 0f } ?: resources.displayMetrics.widthPixels.toFloat()
         val height = window?.decorView?.height?.toFloat()?.takeIf { it > 0f } ?: resources.displayMetrics.heightPixels.toFloat()
         val x = event.rawX.takeIf { it > 0f || event.x == 0f } ?: event.x
@@ -92,7 +94,13 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
             return
         }
         val tool = event.getToolType(0)
-        if (tool == MotionEvent.TOOL_TYPE_FINGER && event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)) {
+        val isTouchOrStylus =
+            (tool == MotionEvent.TOOL_TYPE_FINGER && event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)) ||
+            ((tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER) &&
+                (event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN) || event.isFromSource(InputDevice.SOURCE_STYLUS)))
+        if (isTouchOrStylus) {
+            val rawX = event.rawX.takeIf { it > 0f || event.x == 0f } ?: event.x
+            val rawY = event.rawY.takeIf { it > 0f || event.y == 0f } ?: event.y
             when (event.actionMasked) {
                 MotionEvent.ACTION_CANCEL -> {
                     ignoringEdgeTouch = false
@@ -100,9 +108,12 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
                 }
                 MotionEvent.ACTION_DOWN -> {
                     // Track system-edge gesture swipes (e.g. pulling down the notification shade or
-                    // edge-back swipes) across the entire gesture so ACTION_MOVE never drops KBM mode.
+                    // edge-back swipes) across the gesture so Android-cancelled swipes don't drop KBM mode,
+                    // while non-cancelled taps near screen edges still exit KBM on ACTION_UP.
                     if (hardwareDeviceId != null && isSystemEdgeGestureStart(event)) {
                         ignoringEdgeTouch = true
+                        edgeTouchDownX = rawX
+                        edgeTouchDownY = rawY
                         return
                     }
                     ignoringEdgeTouch = false
@@ -110,7 +121,10 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
                 MotionEvent.ACTION_UP -> {
                     if (ignoringEdgeTouch) {
                         ignoringEdgeTouch = false
-                        return
+                        val tapSlopPx = 20f * resources.displayMetrics.density
+                        if (!shouldClearHardwareOnEdgeTapUp(edgeTouchDownX, edgeTouchDownY, rawX, rawY, tapSlopPx)) {
+                            return
+                        }
                     }
                 }
                 else -> {
@@ -199,6 +213,7 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
     private val hideNoticeBanner = Runnable { noticeBanner?.visibility = View.GONE }
     private val startupHistory = ArrayDeque<String>()
     private var failureDismissed: CountDownLatch? = null
+    private val startupStatusLock = Any()
     @Volatile private var latestDetail = ""
     @Volatile private var startupVisible = true
     @Volatile private var rendererFirstFrame = false
@@ -392,7 +407,10 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
                 bootMusicPlayer = LoadingMusicPlayer(this, bootMusicVol, intent.getIntExtra("musicStartMs", 0))
             }
         }
-        updateStartupStatus(strings.getString(R.string.launch_prepare), 26)
+        val preparing = strings.getString(R.string.launch_prepare)
+        latestDetail = preparing
+        crashSession?.let { GameCrashReports.stage(this, it, preparing) }
+        updateStartupStatus(preparing, 26)
         AndroidBridge.attach(this)
         bridgeAttached = true
         AndroidBridge.setAdpfEnabled(preferences.optBoolean("adpfEnabled", true))
@@ -539,12 +557,9 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
     }
 
     fun updateStartupStatus(detail: String, progressPercent: Int) {
-        val displayDetail = displayStartupDetail(detail)
-        if (latestDetail != displayDetail) {
-            latestDetail = displayDetail
-            crashSession?.let { GameCrashReports.stage(this, it, displayDetail) }
-        }
+        // The bridge records before posting. An older UI callback must not rewind the journal.
         if (isFinishing || isDestroyed || !startupVisible) return
+        val displayDetail = displayStartupDetail(detail)
         recordStartupDetail(displayDetail)
         overlay?.recordDetail(displayDetail)
         val effectivePercent = if (progressPercent in 0..100) {
@@ -575,8 +590,14 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
 
     fun recordStartupStatus(detail: String) {
         val displayDetail = displayStartupDetail(detail)
-        latestDetail = displayDetail
-        crashSession?.let { GameCrashReports.stage(this, it, displayDetail) }
+        synchronized(startupStatusLock) {
+            latestDetail = displayDetail
+            crashSession?.let { GameCrashReports.progress(it)?.record(displayDetail) }
+        }
+    }
+
+    fun flushStartupStatus() {
+        crashSession?.let { GameCrashReports.progress(it)?.flush() }
     }
 
     private fun displayStartupDetail(detail: String): String {
@@ -711,6 +732,10 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
 
     fun hideStartupStatus() {
         markRendererFirstFrame()
+        if (!lastModLoadError && !failed) {
+            recordStartupStatus(GameCrashReports.STAGE_RUNNING)
+        }
+        flushStartupStatus()
         startupVisible = false
         bootModLoadActive = false
         modLoadSessionActive = false
@@ -761,7 +786,28 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
         sdlSurface()?.let { it.translationX = if (visible) 0f else it.width.toFloat() }
     }
 
+    protected var isSdlFullscreen = true
+        private set
+
+    @Suppress("DEPRECATION")
+    protected fun applySdlWindowStyle(fullscreen: Boolean) {
+        isSdlFullscreen = fullscreen
+        if (fullscreen) {
+            enterImmersiveMode()
+            return
+        }
+        window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        window.addFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN)
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(true)
+            window.insetsController?.show(WindowInsets.Type.systemBars())
+        }
+    }
+
     fun enterImmersiveMode() {
+        // A focus change, resume or delayed SDL callback must not undo a fullscreen exit.
+        if (!isSdlFullscreen) return
         window.clearFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN)
         window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) window.attributes = window.attributes.apply {
@@ -870,20 +916,8 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
             val frameCap = cachedGameFrameRateCap ?: LauncherSettings(this).read().optInt("gameFrameRateCap", 60).also {
                 cachedGameFrameRateCap = it
             }
-            // Prefer the display refresh mode matching the active game FPS cap (e.g. 120 Hz on a
-            // 144 Hz panel) to avoid 144/120 VSync judder and unnecessary display/compositor power.
-            val best = if (frameCap > 0) {
-                val targetHz = frameCap.toFloat()
-                sameResolution.filter { kotlin.math.abs(it.refreshRate - targetHz) <= 1.5f }
-                    .minByOrNull { kotlin.math.abs(it.refreshRate - targetHz) }
-                    ?: sameResolution.filter {
-                        val ratio = it.refreshRate / targetHz
-                        ratio >= 1.9f && kotlin.math.abs(ratio - ratio.roundToInt()) <= 0.05f
-                    }.minByOrNull { it.refreshRate }
-                    ?: sameResolution.maxByOrNull { it.refreshRate }
-            } else {
-                sameResolution.maxByOrNull { it.refreshRate }
-            } ?: return
+            val preferredRate = selectPreferredRefreshRate(sameResolution.map { it.refreshRate }, frameCap) ?: return
+            val best = sameResolution.minByOrNull { kotlin.math.abs(it.refreshRate - preferredRate) } ?: return
             val params = window.attributes
             if (params.preferredDisplayModeId != best.modeId || params.preferredRefreshRate != best.refreshRate) {
                 params.preferredDisplayModeId = best.modeId
@@ -919,6 +953,8 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (activityResumed && hasWindowFocus() && event.action == KeyEvent.ACTION_DOWN &&
+            !isSdlJoystick(event.deviceId) &&
+            !isIgnoredHardwareKeyCode(event.keyCode) &&
             event.isFromSource(InputDevice.SOURCE_KEYBOARD) && (event.flags and KeyEvent.FLAG_SOFT_KEYBOARD) == 0 &&
             event.device?.let { !it.isVirtual && it.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC } == true) {
             selectHardwareDevice(event.deviceId)
@@ -1159,15 +1195,9 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
             Log.w(TAG, "Could not select inventory image", error)
             return -1
         }
-        return contentResolver.openInputStream(uri)?.use { stream ->
-            var size = 0
-            while (size < buffer.size) {
-                val count = stream.read(buffer, size, buffer.size - size)
-                if (count < 0) return@use size
-                size += count
-            }
-            if (stream.read() == -1) size else -2
-        } ?: -1
+        return readInventoryPng(buffer, { Log.w(TAG, "Could not read inventory image: ${it.javaClass.simpleName}") }) {
+            contentResolver.openInputStream(uri)
+        }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -1262,5 +1292,85 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
         private const val IME_TAG = "tMLPocketIme"
         private const val IME_REQUEST_MANUAL = 3
         private const val IME_REQUEST_FIELD_CLICK = 4
+
+        internal fun isIgnoredHardwareKeyCode(keyCode: Int): Boolean = when (keyCode) {
+            KeyEvent.KEYCODE_UNKNOWN,
+            KeyEvent.KEYCODE_BACK,
+            KeyEvent.KEYCODE_HOME,
+            KeyEvent.KEYCODE_MENU,
+            KeyEvent.KEYCODE_APP_SWITCH,
+            KeyEvent.KEYCODE_SEARCH,
+            KeyEvent.KEYCODE_ASSIST,
+            KeyEvent.KEYCODE_VOICE_ASSIST,
+            KeyEvent.KEYCODE_POWER,
+            KeyEvent.KEYCODE_SLEEP,
+            KeyEvent.KEYCODE_WAKEUP,
+            KeyEvent.KEYCODE_SOFT_SLEEP,
+            KeyEvent.KEYCODE_VOLUME_UP,
+            KeyEvent.KEYCODE_VOLUME_DOWN,
+            KeyEvent.KEYCODE_VOLUME_MUTE,
+            KeyEvent.KEYCODE_MUTE,
+            KeyEvent.KEYCODE_CAMERA,
+            KeyEvent.KEYCODE_FOCUS,
+            KeyEvent.KEYCODE_HEADSETHOOK,
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+            KeyEvent.KEYCODE_MEDIA_STOP,
+            KeyEvent.KEYCODE_MEDIA_NEXT,
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+            KeyEvent.KEYCODE_MEDIA_REWIND,
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+            KeyEvent.KEYCODE_MEDIA_PLAY,
+            KeyEvent.KEYCODE_MEDIA_PAUSE,
+            KeyEvent.KEYCODE_MEDIA_CLOSE,
+            KeyEvent.KEYCODE_MEDIA_EJECT,
+            KeyEvent.KEYCODE_MEDIA_RECORD,
+            KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK,
+            KeyEvent.KEYCODE_MEDIA_TOP_MENU,
+            KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD,
+            KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD,
+            KeyEvent.KEYCODE_MEDIA_STEP_FORWARD,
+            KeyEvent.KEYCODE_MEDIA_STEP_BACKWARD,
+            KeyEvent.KEYCODE_BRIGHTNESS_DOWN,
+            KeyEvent.KEYCODE_BRIGHTNESS_UP,
+            KeyEvent.KEYCODE_NOTIFICATION,
+            KeyEvent.KEYCODE_SYSRQ,
+            -> true
+            else -> false
+        }
+
+        internal fun shouldClearHardwareOnEdgeTapUp(
+            downX: Float,
+            downY: Float,
+            upX: Float,
+            upY: Float,
+            tapSlopPx: Float,
+        ): Boolean {
+            val dx = upX - downX
+            val dy = upY - downY
+            return (dx * dx + dy * dy) <= tapSlopPx * tapSlopPx
+        }
+
+        /**
+         * Selects the display refresh rate when `highRefreshRate=true`.
+         * For `frameCap == 60`, prefer an exact >=2x integer harmonic (e.g. 120 Hz) before 60 Hz so
+         * minor 17 ms frames slip to 25 ms instead of 33.3 ms (30 FPS cliff), while still falling
+         * back to 60 Hz on 90 Hz panels to avoid 90/60 judder.
+         */
+        internal fun selectPreferredRefreshRate(rates: List<Float>, frameCap: Int): Float? {
+            if (rates.isEmpty()) return null
+            if (frameCap <= 0) return rates.maxOrNull()
+            val targetHz = frameCap.toFloat()
+            val exact = rates.filter { kotlin.math.abs(it - targetHz) <= 1.5f }
+                .minByOrNull { kotlin.math.abs(it - targetHz) }
+            val harmonic = rates.filter {
+                val ratio = it / targetHz
+                ratio >= 1.9f && kotlin.math.abs(ratio - ratio.roundToInt()) <= 0.05f
+            }.minByOrNull { it }
+            return if (frameCap == 60) {
+                harmonic ?: exact ?: rates.maxOrNull()
+            } else {
+                exact ?: harmonic ?: rates.maxOrNull()
+            }
+        }
     }
 }
