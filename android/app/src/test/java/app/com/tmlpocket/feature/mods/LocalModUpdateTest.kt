@@ -18,7 +18,9 @@ class LocalModUpdateTest {
     private val instance by lazy { temp.newFolder("instance") }
     private val sources by lazy { temp.newFolder("sources") }
     private val mods by lazy { ModRepository(instance, workshopSources = sources) }
-    private val installer by lazy { WorkshopContentInstaller(instance, mods) }
+    private val installer by lazy {
+        WorkshopContentInstaller(instance, { mods }) { _, _, _, _ -> error("Unexpected world import") }
+    }
     private val installed get() = File(instance, "Mods/Example.tmod")
 
     // A minimal valid TMOD, including the Info entry and the hash verified by the real installer.

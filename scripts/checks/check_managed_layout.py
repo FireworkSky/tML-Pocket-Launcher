@@ -71,8 +71,12 @@ def project_errors(path, text):
         yield "place each managed project under managed/<project>/<project>.csproj"
     xml = ET.fromstring(text)
     links = {node.get("Include") for node in xml.iter("Compile")}
-    if links != (GAMEPLAY_LINKS if name == "MobileLauncher.Gameplay" else set()):
-        yield "unexpected source link or missing Gameplay adapter link"
+    required_links = {
+        "MobileLauncher.Gameplay": GAMEPLAY_LINKS,
+        "MobileLauncher.Stores": {"../MobileLauncher.Bootstrap/Runtime/GameAssemblyLookup.cs"},
+    }
+    if links != required_links.get(name, set()):
+        yield "unexpected or missing shared source link"
     refs = {node.get("Include") for node in xml.iter("ProjectReference")}
     allowed = {"../MobileLauncher.Bootstrap/MobileLauncher.Bootstrap.csproj"} if name == "MobileLauncher.Host" else set()
     if refs != allowed:

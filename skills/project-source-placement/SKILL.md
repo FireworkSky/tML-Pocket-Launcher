@@ -40,7 +40,7 @@ Determine which repository and assembly consume a change before choosing its dir
 | Responsibility | File owner and regression suite |
 | --- | --- |
 | Entry point and process logs | `managed/MobileLauncher.Host/`. The only managed project reference is Host to Bootstrap. |
-| Game assembly binding, platform calls, compatibility | `MobileLauncher.Bootstrap/{Runtime,Platform,Compatibility}/`. Preserve the patch session reflection name. |
+| Game assembly binding, platform calls, compatibility | `MobileLauncher.Bootstrap/{Runtime,Platform,Compatibility}/`. Preserve the patch session reflection name. Stores links only the standalone `Runtime/GameAssemblyLookup.cs` source for save inspection. Keep process-wide resolver registration in Bootstrap. |
 | Shared game controls | `MobileLauncher.Gameplay/Controls/` for action and layout models, `Input/` for contacts, visibility, analog motion and button processing. Run `ControlLayers`. |
 | Shared menus, HUD and vanilla patches | `Gameplay/UI/{Menus,Hud,Common}/`, `Patches/{Shared,Vanilla}/`, `Rendering/` or `TexturePacks/`. Retain `MobileJoystick`. Run `ControlLayers`, `ExternalUiTransform` and `InventoryEquipment` as applicable. |
 | Accounts, Steam transfer, cloud saves and GOG | `MobileLauncher.Stores/{Steam,CloudSaves,Gog,Storage}/`. Keep process dispatch and cancellation in `Program.cs`. Run `SteamCloudRoutes` and `StoreCatalog`. |

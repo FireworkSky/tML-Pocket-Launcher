@@ -208,19 +208,24 @@ internal static partial class TmodConfigInspector
         return s.Length > 0 ? char.ToUpperInvariant(s[0]) + s[1..] : s;
     }
 
-    private static JsonObject? TryReadJsonObject(string filePath)
+    private static (JsonObject? Saved, string? RawFallback) ReadConfig(string filePath)
     {
+        var raw = File.ReadAllText(filePath, Encoding.UTF8);
         try
         {
-            var raw = File.ReadAllText(filePath, Encoding.UTF8);
             var node = JsonNode.Parse(raw, documentOptions: new JsonDocumentOptions
             {
                 CommentHandling = JsonCommentHandling.Skip,
                 AllowTrailingCommas = true,
+                AllowDuplicateProperties = false,
             });
-            return node as JsonObject;
+            if (node is JsonObject obj) return (obj, null);
         }
-        catch { return null; }
+        catch (JsonException)
+        {
+            // Keep the source available for repair instead of offering a replacement draft.
+        }
+        return (null, raw);
     }
 
     private sealed class SimpleTypeProvider : ISignatureTypeProvider<string, object?>

@@ -35,7 +35,11 @@ class ManagedLayoutTest(unittest.TestCase):
         links = "".join(f'<Compile Include="{link}" />' for link in GAMEPLAY_LINKS)
         self.assertFalse(check("Gameplay", links))
         self.assertTrue(check("Gameplay", links.replace("/Gameplay/", "/Runtime/")))
-        self.assertTrue(check("Stores", '<ProjectReference Include="../MobileLauncher.Saves/MobileLauncher.Saves.csproj" />'))
+        lookup = '<Compile Include="../MobileLauncher.Bootstrap/Runtime/GameAssemblyLookup.cs" />'
+        self.assertFalse(check("Stores", lookup))
+        self.assertTrue(check("Stores", ""))
+        self.assertTrue(check("Stores", lookup.replace("GameAssemblyLookup", "*")))
+        self.assertTrue(check("Stores", lookup + '<ProjectReference Include="../MobileLauncher.Saves/MobileLauncher.Saves.csproj" />'))
         self.assertTrue(check("SaveCore", '<Reference Include="Terraria.dll"/>'))
         self.assertFalse(check("Host", '<ProjectReference Include="../MobileLauncher.Bootstrap/MobileLauncher.Bootstrap.csproj" />'))
 

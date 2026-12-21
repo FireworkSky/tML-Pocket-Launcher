@@ -239,9 +239,8 @@ internal static class SteamCloudService
             ConnectTimeout = TimeSpan.FromSeconds(12),
             AllowAutoRedirect = false,
         }, disposeHandler: transport is null) { Timeout = Timeout.InfiniteTimeSpan };
-        byte[]? sha = listedSha is { Length: 40 } && listedSha.All(Uri.IsHexDigit)
+        byte[]? listingDigest = listedSha is { Length: 40 } && listedSha.All(Uri.IsHexDigit)
             ? Convert.FromHexString(listedSha) : null;
-        uint rawSize = 0, fileSize = 0;
         foreach (bool proxy in preferCloudProxy ? new[] { true, false } : new[] { false })
         {
             ct.ThrowIfCancellationRequested();
@@ -252,9 +251,7 @@ internal static class SteamCloudService
                 var body = await resolve(proxy, timeout.Token);
                 if (body.is_explicit_delete) throw new FileNotFoundException("This Steam Cloud file was deleted");
                 if (body.encrypted) throw new NotSupportedException("Cannot directly import a client-encrypted Steam Cloud file");
-                if (body.sha_file is { Length: 20 }) sha = body.sha_file;
-                rawSize = body.raw_file_size;
-                fileSize = body.file_size;
+                var routeDigest = body.sha_file is { Length: 20 } ? body.sha_file : listingDigest;
                 var scheme = body.use_https ? "https" : "http";
                 if (string.IsNullOrWhiteSpace(body.url_host) || string.IsNullOrWhiteSpace(body.url_path) ||
                     !Uri.TryCreate($"{scheme}://{body.url_host}{(body.url_path.StartsWith('/') ? "" : "/")}{body.url_path}", UriKind.Absolute, out var uri))
@@ -262,17 +259,19 @@ internal static class SteamCloudService
                 using var request = new HttpRequestMessage(HttpMethod.Get, uri);
                 foreach (var h in body.request_headers)
                     if (!string.IsNullOrWhiteSpace(h.name)) request.Headers.TryAddWithoutValidation(h.name, h.value);
-                return await DownloadAsync(http, request, appId, filename, destination, fileSize, rawSize, sha, ct);
+                return await DownloadAsync(http, request, appId, filename, destination,
+                    body.file_size, body.raw_file_size, routeDigest, ct);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested &&
                 (ex is HttpRequestException or AsyncJobFailedException or OperationCanceledException or TimeoutException or InvalidDataException ||
                  ex is IOException and not FileNotFoundException))
             {
                 if (proxy) continue;
-                if (sha == null || !Uri.TryCreate(fallbackUrl, UriKind.Absolute, out var fallback) ||
+                // Verify the listing URL with its own digest. Failed routes can describe a different revision.
+                if (listingDigest == null || !Uri.TryCreate(fallbackUrl, UriKind.Absolute, out var fallback) ||
                     fallback.Scheme != Uri.UriSchemeHttps) throw;
                 using var request = new HttpRequestMessage(HttpMethod.Get, fallback);
-                return await DownloadAsync(http, request, appId, filename, destination, fileSize, rawSize, sha, ct);
+                return await DownloadAsync(http, request, appId, filename, destination, 0, 0, listingDigest, ct);
             }
         }
         throw new IOException("Steam Cloud returned no valid download URL");

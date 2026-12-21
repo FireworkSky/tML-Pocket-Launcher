@@ -1337,7 +1337,9 @@ internal class LauncherController(private val context: Context) {
             val matchesItem = if (params.has("id")) result.getString("id") == params.getString("id")
                 else params.getInt("appId") == 1281930 && params.optString("expectedMod").isNotBlank()
             require(result.getInt("appId") == params.getInt("appId") && matchesItem) { "The downloaded Workshop item does not match the request." }
-            val modId = WorkshopContentInstaller(gameStorage.userData(), mods).install(
+            val modId = WorkshopContentInstaller(gameStorage.userData(), { mods }) { title, itemId, world, sidecar ->
+                backups.importWorkshopWorld(title, itemId, world, sidecar)
+            }.install(
                 result.getInt("appId"), result.getString("id"), params.optString("title", result.optString("fileName")), file,
                 instances.versionId()?.let { id -> installer.installedVersions().find { it.id == id }?.version }
                     ?: installer.packageStatus(PackageKind.TMODLOADER),
@@ -1950,78 +1952,30 @@ internal class LauncherController(private val context: Context) {
     }
 
     private fun importSteamCloudFiles(files: JSONArray, cancelled: () -> Boolean): JSONObject {
-        val userData = gameStorage.userData()
+        val instance = instances.activeId()
         // Re-evaluate on each import, including after a change of mobile network.
         val mainland = app.com.tmlpocket.feature.releases.isMainlandChina(
             runCatching { context.getSystemService(TelephonyManager::class.java)?.networkCountryIso }.getOrNull(),
             Resources.getSystem().configuration.locales[0].country,
         )
-        val stagingRoot = File(context.cacheDir, "steam-cloud-import").apply { mkdirs() }
-        val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
-        val backupRoot = File(userData, "CloudBackups/$stamp")
-        var imported = 0
-        var backedUp = 0
-        val errors = JSONArray()
-        for (i in 0 until files.length()) {
-            if (cancelled()) throw java.io.InterruptedIOException("Cancelled")
-            val entry = files.optJSONObject(i) ?: continue
-            val appId = entry.optInt("appId")
-            val filename = entry.optString("filename")
-            val kind = entry.optString("kind")
-            val leaf = File(filename.replace('\\', '/')).name
-            val lower = leaf.lowercase(java.util.Locale.ROOT)
-            val validExt = lower.endsWith(".wld") || lower.endsWith(".twld") || lower.endsWith(".plr") || lower.endsWith(".tplr")
-            if (leaf.isBlank() || leaf == "." || leaf == ".." || !validExt) {
-                errors.put("Skipped invalid filename: $filename")
-                continue
-            }
-            val subDir = if (kind == "world" || lower.endsWith(".wld") || lower.endsWith(".twld")) "Worlds" else "Players"
-            val staged = File(stagingRoot, "${System.nanoTime()}-$leaf")
-            try {
-                progress("Importing cloud saves (${i + 1}/${files.length()}): $leaf", ((i * 100) / files.length().coerceAtLeast(1)))
-                stores.request(
-                    "steam.cloud.download",
-                    JSONObject()
-                        .put("appId", appId)
-                        .put("filename", filename)
-                        .put("destination", staged.absolutePath)
-                        .put("preferCloudProxy", mainland)
-                        .put("sha", entry.optString("sha"))
-                        .put("url", entry.optString("url")),
-                    cancelled,
-                )
-                val destDir = File(userData, subDir).apply { mkdirs() }
-                val dest = File(destDir, leaf)
-                if (dest.isFile) {
-                    val backupDir = File(backupRoot, subDir).apply { mkdirs() }
-                    dest.copyTo(File(backupDir, leaf), overwrite = true)
-                    backedUp++
-                }
-                val tmpDest = File(destDir, ".cloud-${System.nanoTime()}-$leaf.tmp")
-                try {
-                    staged.copyTo(tmpDest, overwrite = true)
-                    if (!tmpDest.renameTo(dest)) {
-                        java.nio.file.Files.move(
-                            tmpDest.toPath(),
-                            dest.toPath(),
-                            java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                        )
-                    }
-                } finally {
-                    if (tmpDest.exists()) tmpDest.delete()
-                }
-                imported++
-            } catch (err: Throwable) {
-                errors.put("$leaf: ${err.message ?: "Import failed"}")
-            } finally {
-                if (staged.exists()) staged.delete()
-            }
+        return backups.importCloud(files, context.cacheDir, cancelled) { index, entry, staged ->
+            val filename = entry.getString("filename")
+            val leaf = filename.replace('\\', '/').substringAfterLast('/')
+            progress("Importing cloud saves (${index + 1}/${files.length()}): $leaf", index * 100 / files.length())
+            stores.request(
+                "steam.cloud.download",
+                JSONObject()
+                    .put("appId", entry.getInt("appId"))
+                    .put("filename", filename)
+                    .put("destination", staged.absolutePath)
+                    .put("preferCloudProxy", mainland)
+                    .put("sha", entry.optString("sha"))
+                    .put("url", entry.optString("url")),
+                cancelled,
+            )
+            check(!gameRunning()) { "Close the game before importing Steam Cloud saves" }
+            check(instance == instances.activeId()) { "The active instance changed. Refresh the list." }
         }
-        return JSONObject()
-            .put("imported", imported)
-            .put("backedUp", backedUp)
-            .put("backupDir", if (backedUp > 0) backupRoot.absolutePath else "")
-            .put("errors", errors)
     }
 
     private fun gameAndServerStopped(): Boolean {

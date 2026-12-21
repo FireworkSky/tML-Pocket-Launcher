@@ -68,12 +68,14 @@ internal object ModConfigRepository {
         } catch (err: Exception) {
             throw IllegalArgumentException("Invalid JSON: ${err.message ?: "Syntax error"}")
         }
+        val output = formatted + "\n"
+        require(output.toByteArray(Charsets.UTF_8).size <= MAX_CONFIG_BYTES) { "Configuration file exceeds 2 MB" }
         val dir = configDir(userData)
         check(dir.isDirectory || dir.mkdirs()) { "Cannot create the ModConfigs directory" }
         val target = safeConfigFile(userData, fileName)
         val tmp = File(dir, ".${target.name}.${System.nanoTime()}.tmp")
         try {
-            tmp.writeText(formatted + "\n", Charsets.UTF_8)
+            tmp.writeText(output, Charsets.UTF_8)
             if (!tmp.renameTo(target)) {
                 Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }

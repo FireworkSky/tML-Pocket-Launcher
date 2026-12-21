@@ -52,7 +52,7 @@ internal static partial class TmodConfigInspector
                     continue;
                 if (!matchedFiles.Add(name)) continue;
 
-                var saved = TryReadJsonObject(file);
+                var (saved, rawFallback) = ReadConfig(file);
                 var fields = new JsonArray();
                 if (saved != null)
                 {
@@ -68,7 +68,8 @@ internal static partial class TmodConfigInspector
                     ["existsOnDisk"] = true,
                     ["fromAssembly"] = false,
                     ["fields"] = fields,
-                    ["rawJson"] = saved?.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) ?? "{}"
+                    ["rawOnly"] = rawFallback != null,
+                    ["rawJson"] = rawFallback ?? saved!.ToJsonString(new JsonSerializerOptions { WriteIndented = true })
                 });
             }
         }

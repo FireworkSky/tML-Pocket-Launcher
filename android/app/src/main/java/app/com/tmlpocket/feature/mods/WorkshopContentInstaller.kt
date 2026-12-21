@@ -6,9 +6,10 @@ import java.util.UUID
 import java.util.zip.ZipFile
 import org.json.JSONObject
 
-class WorkshopContentInstaller(
+internal class WorkshopContentInstaller(
     private val userData: File,
-    private val mods: ModRepository,
+    private val mods: () -> ModRepository,
+    private val importWorld: (title: String, id: String, world: File, sidecar: File?) -> Unit,
 ) {
     fun install(appId: Int, id: String, title: String, payload: File, loaderVersion: String? = null,
                 expectedMod: String? = null, expectedVersion: String? = null, minimumVersion: String? = null,
@@ -34,21 +35,24 @@ class WorkshopContentInstaller(
                 extract(payload, packageStage)
                 selectMod(packageStage, loaderVersion, expectedVersion, minimumVersion)
             } else payload
-            val metadata = TmodReader.read(modFile, verifyHash = true)
-            if (expectedMod != null) {
-                require(metadata.name == expectedMod && (expectedVersion == null || metadata.version == expectedVersion)) { "The downloaded mod does not match the request." }
-                require(minimumVersion == null || ModRepository.versionAtLeast(metadata.version, minimumVersion)) { "The Workshop mod version is older than the required dependency." }
-            }
-            require(
-                if (expectedVersion != null) sameLoaderBranch(metadata.loaderVersion, loaderVersion)
-                else loaderVersion == null || versionKey(metadata.loaderVersion) <= versionKey(loaderVersion)
-            ) { "The mod is incompatible with the current tModLoader version." }
-            require(metadata.name != LegacyTouchMod.ID) { "MobileJoystick is included as a launcher game patch." }
-            val staged = File(userData, ".${metadata.name}-${UUID.randomUUID()}.tmod")
+            val staged = File(userData, ".workshop-import-${UUID.randomUUID()}.tmp")
             try {
                 Files.copy(modFile.toPath(), staged.toPath())
-                mods.installWorkshopFile(staged, id, update = expectedVersion != null, localRevision = localRevision)
-                return metadata.name
+                return mods().installWorkshopFile(
+                    staged,
+                    id,
+                    update = expectedVersion != null,
+                    localRevision = localRevision,
+                ) { metadata ->
+                    if (expectedMod != null) {
+                        require(metadata.name == expectedMod && (expectedVersion == null || metadata.version == expectedVersion)) { "The downloaded mod does not match the request." }
+                        require(minimumVersion == null || ModRepository.versionAtLeast(metadata.version, minimumVersion)) { "The Workshop mod version is older than the required dependency." }
+                    }
+                    require(
+                        if (expectedVersion != null) sameLoaderBranch(metadata.loaderVersion, loaderVersion)
+                        else loaderVersion == null || versionKey(metadata.loaderVersion) <= versionKey(loaderVersion)
+                    ) { "The mod is incompatible with the current tModLoader version." }
+                }
             } finally {
                 staged.delete()
             }
@@ -120,21 +124,25 @@ class WorkshopContentInstaller(
             val manifest = File(staging, "workshop.json")
             require(manifest.isFile && manifest.length() <= 64 * 1024) { "The Workshop item is missing a valid workshop.json type manifest." }
             val contentType = JSONObject(manifest.readText(Charsets.UTF_8)).optString("ContentType")
-            val (directoryName, destinationName) = when (contentType) {
-                "World" -> "Worlds" to "${safeName(title)} [$id]"
+            when (contentType) {
+                "World" -> {
+                    val entries = staging.listFiles().orEmpty()
+                    val world = entries.singleOrNull { it.isFile && it.extension.equals("wld", true) }
+                        ?: throw IllegalArgumentException("World items must contain exactly one .wld file.")
+                    val companions = entries.filter { it.extension.equals("twld", true) }
+                    val sidecar = companions.singleOrNull()
+                    require(companions.isEmpty() || (sidecar != null && sidecar.isFile &&
+                        sidecar.nameWithoutExtension.equals(world.nameWithoutExtension, true))) { "Mod data does not match the Workshop world." }
+                    importWorld(safeName(title), id, world, sidecar)
+                }
                 "ResourcePack" -> {
                     require(File(staging, "pack.json").isFile) { "The resource pack is missing pack.json." }
-                    "ResourcePacks" to "${safeName(title)} [$id]"
+                    val root = File(userData, "ResourcePacks")
+                    ensureSafeDirectory(root)
+                    commit(staging, File(root, "${safeName(title)} [$id]"))
                 }
                 else -> throw IllegalArgumentException("Unsupported Terraria Workshop content type: $contentType")
             }
-            if (contentType == "World") require(staging.listFiles().orEmpty().any { it.extension.equals("wld", true) }) {
-                "The world item has no .wld file."
-            }
-            val root = File(userData, directoryName)
-            ensureSafeDirectory(root)
-            if (contentType == "World") commitWorld(staging, root, destinationName)
-            else commit(staging, File(root, destinationName))
         } finally {
             staging.deleteRecursively()
         }
@@ -218,41 +226,6 @@ class WorkshopContentInstaller(
         } finally {
             incoming.deleteRecursively()
             if (backup.exists() && !target.exists()) backup.renameTo(target)
-        }
-    }
-
-    private fun commitWorld(staging: File, root: File, name: String) {
-        val world = staging.listFiles().orEmpty().singleOrNull { it.extension.equals("wld", true) }
-            ?: throw IllegalArgumentException("World items must contain exactly one .wld file.")
-        val sidecar = File(staging, world.nameWithoutExtension + ".twld").takeIf { it.isFile }
-        val sources = listOf(world, sidecar)
-        val targets = listOf(File(root, "$name.wld"), File(root, "$name.twld"))
-        require(targets.none { Files.isSymbolicLink(it.toPath()) }) { "The world destination cannot be a symbolic link." }
-        val incoming = targets.map { File(root, ".${it.name}.incoming-${UUID.randomUUID()}") }
-        val backups = targets.map { File(root, ".${it.name}.backup-${UUID.randomUUID()}") }
-        val backedUp = mutableListOf<Int>()
-        val installed = mutableListOf<Int>()
-        var committed = false
-        try {
-            sources.indices.forEach { index -> sources[index]?.let { Files.copy(it.toPath(), incoming[index].toPath()) } }
-            targets.indices.forEach { index ->
-                if (targets[index].exists()) {
-                    check(targets[index].renameTo(backups[index])) { "Could not back up the installed world." }
-                    backedUp.add(index)
-                }
-                if (sources[index] != null) {
-                    check(incoming[index].renameTo(targets[index])) { "Could not install the world file." }
-                    installed.add(index)
-                }
-            }
-            committed = true
-        } finally {
-            incoming.forEach { it.delete() }
-            if (committed) backups.forEach { it.delete() }
-            else {
-                installed.forEach { index -> targets[index].delete() }
-                backedUp.forEach { index -> if (backups[index].exists()) backups[index].renameTo(targets[index]) }
-            }
         }
     }
 

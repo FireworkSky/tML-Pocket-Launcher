@@ -108,7 +108,7 @@ internal static partial class TmodConfigInspector
             var fileName = $"{modName}_{className}.json";
             var filePath = Path.Combine(modConfigsDir, fileName);
             var existsOnDisk = File.Exists(filePath);
-            var savedJson = existsOnDisk ? TryReadJsonObject(filePath) : null;
+            var (savedJson, rawFallback) = existsOnDisk ? ReadConfig(filePath) : default;
 
             var displayName = ResolveLoc(loc, modName, $"Configs.{className}.DisplayName")
                 ?? Humanize(className);
@@ -124,7 +124,8 @@ internal static partial class TmodConfigInspector
                 ["existsOnDisk"] = existsOnDisk,
                 ["fromAssembly"] = true,
                 ["fields"] = fieldsOut,
-                ["rawJson"] = mergedObj.ToJsonString(new JsonSerializerOptions { WriteIndented = true }),
+                ["rawOnly"] = rawFallback != null,
+                ["rawJson"] = rawFallback ?? mergedObj.ToJsonString(new JsonSerializerOptions { WriteIndented = true }),
             });
         }
 

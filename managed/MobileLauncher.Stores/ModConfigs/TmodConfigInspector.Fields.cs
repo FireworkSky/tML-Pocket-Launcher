@@ -32,6 +32,8 @@ internal static partial class TmodConfigInspector
             ? (ResolveHeaderText(loc, modName, rootClassName, declClassName, attrs.Header!) ?? Humanize(attrs.Header!.Split('.').Last()))
             : "";
 
+        JsonNode? savedNode = null;
+        var hasSavedValue = savedJson?.TryGetPropertyValue(jsonName, out savedNode) == true;
         string kind;
         JsonNode? defaultVal;
         JsonArray? enumOpts = null;
@@ -113,7 +115,7 @@ internal static partial class TmodConfigInspector
         else if (depth < 2 && ctx.TypeByFullName.TryGetValue(typeName, out var nestedHandle))
         {
             var nestedShort = typeName.Contains('.') ? typeName[(typeName.LastIndexOf('.') + 1)..] : typeName;
-            var savedNested = savedJson != null && savedJson.TryGetPropertyValue(jsonName, out var sn) ? sn as JsonObject : null;
+            var savedNested = savedNode as JsonObject;
             var (nFields, nMerged) = InspectTypeMembers(ctx, nestedHandle, nestedShort, savedNested, depth + 1);
             if (nFields.Count > 0)
             {
@@ -133,17 +135,10 @@ internal static partial class TmodConfigInspector
             defaultVal = new JsonObject();
         }
 
-        JsonNode? effective;
-        if (kind == "nested")
-        {
-            effective = defaultVal?.DeepClone();
-        }
-        else
-        {
-            effective = (savedJson != null && savedJson.TryGetPropertyValue(jsonName, out var savedNode) && savedNode != null)
-                ? savedNode.DeepClone()
-                : defaultVal?.DeepClone();
-        }
+        // Only a saved object participates in the nested merge above. A present null is an override.
+        var effective = hasSavedValue && !(kind == "nested" && savedNode is JsonObject)
+            ? savedNode
+            : defaultVal;
 
         if (kind == "enum" && effective is JsonValue jv && jv.TryGetValue<long>(out var numVal) &&
             ctx.EnumMembers.TryGetValue(typeName, out var ems))

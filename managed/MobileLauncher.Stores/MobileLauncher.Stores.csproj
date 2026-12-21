@@ -5,6 +5,7 @@
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../MobileLauncher.Bootstrap/Runtime/GameAssemblyLookup.cs" Link="GameAssemblyLookup.cs" />
     <InternalsVisibleTo Include="SteamCloudRoutes" />
     <InternalsVisibleTo Include="StoreCatalog" />
     <PackageReference Include="SteamKit2" Version="3.5.0" />
