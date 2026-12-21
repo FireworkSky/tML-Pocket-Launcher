@@ -131,6 +131,7 @@ public partial class MobileMenuSystem : MobileSystem
 	{
 		var editor = MobileControlsSession.Get<MobileMenuSystem>().interfaceEditor;
 		if (!editor.IsOpen || !editor.ExternalView || editor.SelectedModName == null) return false;
+		if (MobileExternalUiSystem.IsInnoVaultLayer(layer)) return false;
 		string owner = GetLayerModName(layer);
 		return owner != null && !string.Equals(owner, editor.SelectedModName, StringComparison.OrdinalIgnoreCase);
 	}
@@ -362,6 +363,10 @@ public partial class MobileMenuSystem : MobileSystem
 				Main.instance.DrawInterface_Resources_Buffs();
 				return true;
 			}, InterfaceScaleType.UI));
+			layers.Add(new LegacyGameInterfaceLayer("MobileJoystick: Editor Boss Bar", () => {
+				MobileBossBarSystem.DrawEditorPreview(Main.spriteBatch);
+				return true;
+			}, InterfaceScaleType.None));
 		}
 		layers.Add(new LegacyGameInterfaceLayer(EditorLayerName, () => {
 			DrawMenu(Main.spriteBatch);
