@@ -36,12 +36,12 @@ internal object LauncherFont {
                         val read = src.read(buffer)
                         if (read < 0) break
                         size += read
-                        if (size > MAX_FONT_BYTES) throw InvalidFile("字体文件不能超过 16 MiB")
+                        if (size > MAX_FONT_BYTES) throw InvalidFile("Font file cannot exceed 16 MiB")
                         out.write(buffer, 0, read)
                     }
                 }
             }
-            if (temp.length() < 12L) throw InvalidFile("请选择有效的 TTF 或 OTF 字体文件")
+            if (temp.length() < 12L) throw InvalidFile("Choose a valid TTF or OTF font file")
             val valid = runCatching {
                 val tf = Typeface.createFromFile(temp)
                 tf != null && tf != Typeface.DEFAULT
@@ -56,7 +56,7 @@ internal object LauncherFont {
                         String(h, Charsets.US_ASCII) in setOf("OTTO", "true", "ttcf")
                 }
             }.getOrDefault(false)
-            if (!headerOk && !valid) throw InvalidFile("请选择有效的 TTF 或 OTF 字体文件")
+            if (!headerOk && !valid) throw InvalidFile("Choose a valid TTF or OTF font file")
 
             android.system.Os.rename(temp.path, dest.path)
             cachedCustom = null

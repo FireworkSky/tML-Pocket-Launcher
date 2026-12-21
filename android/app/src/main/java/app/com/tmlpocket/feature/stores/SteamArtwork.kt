@@ -32,7 +32,7 @@ internal object SteamArtwork {
                     return "data:image/jpeg;base64," +
                         Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
             }
-            error("Steam 封面过大")
+            error("The Steam cover image is too large.")
         } finally {
             bitmap.recycle()
         }

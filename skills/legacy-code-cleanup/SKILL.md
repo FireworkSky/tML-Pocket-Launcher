@@ -28,7 +28,7 @@ Define what is being retired and which behavior still has to work. For a review,
 - Remove superseded branches, unused imports, flags, wrappers, abandoned debug hooks and commented-out copies of the old implementation. Keep comments explaining active compatibility constraints.
 - Remove resources, test tasks, CI jobs, cache keys and dependencies that have no remaining consumers. Update affected manifests and lockfiles. Check both Windows and Linux build paths.
 - Move shared tools, assets and required license notices to their surviving owner before deleting the old directory. Check documentation, contributor commands and project skills for obsolete instructions.
-- For removed UI strings, check dynamic keys and shared labels first. Keep Android XML resources and the five aligned arrays in `launcher-strings.xz` consistent. Check both website languages when affected.
+- Keep language-specific fixtures and old names required by saved data in resources. Test compatibility before deleting aliases. For removed UI strings, check dynamic keys and shared labels first. Keep Android XML resources and the English key array, five aligned locale arrays and template indices in `launcher-strings.xz` consistent. Check both website languages when affected.
 - Inspect ignored outputs separately. Remove only confirmed generated artifacts inside the intended directory. Preserve user data, local work, credentials and unrelated caches.
 
 ## Verify the surviving behavior

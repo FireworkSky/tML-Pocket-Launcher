@@ -28,22 +28,22 @@ internal class LegacySaveRecovery(data: File) {
         if (!directoryExists(transaction)) return
         val plan = transaction.resolve("plan")
         if (Files.exists(plan, NOFOLLOW_LINKS)) {
-            require(Files.isRegularFile(plan, NOFOLLOW_LINKS) && Files.size(plan) <= (64L shl 20)) { "存档操作记录已损坏。" }
+            require(Files.isRegularFile(plan, NOFOLLOW_LINKS) && Files.size(plan) <= (64L shl 20)) { "The save operation log is damaged." }
             val lines = Files.readAllLines(plan, Charsets.UTF_8)
-            require(lines.size in 2..100001 && lines.first() in setOf("import", "delete")) { "存档操作记录已损坏。" }
+            require(lines.size in 2..100001 && lines.first() in setOf("import", "delete")) { "The save operation log is damaged." }
             val importing = lines.first() == "import"
             val paths = lines.drop(1).map { relative -> root.resolve(relative).also { path ->
-                require(allowedPath(path) && root.relativize(path).toString() == relative) { "存档恢复路径无效。" }
+                require(allowedPath(path) && root.relativize(path).toString() == relative) { "Invalid save recovery path." }
             } }
             for (index in paths.indices.reversed()) {
                 val path = paths[index]
                 val staged = transaction.resolve(index.toString())
-                require(directoryExists(path.parent.parent)) { "存档目录已更改。" }
+                require(directoryExists(path.parent.parent)) { "The save folder changed." }
                 val stagedExists = Files.exists(staged, NOFOLLOW_LINKS)
                 if (importing && !stagedExists || !importing && stagedExists) {
-                    require(directoryExists(path.parent)) { "存档目录已更改。" }
+                    require(directoryExists(path.parent)) { "The save folder changed." }
                     val (from, to) = if (importing) path to staged else staged to path
-                    require(Files.isRegularFile(from, NOFOLLOW_LINKS)) { "存档恢复源文件无效。" }
+                    require(Files.isRegularFile(from, NOFOLLOW_LINKS)) { "Invalid recovery source file." }
                     Files.move(from, to)
                 }
             }
@@ -62,7 +62,7 @@ internal class LegacySaveRecovery(data: File) {
 
     private fun directoryExists(path: Path): Boolean {
         if (Files.notExists(path, NOFOLLOW_LINKS)) return false
-        require(Files.isDirectory(path, NOFOLLOW_LINKS)) { "存档目录无效或包含链接。" }
+        require(Files.isDirectory(path, NOFOLLOW_LINKS)) { "Invalid save folder or links found inside." }
         return true
     }
     private fun validName(name: String) = name.isNotBlank() && !name.startsWith('.') && !name.endsWith('.') && !name.endsWith(' ') &&

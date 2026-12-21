@@ -35,7 +35,7 @@ class StudioAnalysisService : Service() {
             try {
                 val storage = GameStorage(this)
                 val game = storage.installer().compilerRoot(storage.instances().versionId())
-                    ?: error("当前实例缺少 tModLoader")
+                    ?: error("tModLoader is missing from this instance")
                 val runtime = AssetBootstrap.requireComponentRuntime(this)
                 val (dotnet, host) = AssetBootstrap.prepareLauncher(this, runtime)
                 val pack = ModDevelopmentPack(filesDir)
@@ -48,10 +48,10 @@ class StudioAnalysisService : Service() {
                 }
                 val result = NativeCoreClr.nativeLaunch(File(host, "MobileLauncher.Host.dll").absolutePath,
                     arrayOf(game.absolutePath, framework.absolutePath, endpoint.absolutePath), dotnet.absolutePath)
-                error(GameRuntime.componentFailure(this, runtime, result) { "语言服务退出 ($result) $it" })
+                error(GameRuntime.componentFailure(this, runtime, result) { "Language service exited ($result) $it" })
             } catch (failure: Throwable) {
-                android.util.Log.w("StudioAnalysis", "启动语言服务失败", failure)
-                File(cacheDir, "$endpointName.ready").writeText(failure.localizedMessage ?: "语言服务不可用")
+                android.util.Log.w("StudioAnalysis", "Could not start the language service", failure)
+                File(cacheDir, "$endpointName.ready").writeText(failure.localizedMessage ?: "Language service unavailable")
             }
         }, "StudioAnalysis", GameRuntime.THREAD_STACK_BYTES).start()
     }
@@ -86,7 +86,7 @@ internal fun AnalyzeBuffer(model: StudioModel) {
             signal.readText()
         }
         ready = status.isEmpty()
-        if (!ready) model.message = "实时 C# 分析不可用 · $status"
+        if (!ready) model.message = "Live C# analysis unavailable · $status"
     }
     val tab = model.active
     val text = tab?.value?.text
@@ -114,6 +114,6 @@ internal fun AnalyzeBuffer(model: StudioModel) {
             }
             model.analysis = analysis
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
-        catch (failure: Exception) { android.util.Log.w("StudioAnalysis", "读取分析结果失败", failure) }
+        catch (failure: Exception) { android.util.Log.w("StudioAnalysis", "Could not read analysis results", failure) }
     }
 }

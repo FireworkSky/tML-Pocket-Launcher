@@ -9,8 +9,11 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 Push-Location $repoRoot
 try {
     & (Join-Path $PSScriptRoot 'check-layout.ps1')
-    & python (Join-Path $PSScriptRoot 'test_feature_boundaries.py')
-    if ($LASTEXITCODE -ne 0) { throw 'Dependency checker tests failed' }
+    & python -m unittest discover -s $PSScriptRoot -p 'test_*.py'
+    if ($LASTEXITCODE -ne 0) { throw 'Architecture checker tests failed' }
+    $patchChecks = Join-Path $repoRoot 'external/tML-Pocket-Patches/scripts/checks'
+    & python -m unittest discover -s $patchChecks -p 'test_*.py'
+    if ($LASTEXITCODE -ne 0) { throw 'Patch checker tests failed' }
     # The external patch project shares the launcher framework but lives outside managed/.
     $previousProps = $env:DirectoryBuildPropsPath
     try {
@@ -21,8 +24,18 @@ try {
         $formatFailed = $LASTEXITCODE -ne 0
         if ($formatFailed) { Write-Warning 'Managed whitespace check failed. Continuing independent checks.' }
     } finally { $env:DirectoryBuildPropsPath = $previousProps }
+    & python (Join-Path $PSScriptRoot 'check_managed_format.py')
+    if ($LASTEXITCODE -ne 0) { $formatFailed = $true }
+    foreach ($suite in @('scripts/checks/StoreCatalog', 'scripts/checks/SteamCloudRoutes', 'scripts/checks/SaveCore',
+            'scripts/checks/ControlLayers', 'scripts/checks/InventoryEquipment', 'scripts/checks/ExternalUiTransform',
+            'external/tML-Pocket-Patches/Tests')) {
+        dotnet run --project $suite -c Release
+        if ($LASTEXITCODE -ne 0) { throw "Managed regression failed in $suite" }
+    }
     if ($Android -or $Assemble) {
         & (Join-Path $PSScriptRoot 'check-runtime.ps1')
+        cargo test --manifest-path android/native/perf-rs/Cargo.toml -p tml-launcher-ui-rs
+        if ($LASTEXITCODE -ne 0) { throw 'Rust launcher UI tests failed' }
         Push-Location (Join-Path $repoRoot 'android')
         try {
             $tasks = @('--console=plain', ':app:testDebugUnitTest')

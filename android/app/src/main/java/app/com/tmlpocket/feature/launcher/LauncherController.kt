@@ -2,22 +2,21 @@ package app.com.tmlpocket.feature.launcher
 
 import android.app.ActivityManager
 import android.content.Context
-import app.com.tmlpocket.core.runtime.DotnetRuntime
 import android.content.pm.PackageInfo
 import android.content.res.Resources
-import android.telephony.TelephonyManager
-import app.com.tmlpocket.feature.renderers.ImportedVulkanDrivers
-import app.com.tmlpocket.feature.renderers.TurnipDriver
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.telephony.TelephonyManager
 import android.util.Log
+import app.com.tmlpocket.core.config.DotnetRuntime
+import app.com.tmlpocket.core.config.EngineEffectsConfig
 import app.com.tmlpocket.core.runtime.AssetBootstrap
 import app.com.tmlpocket.core.runtime.GameRuntime
-import app.com.tmlpocket.feature.game.GameCrashReports
 import app.com.tmlpocket.feature.files.FileBrowserAccess
+import app.com.tmlpocket.feature.game.GameCrashReports
 import app.com.tmlpocket.feature.installation.conversion.MobileControlArtPreview
 import app.com.tmlpocket.feature.installation.conversion.MobileTerrariaConversion
 import app.com.tmlpocket.feature.installation.domain.PackageKind
@@ -29,25 +28,34 @@ import app.com.tmlpocket.feature.installation.platform.LegacyFavoriteMigration
 import app.com.tmlpocket.feature.installation.platform.MobileConversionProfile
 import app.com.tmlpocket.feature.installation.platform.MobileTerrariaPackage
 import app.com.tmlpocket.feature.installation.platform.androidSaveBackups
-import app.com.tmlpocket.feature.mods.ModRepository
+import app.com.tmlpocket.feature.launcher.requests.RequestRoute
+import app.com.tmlpocket.feature.launcher.requests.requestRoute
+import app.com.tmlpocket.feature.launcher.requests.requiresStoppedGame
+import app.com.tmlpocket.feature.launcher.requests.runBackup
+import app.com.tmlpocket.feature.launcher.requests.runControl
+import app.com.tmlpocket.feature.launcher.requests.runMod
 import app.com.tmlpocket.feature.mods.ModDevelopmentPack
+import app.com.tmlpocket.feature.mods.ModRepository
 import app.com.tmlpocket.feature.mods.ModRepository.Companion.strings
 import app.com.tmlpocket.feature.mods.WorkshopContentInstaller
 import app.com.tmlpocket.feature.patches.PatchRepository
 import app.com.tmlpocket.feature.releases.TmlRelease
-import app.com.tmlpocket.feature.releases.readReleaseCatalog
-import app.com.tmlpocket.feature.releases.TmlReleaseSource
 import app.com.tmlpocket.feature.releases.TmlReleaseClient
+import app.com.tmlpocket.feature.releases.TmlReleaseSource
+import app.com.tmlpocket.feature.releases.readReleaseCatalog
 import app.com.tmlpocket.feature.renderers.AndroidRendererPluginPackageSource
 import app.com.tmlpocket.feature.renderers.CombinedRendererPluginPackageSource
 import app.com.tmlpocket.feature.renderers.DownloadedRendererPluginPackageSource
+import app.com.tmlpocket.feature.renderers.Fna3dVersion
+import app.com.tmlpocket.feature.renderers.ImportedVulkanDrivers
 import app.com.tmlpocket.feature.renderers.RemoteRendererPlugin
 import app.com.tmlpocket.feature.renderers.RendererPluginAssetStager
 import app.com.tmlpocket.feature.renderers.RendererPluginDownloader
 import app.com.tmlpocket.feature.renderers.RendererPluginOption
 import app.com.tmlpocket.feature.renderers.RendererPluginRepository
 import app.com.tmlpocket.feature.renderers.RendererSelection
-import app.com.tmlpocket.feature.renderers.Fna3dVersion
+import app.com.tmlpocket.feature.renderers.TurnipDriver
+import app.com.tmlpocket.feature.settings.LauncherSettings
 import app.com.tmlpocket.feature.stores.SteamGameDetailsClient
 import app.com.tmlpocket.feature.stores.StoreRepository
 import java.io.File
@@ -131,7 +139,7 @@ internal class LauncherController(private val context: Context) {
 
     private var data =
         JSONObject().put("mods", JSONArray()).put("packs", JSONArray()).put("patches", JSONArray())
-    private var message = "正在检查安装状态…"
+    private var message = "Checking installation status…"
     private var percent = -1
     private var error: String? = null
     private var retry: (() -> Unit)? = null
@@ -403,108 +411,149 @@ internal class LauncherController(private val context: Context) {
     }
 
     fun request(name: String, params: JSONObject, reply: (Result<Any>) -> Unit) {
-        if (name in setOf(
-                "releases",
-                "workshop.query",
-                "workshop.details",
-                "workshop.changeHistory",
-                "workshop.comments.get",
-                "workshop.comments.post",
-                "workshop.vote",
-                "steam.cloud.list",
-                "mods.configs.schema",
-                "store.gog.installers",
-                "store.profiles",
-            )) {
-            if (!closed) workshopReadWorker.execute {
-                val result = runCatching {
-                    when (name) {
-                        "releases" -> readReleaseCatalog(params, client, releases) { closed }
-                        "mods.configs.schema" -> {
-                            val modId = params.getString("modId")
-                            val tmodFile = mods.findModFile(modId)
-                            val cfgDir = File(gameStorage.userData(), "ModConfigs")
-                            if (tmodFile != null && tmodFile.isFile) {
-                                stores.request(
-                                    "mods.configSchema",
-                                    JSONObject()
-                                        .put("tmodPath", tmodFile.absolutePath)
-                                        .put("modConfigsDir", cfgDir.absolutePath)
-                                        .put("language", currentPreferences().optString("language")),
-                                    { closed },
-                                )
-                            } else {
-                                JSONObject().put("modName", modId).put("configs", JSONArray())
-                            }
-                        }
-                        else -> stores.request(name.removePrefix("store."), params, { closed })
-                    }
+        when (requestRoute(name)) {
+            RequestRoute.CATALOG -> requestCatalog(name, params, reply)
+            RequestRoute.FILES -> requestFiles(name, params, reply)
+            RequestRoute.DETAILS -> requestDetails(name, params, reply)
+            RequestRoute.SESSION -> requestSession(name, params, reply)
+            RequestRoute.SETTINGS -> requestSettings(name, params, reply)
+            RequestRoute.RENDERERS -> requestRenderers(name, params, reply)
+            RequestRoute.DOWNLOAD -> startDownload(name, params, reply)
+            RequestRoute.SERIALIZED -> requestSerialized(name, params, reply)
+        }
+    }
+
+    private fun requestSerialized(name: String, params: JSONObject, reply: (Result<Any>) -> Unit) {
+        if (busy && name == "launch.check" && !gameRunning()) {
+            val token = AtomicBoolean(false)
+            val canStart = synchronized(downloadGate) {
+                if (data.optBoolean("androidNeedsInitialization") || !canLaunchDuringTransfer || concurrentLaunch != null || handedOff) false
+                else {
+                    concurrentLaunch = token
+                    true
                 }
-                main.post { if (!closed) reply(result) }
             }
-            return
-        }
-        if (name in setOf("files.roots", "files.list", "files.image", "files.export", "mods.icons", "mods.configs.list", "mods.configs.read", "textures.list", "import", "controls.read", "controls.packs.list", "controls.packs.preview")) {
-            if (!closed)
-                filesWorker.execute {
-                    if (name == "import") {
-                        val result = runCatching {
-                            fileBrowser
-                                .repository()
-                                .selection(params.getString("kind"), params.getJSONArray("files"))
+            if (canStart) {
+                launchWorker.execute {
+                    val result = runCatching { checkLaunch(params) { token.get() || closed } }
+                    main.post {
+                        try {
+                            if (!closed) reply(if (token.get()) Result.failure(IllegalStateException("Launch canceled.")) else result)
+                        } finally {
+                            concurrentLaunch = null
+                            launchStage = null
+                            if (!closed) emit()
                         }
-                        main.post {
-                            if (!closed)
-                                result.fold(
-                                    { files ->
-                                        importUris(
-                                            params.getString("kind"),
-                                            files.map { Uri.fromFile(it) },
-                                            reply,
-                                        )
-                                    },
-                                    { reply(Result.failure(it)) },
-                                )
-                        }
-                    } else {
-                        val result =
-                            runCatching<Any> {
-                                when (name) {
-                                    "files.roots" -> fileBrowser.status()
-                                    "files.list" -> fileBrowser.repository().list(params)
-                                    "files.image" -> fileBrowser.image(params)
-                                    "textures.list" -> {
-                                        check(params.getString("instance") == instances.activeId()) { "实例已切换，请刷新列表" }
-                                        app.com.tmlpocket.feature.mods.DownloadedTextures(gameStorage.userData()).list()
-                                    }
-                                    "mods.icons" -> mods.icons(params.getJSONArray("ids").strings())
-                                    "mods.configs.list" -> app.com.tmlpocket.feature.mods.ModConfigRepository.list(
-                                        gameStorage.userData(),
-                                        params.optString("modId").takeIf { it.isNotBlank() },
-                                    )
-                                    "mods.configs.read" -> app.com.tmlpocket.feature.mods.ModConfigRepository.read(
-                                        gameStorage.userData(),
-                                        params.getString("file"),
-                                    )
-                                    "controls.read" -> mobileControls.read()
-                                    "controls.packs.preview" -> controlPacks.preview(params.getString("id"), mobileControls)
-                                    "controls.packs.list" -> controlPacks.list(mobileControls)
-                                    else ->
-                                        fileBrowser
-                                            .repository()
-                                            .export(
-                                                params.getString("root"),
-                                                params.optString("path"),
-                                                params.getString("name"),
-                                                params.getString("text"),
-                                            )
-                                }
-                            }
-                        main.post { if (!closed) reply(result) }
                     }
                 }
+                return
+            }
+        }
+        if (busy && !(name in setOf("terraria.mobile.use", "terraria.mobile.convert") && terrariaResourceReady)) {
+            if (name == "state" || name == "refresh") reply(Result.success(snapshot()))
+            else reply(Result.failure(IllegalStateException("Another task is running. Wait for it to finish or cancel it.")))
             return
         }
+        if (requiresStoppedGame(name) && gameRunning()) {
+            reply(Result.failure(IllegalStateException("Close the running game before changing installed files or mods.")))
+            return
+        }
+        execute(name, { request(name, params, {}) }, reply) { cancelled ->
+            runOperation(name, params, cancelled)
+        }
+    }
+
+    private fun requestCatalog(name: String, params: JSONObject, reply: (Result<Any>) -> Unit) {
+        if (!closed) workshopReadWorker.execute {
+            val result = runCatching {
+                when (name) {
+                    "releases" -> readReleaseCatalog(params, client, releases) { closed }
+                    "mods.configs.schema" -> {
+                        val modId = params.getString("modId")
+                        val tmodFile = mods.findModFile(modId)
+                        val cfgDir = File(gameStorage.userData(), "ModConfigs")
+                        if (tmodFile != null && tmodFile.isFile) {
+                            stores.request(
+                                "mods.configSchema",
+                                JSONObject()
+                                    .put("tmodPath", tmodFile.absolutePath)
+                                    .put("modConfigsDir", cfgDir.absolutePath)
+                                    .put("language", settings.localizedContext(currentPreferences()).resources.configuration.locales[0].language),
+                                { closed },
+                            )
+                        } else {
+                            JSONObject().put("modName", modId).put("configs", JSONArray())
+                        }
+                    }
+                    else -> stores.request(name.removePrefix("store."), params, { closed })
+                }
+            }
+            main.post { if (!closed) reply(result) }
+        }
+    }
+
+    private fun requestFiles(name: String, params: JSONObject, reply: (Result<Any>) -> Unit) {
+        if (!closed)
+            filesWorker.execute {
+                if (name == "import") {
+                    val result = runCatching {
+                        fileBrowser
+                            .repository()
+                            .selection(params.getString("kind"), params.getJSONArray("files"))
+                    }
+                    main.post {
+                        if (!closed)
+                            result.fold(
+                                { files ->
+                                    importUris(
+                                        params.getString("kind"),
+                                        files.map { Uri.fromFile(it) },
+                                        reply,
+                                    )
+                                },
+                                { reply(Result.failure(it)) },
+                            )
+                    }
+                } else {
+                    val result =
+                        runCatching<Any> {
+                            when (name) {
+                                "files.roots" -> fileBrowser.status()
+                                "files.list" -> fileBrowser.repository().list(params)
+                                "files.image" -> fileBrowser.image(params)
+                                "textures.list" -> {
+                                    check(params.getString("instance") == instances.activeId()) { "The active instance changed. Refresh the list." }
+                                    app.com.tmlpocket.feature.mods.DownloadedTextures(gameStorage.userData()).list()
+                                }
+                                "mods.icons" -> mods.icons(params.getJSONArray("ids").strings())
+                                "mods.configs.list" -> app.com.tmlpocket.feature.mods.ModConfigRepository.list(
+                                    gameStorage.userData(),
+                                    params.optString("modId").takeIf { it.isNotBlank() },
+                                )
+                                "mods.configs.read" -> app.com.tmlpocket.feature.mods.ModConfigRepository.read(
+                                    gameStorage.userData(),
+                                    params.getString("file"),
+                                )
+                                "controls.read" -> mobileControls.read()
+                                "controls.packs.preview" -> controlPacks.preview(params.getString("id"), mobileControls)
+                                "controls.packs.list" -> controlPacks.list(mobileControls)
+                                else ->
+                                    fileBrowser
+                                        .repository()
+                                        .export(
+                                            params.getString("root"),
+                                            params.optString("path"),
+                                            params.getString("name"),
+                                            params.getString("text"),
+                                        )
+                            }
+                        }
+                    main.post { if (!closed) reply(result) }
+                }
+            }
+    }
+
+    private fun requestDetails(name: String, params: JSONObject, reply: (Result<Any>) -> Unit) {
         when (name) {
             "workshop.checkMods" -> {
                 if (!closed) {
@@ -513,7 +562,6 @@ internal class LauncherController(private val context: Context) {
                         main.post { if (!closed) reply(result) }
                     }
                 }
-                return
             }
             "logs",
             "storage",
@@ -533,12 +581,13 @@ internal class LauncherController(private val context: Context) {
                                 }
                                 "terraria.mobile.inspect" -> MobileTerrariaPackage.inspect(context, installer)
                                     .put("targetTml", MobileTerrariaPackage.TARGET_TML)
-                                else -> steamDetails.details(params.optBoolean("refresh"))
+                                else -> steamDetails.details(
+                                    params.optBoolean("refresh"), settings.localizedContext().resources.configuration.locales[0].language,
+                                )
                             }
                         }
                         main.post { if (!closed) reply(result) }
                     }
-                return
             }
             "store.status" -> {
                 if (busy) {
@@ -554,8 +603,13 @@ internal class LauncherController(private val context: Context) {
                         }
                     }
                 }
-                return
             }
+            else -> error("Unexpected request: $name")
+        }
+    }
+
+    private fun requestSession(name: String, params: JSONObject, reply: (Result<Any>) -> Unit) {
+        when (name) {
             "cancel" -> {
                 if (params.optString("operation") == "launch.check") {
                     concurrentLaunch?.set(true)
@@ -566,39 +620,51 @@ internal class LauncherController(private val context: Context) {
                 if (params.has("taskId")) {
                     reply(runCatching {
                         val task = downloads[params.getLong("taskId")]
-                        check(task != null && task.method == params.optString("operation")) { "下载任务已结束" }
+                        check(task != null && task.method == params.optString("operation")) { "The download task has ended" }
                         task.cancel()
-                        task.message = "正在取消…"
+                        task.message = "Canceling…"
                         emit()
                         true
                     })
                     return
                 }
                 if (!operationBusy || (params.has("operation") && params.optString("operation") != method)) {
-                    reply(Result.failure(IllegalStateException("没有可取消的操作")))
+                    reply(Result.failure(IllegalStateException("No operation to cancel")))
                     return
                 }
                 cancellation.set(true)
-                message = "正在取消…"
+                message = "Canceling…"
                 emit()
                 reply(Result.success(true))
-                return
             }
             "renderDiagnostics.arm" -> {
                 reply(runCatching { GameCrashReports.arm(context, params.getBoolean("enabled")); true })
                 emit()
-                return
             }
+            "retry" -> {
+                val action = retry
+                if (action == null) reply(Result.failure(IllegalStateException("There is no task to retry.")))
+                else {
+                    action()
+                    reply(Result.success(true))
+                }
+            }
+            else -> error("Unexpected request: $name")
+        }
+    }
+
+    private fun requestSettings(name: String, params: JSONObject, reply: (Result<Any>) -> Unit) {
+        when (name) {
             "settings.save" -> {
                 reply(runCatching {
                     val patch = params.getJSONObject("preferences")
                     check(!busy || LauncherSettings.INSTANCE_FIELDS.none { patch.has(it) }) {
-                        "已有任务正在执行，请等待或取消"
+                        "Another task is running. Wait for it to finish or cancel it."
                     }
                     if (patch.has("rendererPlugin")) {
                         val identity = patch.getString("rendererPlugin")
                         require(RendererSelection.isAvailable(identity, rendererOptions.map { it.identity }.toSet())) {
-                            "所选渲染器不可用，请刷新渲染器列表"
+                            "The selected renderer is unavailable. Refresh the renderer list."
                         }
                     }
                     preferencesVersion.incrementAndGet()
@@ -612,11 +678,10 @@ internal class LauncherController(private val context: Context) {
                     }
                 })
                 emit()
-                return
             }
             "engineEffects.save" -> {
                 reply(runCatching {
-                    check(!busy) { "已有任务正在执行，请等待或取消" }
+                    check(!busy) { "Another task is running. Wait for it to finish or cancel it." }
                     val recommended = recommendedEngineTier()
                     val saved = EngineEffectsConfig.save(gameStorage.userData(), params, recommended)
                     if ("mobile-perf" !in patches.enabledBuiltinIds()) {
@@ -627,11 +692,10 @@ internal class LauncherController(private val context: Context) {
                     saved
                 })
                 emit()
-                return
             }
             "engineEffects.applyRecommended" -> {
                 reply(runCatching {
-                    check(!busy) { "已有任务正在执行，请等待或取消" }
+                    check(!busy) { "Another task is running. Wait for it to finish or cancel it." }
                     val memInfo = readMemoryInfo()
                     val totalRamMiB = memInfo.totalMem.coerceAtLeast(0L) / (1024L * 1024L)
                     val availRamMiB = memInfo.availMem.coerceAtLeast(0L) / (1024L * 1024L)
@@ -666,11 +730,16 @@ internal class LauncherController(private val context: Context) {
                     saved
                 })
                 emit()
-                return
             }
+            else -> error("Unexpected request: $name")
+        }
+    }
+
+    private fun requestRenderers(name: String, params: JSONObject, reply: (Result<Any>) -> Unit) {
+        when (name) {
             "turnip.delete" -> {
                 reply(runCatching {
-                    check(!busy) { "已有任务正在执行，请等待或取消" }
+                    check(!busy) { "Another task is running. Wait for it to finish or cancel it." }
                     val key = params.getString("key")
                     TurnipDriver.clearCrashFallback(context, key)
                     val deleted = ImportedVulkanDrivers(context).delete(key)
@@ -688,7 +757,6 @@ internal class LauncherController(private val context: Context) {
                     deleted
                 })
                 emit()
-                return
             }
             "renderers.catalog" -> {
                 val force = params.optBoolean("force", false)
@@ -708,7 +776,6 @@ internal class LauncherController(private val context: Context) {
                         }
                     }
                 }
-                return
             }
             "renderers.download" -> {
                 val targetId = params.optString("id").trim()
@@ -724,10 +791,10 @@ internal class LauncherController(private val context: Context) {
                             } else {
                                 listOfNotNull(catalog.firstOrNull { it.id.equals(targetId, ignoreCase = true) })
                             }
-                            check(queue.isNotEmpty()) { if (downloadAll) "所有渲染器插件均已下载" else "未找到对应的渲染器插件" }
+                            check(queue.isNotEmpty()) { if (downloadAll) "All renderer plugins are already downloaded" else "Matching renderer plugin not found" }
                             val installed = mutableListOf<String>()
                             for (plugin in queue) {
-                                if (closed) throw InterruptedIOException("已取消")
+                                if (closed) throw InterruptedIOException("Cancelled")
                                 rendererDownloadProgress[plugin.id] = 0
                                 main.post { if (!closed) emit() }
                                 var lastEmitMs = 0L
@@ -761,14 +828,13 @@ internal class LauncherController(private val context: Context) {
                         }
                     }
                 }
-                return
             }
             "renderers.delete" -> {
                 val packageName = params.optString("packageName").trim()
                 if (!closed) {
                     rendererDownloadWorker.execute {
                         val result = runCatching {
-                            check(packageName.isNotBlank()) { "插件包名为空" }
+                            check(packageName.isNotBlank()) { "Plugin package name is empty" }
                             val deleted = downloadedRendererSource.deletePackage(packageName)
                             refreshDiscoveredRenderers()
                             val updated = rendererOptions
@@ -792,388 +858,217 @@ internal class LauncherController(private val context: Context) {
                         }
                     }
                 }
-                return
             }
-            "retry" -> {
-                val action = retry
-                if (action == null) reply(Result.failure(IllegalStateException("没有可重试的任务")))
-                else {
-                    action()
-                    reply(Result.success(true))
-                }
-                return
-            }
-        }
-        if (name in setOf("download", "store.steam.download", "store.gog.download", "workshop.download")) {
-            startDownload(name, params, reply)
-            return
-        }
-        if (busy && name == "launch.check" && !gameRunning()) {
-            val token = AtomicBoolean(false)
-            val canStart = synchronized(downloadGate) {
-                if (data.optBoolean("androidNeedsInitialization") || !canLaunchDuringTransfer || concurrentLaunch != null || handedOff) false
-                else {
-                    concurrentLaunch = token
-                    true
-                }
-            }
-            if (canStart) {
-                launchWorker.execute {
-                    val result = runCatching { checkLaunch(params) { token.get() || closed } }
-                    main.post {
-                        try {
-                            if (!closed) reply(if (token.get()) Result.failure(IllegalStateException("启动已取消")) else result)
-                        } finally {
-                            concurrentLaunch = null
-                            launchStage = null
-                            if (!closed) emit()
-                        }
-                    }
-                }
-                return
-            }
-        }
-        if (busy && !(name in setOf("terraria.mobile.use", "terraria.mobile.convert") && terrariaResourceReady)) {
-            if (name == "state" || name == "refresh") reply(Result.success(snapshot()))
-            else reply(Result.failure(IllegalStateException("已有任务正在执行，请等待或取消")))
-            return
-        }
-        if (
-            name in
-                setOf(
-                    "versions.select",
-                    "versions.uninstall",
-                    "instances.create",
-                    "instances.select",
-                    "instances.rename",
-                    "instances.archive",
-                    "instances.delete",
-                    "saves.manage",
-                    "backups.create",
-                    "backups.list",
-                    "backups.restore",
-                    "backups.import",
-                    "backups.export",
-                    "backups.exportCurrent",
-                    "backups.delete",
-                    "mods.delete",
-                    "textures.manage",
-                    "patches.configure",
-                    "patches.toggle",
-                    "patches.delete",
-                    "runtime.download10",
-                    "runtime.download11",
-                    "controls.save",
-                    "controls.packs.save",
-                    "controls.packs.apply",
-                    "storage.enable",
-                    "launch.check",
-                    "terraria.mobile.use",
-                    "terraria.mobile.convert",
-                    "terraria.select",
-                    "terraria.uninstall",
-                ) && gameRunning()
-        ) {
-            reply(Result.failure(IllegalStateException("游戏正在运行，请返回并关闭游戏后修改安装或模组")))
-            return
-        }
-        execute(name, { request(name, params, {}) }, reply) { cancelled ->
-            when (name) {
-                "runtime.download10" -> {
-                    checkDownloadNetwork()
-                    val hadAnyRuntime = AssetBootstrap.anyRuntimeAvailable(context)
-                    AssetBootstrap.downloadNet10(context, cancelled, ::progress)
-                    if (params.optBoolean("selectAfterInstall", !hadAnyRuntime)) {
-                        saveSelectedDotnetRuntime("10")
-                    }
-                    true
-                }
-                "runtime.download11" -> {
-                    checkDownloadNetwork()
-                    val hadAnyRuntime = AssetBootstrap.anyRuntimeAvailable(context)
-                    AssetBootstrap.downloadNet11(context, cancelled, ::progress)
-                    if (params.optBoolean("selectAfterInstall", !hadAnyRuntime)) {
-                        saveSelectedDotnetRuntime("11")
-                    }
-                    true
-                }
-                "modDevelopment.download" -> {
-                    checkDownloadNetwork()
-                    modDevelopment.install(context.cacheDir, cancelled, ::progress)
-                    true
-                }
-                "instances.create" -> {
-                    val preferences = settings.read()
-                    val scoped = JSONObject()
-                    for (key in LauncherSettings.INSTANCE_FIELDS) if (preferences.has(key)) scoped.put(key, preferences.get(key))
-                    val version = instances.versionId()
-                        ?: installer.installedVersions().firstOrNull { it.active && it.available }?.id
-                    instances.create(params.getString("name"), version, scoped)
-                }
-                "instances.select" -> { instances.select(params.getString("id")); true }
-                "instances.rename" -> { instances.rename(params.getString("id"), params.getString("name")); true }
-                "instances.archive" -> { instances.archive(params.getString("id"), params.getBoolean("archived")); true }
-                "instances.delete" -> { instances.delete(params.getString("id")); true }
-                "backups.list" -> backups.list()
-                "saves.manage" -> {
-                    check(instances.activeId() == params.getString("instance")) { "当前实例已更改，请刷新后重试。" }
-                    val game = installer.compilerRoot(instances.versionId()) ?: error("请先安装 tModLoader。")
-                    val dataRoot = gameStorage.userData()
-                    val player = params.getBoolean("player")
-                    val args = JSONObject(params.toString()).put("game", game.absolutePath).put("root", dataRoot.absolutePath)
-                    val legacy = context.getSharedPreferences(if (player) "favorite_players" else "favorite_worlds", Context.MODE_PRIVATE)
-                    val oldStars = if (params.getString("action") == "list") legacy.all.filterValues { it == true }.keys else emptySet()
-                    args.remove("legacyStars")
-                    if (oldStars.isNotEmpty()) args.put("legacyStars", JSONArray(oldStars))
-                    args.put("language", settings.localizedContext().resources.configuration.locales[0].language)
-                    if (args.has("artStage")) {
-                        val art = File(args.getString("artStage")).canonicalFile
-                        require(art.parentFile == context.cacheDir.canonicalFile && art.name.startsWith("save-art-") && art.isDirectory)
-                        args.put("artStage", art.absolutePath)
-                    }
-                    val isMap = !player && args.getString("action") == "details"
-                    if (args.getString("action") == "import" || isMap) {
-                        val stage = File(args.getString("stage")).canonicalFile
-                        require(stage.parentFile == context.cacheDir.canonicalFile && stage.name.startsWith(if (isMap) "save-map-" else "save-import-") && stage.isDirectory)
-                    }
-                    backups.withSaveAccess { root ->
-                        runCatching {
-                            check(gameAndServerStopped()) { "请先关闭游戏和服务器，再管理存档。" }
-                            check(root.toFile().canonicalFile == dataRoot.canonicalFile && instances.activeId() == params.getString("instance"))
-                            val result = stores.request("saves.manage", args) as JSONObject
-                            result.optJSONArray("migratedStars")?.let { keys ->
-                                val edit = legacy.edit()
-                                for (i in 0 until keys.length()) edit.remove(keys.getString(i))
-                                edit.apply()
-                            }
-                            if (result.has("groups")) result.put("horizontal", mobileControls.snapshot().horizontalHotbar)
-                            result.put("artRoot", currentInstallation()?.contentRoot?.absolutePath)
-                            result
-                        }
-                    }.getOrThrow()
-                }
-                "backups.create" -> backups.create(cancelled)
-                "backups.delete" -> { backups.delete(params.getString("id")); true }
-                "backups.restore" -> backups.restore(params.getString("id"), cancelled)
-                "backups.import" -> {
-                    val selected = fileBrowser.repository().selection("backup-import", params.getJSONArray("files"))
-                    val count = backups.importSelection(selected, cancelled)
-                    JSONObject().put("files", count)
-                }
-                "backups.exportCurrent" -> {
-                    val directory = fileBrowser.repository().exportDirectory(params.getString("root"), params.getString("path"))
-                    val saved = backups.exportToDirectory(directory, cancelled)
-                    JSONObject().put("name", saved.name).put("path", saved.absolutePath)
-                }
-                "backups.export" -> {
-                    val destination = fileBrowser.repository().resolve(params.getString("root"), params.getString("path"), true)
-                    val filename = params.getString("name")
-                    require(filename.length in 1..128 && filename.endsWith(".zip", true) &&
-                        filename.none { it.code < 32 || it in "\\/:*?\"<>|" } && !filename.startsWith('.') && !filename.endsWith(' ')) { "请输入有效的 ZIP 文件名" }
-                    val target = File(destination, filename)
-                    val source = backups.archive(params.getString("id"))
-                    java.nio.file.Files.newOutputStream(target.toPath(), java.nio.file.StandardOpenOption.CREATE_NEW).use { output ->
-                        try {
-                            source.inputStream().use { input ->
-                                val buffer = ByteArray(128 * 1024)
-                                while (true) {
-                                    check(!cancelled()) { "导出已取消" }
-                                    val count = input.read(buffer)
-                                    if (count < 0) break
-                                    output.write(buffer, 0, count)
-                                }
-                            }
-                        } catch (failure: Throwable) { target.delete(); throw failure }
-                    }
-                    true
-                }
-                "controls.save" -> mobileControls.save(params)
-                "controls.packs.save" -> controlPacks.save(params, mobileControls)
-                "controls.packs.apply" -> controlPacks.apply(params.getString("id"), mobileControls)
-                "controls.packs.import" -> {
-                    val source = fileBrowser.repository().selection("control-layout", JSONArray().put(params)).single()
-                    source.inputStream().use { controlPacks.import(it, mobileControls, source.name) }
-                }
-                "controls.packs.export" -> {
-                    val folder = fileBrowser.repository().resolve(params.getString("root"), params.optString("path"), true)
-                    val source = controlPacks.forExport(params.getString("id"), mobileControls)
-                    val name = ControlLayoutArchive.filename(params.getString("name"))
-                    val target = File(folder, name)
-                    require(target.createNewFile()) { "同名文件已存在，请更换名称" }
-                    try {
-                        source.inputStream().use { input -> target.outputStream().use { input.copyTo(it) } }
-                    } catch (failure: Throwable) {
-                        target.delete()
-                        throw failure
-                    }
-                    JSONObject().put("completed", true).put("path", target.absolutePath)
-                }
-                "controls.packs.delete" -> controlPacks.delete(params.getString("id"), mobileControls)
-                "store.status",
-                "store.steam.login",
-                "store.steam.guard",
-                "store.steam.reconnect",
-                "store.steam.probe",
-                "store.steam.verify",
-                "store.steam.logout",
-                "store.gog.auth",
-                "store.gog.login",
-                "store.gog.logout" ->
-                    stores.request(name.removePrefix("store."), params, cancelled, ::progress)
-                "state", "refresh" -> null
-                "versions.select" -> {
-                    val id = params.getString("id")
-                    require(installer.installedVersions().any { it.id == id && it.available }) { "所选版本不可用" }
-                    if (instances.activeId() == GameInstances.DEFAULT) installer.selectVersion(id)
-                    else instances.setVersion(id)
-                    true
-                }
-                "versions.uninstall" -> {
-                    val selected = instances.versionId()
-                    installer.uninstallVersion(params.getString("id"), cancelled, ::progress)
-                    if (selected == params.getString("id")) {
-                        instances.setVersion(installer.installedVersions().firstOrNull { it.active && it.available }?.id
-                            ?: installer.installedVersions().firstOrNull { it.available }?.id)
-                    }
-                    true
-                }
-                "mods.enable" -> {
-                    try {
-                        mods.setEnabled(
-                            params.getJSONArray("ids").strings().toSet(),
-                            params.getBoolean("enabled"),
-                        )
-                        true
-                    } catch (missing: ModRepository.MissingDependencies) {
-                        JSONObject().put("missingDependencies", JSONObject(missing.versions))
-                    }
-                }
-                "textures.manage" -> {
-                    check(params.getString("instance") == instances.activeId()) { "实例已切换，请刷新列表" }
-                    app.com.tmlpocket.feature.mods.DownloadedTextures(gameStorage.userData()).manage(
-                        params.getString("file"), params.getBoolean("archived"), params.getString("action"),
-                    )
-                }
-                "mods.delete" -> {
-                    mods.delete(params.getString("id"))
-                    true
-                }
-                "mods.configs.save" -> {
-                    check(!gameRunning()) { "游戏正在运行，请先关闭游戏再保存模组配置" }
-                    app.com.tmlpocket.feature.mods.ModConfigRepository.save(
-                        gameStorage.userData(),
-                        params.getString("file"),
-                        params.getString("content"),
-                    )
-                }
-                "mods.configs.reset" -> {
-                    check(!gameRunning()) { "游戏正在运行，请先关闭游戏再重置模组配置" }
-                    app.com.tmlpocket.feature.mods.ModConfigRepository.reset(
-                        gameStorage.userData(),
-                        params.getString("file"),
-                    )
-                }
-                "steam.cloud.import" -> {
-                    check(!gameRunning()) { "游戏正在运行，请先关闭游戏再导入 Steam 云存档" }
-                    importSteamCloudFiles(params.getJSONArray("files"), cancelled)
-                }
-                "packs.save" -> {
-                    val name = params.getString("name")
-                    val ids = params.optJSONArray("mods")
-                    if (ids == null) mods.savePack(name)
-                    else mods.savePack(name, (0 until ids.length()).map { ids.getString(it) })
-                }
-                "packs.apply" -> {
-                    mods.applyPack(params.getString("name"))
-                    true
-                }
-                "packs.delete" -> {
-                    mods.deletePack(params.getString("name"))
-                    true
-                }
-                "packs.export" -> mods.packs()
-                "patches.configure" -> {
-                    check(params.getString("instance") == instances.activeId()) { "Instance has changed" }
-                    val id = params.getString("id")
-                    val revision = params.optString("revision")
-                    if (params.has("arguments")) patches.configureArguments(id, revision, params.getJSONArray("arguments"))
-                    else patches.configure(id, revision, params.getJSONObject("values"))
-                    true
-                }
-                "patches.toggle" -> {
-                    if (params.getBoolean("enabled") && params.getString("id").startsWith("code:") && !modDevelopment.installed) {
-                        val feature = patches.code.list().single { it.getString("id") == params.getString("id") }
-                        require(feature.getString("revision") == params.optString("revision")) { "Review the imported patch before enabling it" }
-                        if (feature.getJSONArray("sources").length() > 0) {
-                            checkDownloadNetwork()
-                            modDevelopment.install(context.cacheDir, cancelled, ::progress)
-                        }
-                    }
-                    patches.toggle(
-                        params.getString("id"),
-                        params.getBoolean("enabled"),
-                        installer.packageStatus(PackageKind.TMODLOADER, instances.versionId()),
-                        params.optString("revision"),
-                    )
-                    true
-                }
-                "patches.delete" -> {
-                    patches.delete(params.getString("id"))
-                    true
-                }
-                "storage.enable" -> {
-                    progress("正在准备共享游戏目录…", -1)
-                    gameStorage.enableShared(cancelled)
-                    gameStorage.preparePackages(cancelled, ::progress)
-                    storage()
-                }
-                "gameConfig.reset" -> {
-                    check(gameAndServerStopped()) { "请先关闭游戏和服务器，再重置游戏配置。" }
-                    instances.resetGameConfig(params.getString("instance"), params.getBoolean("includeSettings"))
-                }
-                "cache.clear" -> {
-                    // Only launcher-owned temporary files; never WebView data, saves or mods.
-                    context.cacheDir
-                        .listFiles()
-                        ?.filter {
-                            it.isFile &&
-                                (it.name.startsWith("package-") ||
-                                    it.name.startsWith("tml-") ||
-                                    it.name.startsWith("workshop-"))
-                        }
-                        ?.forEach { check(it.delete()) { "无法清理 ${it.name}" } }
-                    releaseCacheFiles().forEach { check(it.delete()) { "无法清理 ${it.name}" } }
-                    storage()
-                }
-                "logs" -> JSONObject().put("text", GameCrashReports.readLogs(context))
-                "terraria.select" -> {
-                    installer.selectTerraria(TerrariaSource.fromId(params.getString("source")))
-                    true
-                }
-                "terraria.uninstall" -> {
-                    val source = TerrariaSource.fromId(params.getString("source"))
-                    installer.uninstallTerraria(source, cancelled, ::progress)
-                    if (source == TerrariaSource.ANDROID) MobileTerrariaConversion.clearTextureCache(context)
-                    true
-                }
-                "terraria.mobile.use", "terraria.mobile.convert" -> {
-                    val packageName = params.optString("packageName").takeIf { it.isNotBlank() }
-                    val info = MobileTerrariaPackage.requireInstalled(context, packageName)
-                    installer.selectMobilePackage(info.packageName)
-                    true
-                }
-                "launch.check" -> checkLaunch(params, cancelled)
-                else -> error("未知启动器操作：$name")
-            }
+            else -> error("Unexpected request: $name")
         }
     }
+
+    private fun runOperation(name: String, params: JSONObject, cancelled: () -> Boolean): Any? =
+        when (name.substringBefore('.')) {
+            "backups" -> runBackup(name, params, backups, fileBrowser, cancelled)
+            "controls" -> runControl(name, params, controlPacks, mobileControls, fileBrowser)
+            "mods", "textures", "packs" -> runMod(name, params, { mods }, gameStorage, ::gameRunning)
+            "instances", "versions", "terraria" -> changeInstallation(name, params, cancelled)
+            "patches" -> changePatch(name, params, cancelled)
+            else -> runSystemOperation(name, params, cancelled)
+        }
+
+    private fun manageSaves(params: JSONObject): JSONObject {
+        check(instances.activeId() == params.getString("instance")) { "The active instance changed. Refresh and try again." }
+        val game = installer.compilerRoot(instances.versionId()) ?: error("Install tModLoader first.")
+        val dataRoot = gameStorage.userData()
+        val player = params.getBoolean("player")
+        val args = JSONObject(params.toString()).put("game", game.absolutePath).put("root", dataRoot.absolutePath)
+        val legacy = context.getSharedPreferences(if (player) "favorite_players" else "favorite_worlds", Context.MODE_PRIVATE)
+        val oldStars = if (params.getString("action") == "list") legacy.all.filterValues { it == true }.keys else emptySet()
+        args.remove("legacyStars")
+        if (oldStars.isNotEmpty()) args.put("legacyStars", JSONArray(oldStars))
+        args.put("language", settings.localizedContext().resources.configuration.locales[0].language)
+        if (args.has("artStage")) {
+            val art = File(args.getString("artStage")).canonicalFile
+            require(art.parentFile == context.cacheDir.canonicalFile && art.name.startsWith("save-art-") && art.isDirectory)
+            args.put("artStage", art.absolutePath)
+        }
+        val isMap = !player && args.getString("action") == "details"
+        if (args.getString("action") == "import" || isMap) {
+            val stage = File(args.getString("stage")).canonicalFile
+            require(stage.parentFile == context.cacheDir.canonicalFile && stage.name.startsWith(if (isMap) "save-map-" else "save-import-") && stage.isDirectory)
+        }
+        return backups.withSaveAccess { root ->
+            runCatching {
+                check(gameAndServerStopped()) { "Close the game and server before managing saves." }
+                check(root.toFile().canonicalFile == dataRoot.canonicalFile && instances.activeId() == params.getString("instance"))
+                val result = stores.request("saves.manage", args) as JSONObject
+                result.optJSONArray("migratedStars")?.let { keys ->
+                    val edit = legacy.edit()
+                    for (i in 0 until keys.length()) edit.remove(keys.getString(i))
+                    edit.apply()
+                }
+                if (result.has("groups")) result.put("horizontal", mobileControls.snapshot().horizontalHotbar)
+                result.put("artRoot", currentInstallation()?.contentRoot?.absolutePath)
+                result
+            }
+        }.getOrThrow()
+    }
+
+    private fun changeInstallation(name: String, params: JSONObject, cancelled: () -> Boolean): Any? =
+        when (name) {
+            "instances.create" -> {
+                val preferences = settings.read()
+                val scoped = JSONObject()
+                for (key in LauncherSettings.INSTANCE_FIELDS) if (preferences.has(key)) scoped.put(key, preferences.get(key))
+                val version = instances.versionId()
+                    ?: installer.installedVersions().firstOrNull { it.active && it.available }?.id
+                instances.create(params.getString("name"), version, scoped)
+            }
+            "instances.select" -> { instances.select(params.getString("id")); true }
+            "instances.rename" -> { instances.rename(params.getString("id"), params.getString("name")); true }
+            "instances.archive" -> { instances.archive(params.getString("id"), params.getBoolean("archived")); true }
+            "instances.delete" -> { instances.delete(params.getString("id")); true }
+            "versions.select" -> {
+                val id = params.getString("id")
+                require(installer.installedVersions().any { it.id == id && it.available }) { "The selected version is unavailable." }
+                if (instances.activeId() == GameInstances.DEFAULT) installer.selectVersion(id)
+                else instances.setVersion(id)
+                true
+            }
+            "versions.uninstall" -> {
+                val selected = instances.versionId()
+                installer.uninstallVersion(params.getString("id"), cancelled, ::progress)
+                if (selected == params.getString("id")) {
+                    instances.setVersion(installer.installedVersions().firstOrNull { it.active && it.available }?.id
+                        ?: installer.installedVersions().firstOrNull { it.available }?.id)
+                }
+                true
+            }
+            "terraria.select" -> {
+                installer.selectTerraria(TerrariaSource.fromId(params.getString("source")))
+                true
+            }
+            "terraria.uninstall" -> {
+                val source = TerrariaSource.fromId(params.getString("source"))
+                installer.uninstallTerraria(source, cancelled, ::progress)
+                if (source == TerrariaSource.ANDROID) MobileTerrariaConversion.clearTextureCache(context)
+                true
+            }
+            "terraria.mobile.use", "terraria.mobile.convert" -> {
+                val packageName = params.optString("packageName").takeIf { it.isNotBlank() }
+                val info = MobileTerrariaPackage.requireInstalled(context, packageName)
+                installer.selectMobilePackage(info.packageName)
+                true
+            }
+            else -> error("Unknown launcher action: $name")
+        }
+
+    private fun changePatch(name: String, params: JSONObject, cancelled: () -> Boolean): Any? =
+        when (name) {
+            "patches.configure" -> {
+                check(params.getString("instance") == instances.activeId()) { "Instance has changed" }
+                val id = params.getString("id")
+                val revision = params.optString("revision")
+                if (params.has("arguments")) patches.configureArguments(id, revision, params.getJSONArray("arguments"))
+                else patches.configure(id, revision, params.getJSONObject("values"))
+                true
+            }
+            "patches.toggle" -> {
+                if (params.getBoolean("enabled") && params.getString("id").startsWith("code:") && !modDevelopment.installed) {
+                    val feature = patches.code.list().single { it.getString("id") == params.getString("id") }
+                    require(feature.getString("revision") == params.optString("revision")) { "Review the imported patch before enabling it" }
+                    if (feature.getJSONArray("sources").length() > 0) {
+                        checkDownloadNetwork()
+                        modDevelopment.install(context.cacheDir, cancelled, ::progress)
+                    }
+                }
+                patches.toggle(
+                    params.getString("id"),
+                    params.getBoolean("enabled"),
+                    installer.packageStatus(PackageKind.TMODLOADER, instances.versionId()),
+                    params.optString("revision"),
+                )
+                true
+            }
+            "patches.delete" -> {
+                patches.delete(params.getString("id"))
+                true
+            }
+            else -> error("Unknown launcher action: $name")
+        }
+
+    private fun runSystemOperation(name: String, params: JSONObject, cancelled: () -> Boolean): Any? =
+        when (name) {
+            "runtime.download10" -> {
+                checkDownloadNetwork()
+                val hadAnyRuntime = AssetBootstrap.anyRuntimeAvailable(context)
+                AssetBootstrap.downloadNet10(context, cancelled, ::progress)
+                if (params.optBoolean("selectAfterInstall", !hadAnyRuntime)) {
+                    saveSelectedDotnetRuntime("10")
+                }
+                true
+            }
+            "runtime.download11" -> {
+                checkDownloadNetwork()
+                val hadAnyRuntime = AssetBootstrap.anyRuntimeAvailable(context)
+                AssetBootstrap.downloadNet11(context, cancelled, ::progress)
+                if (params.optBoolean("selectAfterInstall", !hadAnyRuntime)) {
+                    saveSelectedDotnetRuntime("11")
+                }
+                true
+            }
+            "modDevelopment.download" -> {
+                checkDownloadNetwork()
+                modDevelopment.install(context.cacheDir, cancelled, ::progress)
+                true
+            }
+            "store.steam.login",
+            "store.steam.guard",
+            "store.steam.reconnect",
+            "store.steam.probe",
+            "store.steam.verify",
+            "store.steam.logout",
+            "store.gog.auth",
+            "store.gog.login",
+            "store.gog.logout" ->
+                stores.request(name.removePrefix("store."), params, cancelled, ::progress)
+            "state", "refresh" -> null
+            "steam.cloud.import" -> {
+                check(!gameRunning()) { "Close the game before importing Steam Cloud saves" }
+                importSteamCloudFiles(params.getJSONArray("files"), cancelled)
+            }
+            "storage.enable" -> {
+                progress("Preparing the shared game folder…", -1)
+                gameStorage.enableShared(cancelled)
+                gameStorage.preparePackages(cancelled, ::progress)
+                storage()
+            }
+            "gameConfig.reset" -> {
+                check(gameAndServerStopped()) { "Close the game and server before resetting settings." }
+                instances.resetGameConfig(params.getString("instance"), params.getBoolean("includeSettings"))
+            }
+            "cache.clear" -> {
+                // Only launcher-owned temporary files; never WebView data, saves or mods.
+                context.cacheDir
+                    .listFiles()
+                    ?.filter {
+                        it.isFile &&
+                            (it.name.startsWith("package-") ||
+                                it.name.startsWith("tml-") ||
+                                it.name.startsWith("workshop-"))
+                    }
+                    ?.forEach { check(it.delete()) { "Could not remove ${it.name}." } }
+                releaseCacheFiles().forEach { check(it.delete()) { "Could not remove ${it.name}." } }
+                storage()
+            }
+            "launch.check" -> checkLaunch(params, cancelled)
+            "saves.manage" -> manageSaves(params)
+            else -> error("Unknown launcher action: $name")
+        }
 
     private data class StagedDownload(val path: File, val install: () -> Any)
     private val downloadInstallLock = java.util.concurrent.locks.ReentrantLock(true)
 
     private fun startDownload(name: String, params: JSONObject, reply: (Result<Any>) -> Unit) {
         val accepted = runCatching {
-            check(downloadAdmissionOpen) { "已有任务正在执行，请等待或取消" }
+            check(downloadAdmissionOpen) { "Another task is running. Wait for it to finish or cancel it." }
             val id = params.getLong("taskId")
             val contentKey = when (name) {
                 "workshop.download" -> "${params.getInt("appId")}:${params.optString("id", params.optString("expectedMod"))}"
@@ -1181,9 +1076,9 @@ internal class LauncherController(private val context: Context) {
                 else -> params.getString("id")
             }
             check(id > 0 && id !in downloads && downloads.values.none { it.method == name && it.contentKey == contentKey }) {
-                "下载任务已存在"
+                "Download task already exists"
             }
-            if (name != "workshop.download") check(!gameRunning()) { "游戏正在运行，请返回并关闭游戏后修改安装或模组" }
+            if (name != "workshop.download") check(!gameRunning()) { "Close the running game before changing installed files or mods." }
             ActiveDownload(id, name, contentKey)
         }
         val task = accepted.getOrElse { reply(Result.failure(it)); return }
@@ -1202,17 +1097,17 @@ internal class LauncherController(private val context: Context) {
                     // Close launch admission before inspecting the game process or touching live files.
                     synchronized(downloadGate) { task.waitingForInstall = true }
                     val waitingForGame = concurrentLaunch != null || handedOff || gameRunning()
-                    report(if (waitingForGame) "下载已完成，退出游戏后自动安装" else "下载已完成，等待安装…", 100)
+                    report(if (waitingForGame) "Download complete. Installation will start after you exit the game." else "Download finished, waiting to install…", 100)
                     while (concurrentLaunch != null || handedOff || gameRunning()) {
-                        if (cancelled()) throw InterruptedIOException("已取消")
+                        if (cancelled()) throw InterruptedIOException("Cancelled")
                         Thread.sleep(300)
                     }
                     while (!downloadInstallLock.tryLock(100, java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                        if (cancelled()) throw InterruptedIOException("已取消")
+                        if (cancelled()) throw InterruptedIOException("Cancelled")
                     }
                     try {
                         task.beginInstall()
-                        report(if (name == "workshop.download") "正在安装工坊内容…" else "正在安装发行包…", -1)
+                        report(if (name == "workshop.download") "Installing Workshop content…" else "Installing release package…", -1)
                         if (!gameStorage.sharedEnabled && gameStorage.granted) gameStorage.enableShared(cancelled)
                         gameStorage.preparePackages(cancelled, report)
                         val installed = staged.install()
@@ -1238,8 +1133,8 @@ internal class LauncherController(private val context: Context) {
                     emit()
                     val failure = result.exceptionOrNull()
                     reply(when {
-                        task.cancelled -> Result.failure(InterruptedIOException("操作已取消"))
-                        failure != null -> Result.failure(IllegalStateException(failure.message ?: "下载失败，请重试", failure))
+                        task.cancelled -> Result.failure(InterruptedIOException("Operation canceled."))
+                        failure != null -> Result.failure(IllegalStateException(failure.message ?: "Download failed, please retry", failure))
                         else -> result
                     })
                 }
@@ -1266,7 +1161,7 @@ internal class LauncherController(private val context: Context) {
             val key = params.getString("id")
             val source = if (key.startsWith("gitee-")) TmlReleaseSource.GITEE else TmlReleaseSource.GITHUB
             val id = key.removePrefix("gitee-").toLong()
-            require(id > 0 && source.key(id) == key) { "无效的发行版标识" }
+            require(id > 0 && source.key(id) == key) { "Invalid release ID." }
             val downloadClient = TmlReleaseClient(source)
             val downloadRoot = File(context.filesDir, "downloads")
             java.nio.file.Files.createDirectories(downloadRoot.toPath())
@@ -1277,7 +1172,7 @@ internal class LauncherController(private val context: Context) {
                     .put("url", it.downloadUrl).put("size", it.size)
                     .put("digest", it.digest ?: JSONObject.NULL).toString())
             } ?: run {
-                check(record.isFile && record.length() in 1..65536) { "请重新读取官方版本列表" }
+                check(record.isFile && record.length() in 1..65536) { "Refresh the official release list." }
                 val saved = JSONObject(record.readText())
                 TmlRelease(id, saved.getString("tag"), saved.getString("name"),
                     saved.getBoolean("preview"), saved.getString("url"), saved.getLong("size"),
@@ -1304,13 +1199,13 @@ internal class LauncherController(private val context: Context) {
         val result = stores.request(name, params, cancelled, progress) as JSONObject
         val expected = File(context.filesDir, "downloads/workshop-${params.getLong("taskId")}")
         val directory = File(result.getString("directory")).canonicalFile
-        require(directory == expected.canonicalFile) { "工坊暂存下载路径无效" }
+        require(directory == expected.canonicalFile) { "Invalid Workshop download staging path." }
         return StagedDownload(directory) {
             val file = File(result.getString("file")).canonicalFile
-            require(file == File(directory, "payload/content.bin") && file.isFile) { "工坊暂存下载路径无效" }
+            require(file == File(directory, "payload/content.bin") && file.isFile) { "Invalid Workshop download staging path." }
             val matchesItem = if (params.has("id")) result.getString("id") == params.getString("id")
                 else params.getInt("appId") == 1281930 && params.optString("expectedMod").isNotBlank()
-            require(result.getInt("appId") == params.getInt("appId") && matchesItem) { "下载的工坊项目与请求不一致" }
+            require(result.getInt("appId") == params.getInt("appId") && matchesItem) { "The downloaded Workshop item does not match the request." }
             val modId = WorkshopContentInstaller(gameStorage.userData(), mods).install(
                 result.getInt("appId"), result.getString("id"), params.optString("title", result.optString("fileName")), file,
                 instances.versionId()?.let { id -> installer.installedVersions().find { it.id == id }?.version }
@@ -1325,8 +1220,8 @@ internal class LauncherController(private val context: Context) {
 
     private fun checkLaunch(params: JSONObject, cancelled: () -> Boolean): JSONObject {
         val instance = instances.activeId()
-        require(!params.has("instance") || params.getString("instance") == instance) { "当前游戏实例已更改，请重新打开布局编辑器" }
-        launchProgress("resources", "正在检查游戏资源…")
+        require(!params.has("instance") || params.getString("instance") == instance) { "The active instance changed. Reopen the layout editor." }
+        launchProgress("resources", "Checking game assets…")
         AssetBootstrap.requireInstalledRuntime(context, settings.read().optString("dotnetRuntime"))
         backups.recover()
         val saves = LegacyFavoriteMigration(context, gameStorage)
@@ -1337,17 +1232,17 @@ internal class LauncherController(private val context: Context) {
         val available = packageStatus()
         if (available.isNull("terraria")) {
             if (installer.terrariaSource() == TerrariaSource.ANDROID) return JSONObject().put("missingTerrariaPe", true)
-            error("请检查当前实例选择的 Terraria 资源与 tModLoader 版本")
+            error("Check the Terraria assets and tModLoader version selected for this instance.")
         }
         if (available.optBoolean("androidNeedsInitialization")) {
-            check(!available.isNull("tml")) { "请检查当前实例选择的 Terraria 资源与 tModLoader 版本" }
-            launchProgress("resources", "正在准备 Android 版资源…")
+            check(!available.isNull("tml")) { "Check the Terraria assets and tModLoader version selected for this instance." }
+            launchProgress("resources", "Preparing Android edition assets…")
             prepareMobileTerraria(cancelled, MobileTerrariaPackage.requireInstalled(context, available.getString("androidPackage")))
         }
         var installed =
-            currentInstallation() ?: error("请检查当前实例选择的 Terraria 资源与 tModLoader 版本")
+            currentInstallation() ?: error("Check the Terraria assets and tModLoader version selected for this instance.")
         if (installed.terrariaSource == TerrariaSource.ANDROID) {
-            launchProgress("resources", "正在检查手机版触控资源…")
+            launchProgress("resources", "Checking mobile touch assets…")
             try {
                 val info = MobileTerrariaPackage.requireInstalled(context, installer.mobileTerrariaPackageName())
                 val fingerprint = MobileTerrariaPackage.fingerprint(info)
@@ -1358,7 +1253,7 @@ internal class LauncherController(private val context: Context) {
                 if (sourceUpdated || MobileConversionProfile.needsProfileRefresh(context, installed.terrariaRoot, fingerprint) ||
                     MobileTerrariaPackage.completeControlArt(context, installed.terrariaRoot) == null) {
                     prepareMobileTerraria(cancelled, info)
-                    installed = currentInstallation() ?: error("请检查当前实例选择的 Terraria 资源与 tModLoader 版本")
+                    installed = currentInstallation() ?: error("Check the Terraria assets and tModLoader version selected for this instance.")
                 }
                 MobileTerrariaPackage.requireLaunchArt(
                     settings.localizedContext(), installed, installer
@@ -1368,14 +1263,14 @@ internal class LauncherController(private val context: Context) {
             }
         }
         if (installed.requiresSteamVerification) {
-            launchProgress("ownership", "正在通过 Steam 验证 Terraria 所有权…")
+            launchProgress("ownership", "Verifying Terraria ownership with Steam…")
             check(stores.request("steam.verify", JSONObject(), cancelled) == true) {
-                "Steam 未能确认 Terraria 所有权，请登录拥有游戏的账户后重试"
+                "Steam could not verify Terraria ownership. Sign in with an account that owns the game and try again."
             }
             installed.legacySteamTransaction?.let(installer::rememberLegacySteamVerification)
         }
-        check(!cancelled()) { "启动已取消" }
-        launchProgress("controls", "正在准备触控布局与启动参数…")
+        check(!cancelled()) { "Launch canceled." }
+        launchProgress("controls", "Preparing touch controls and launch arguments…")
         controlPacks.prepareBundled(mobileControls)
         val preferences = settings.read()
         val renderer = preferences.optString("rendererPlugin", "native")
@@ -1384,14 +1279,14 @@ internal class LauncherController(private val context: Context) {
             preferences.optJSONArray("launchArguments")?.strings().orEmpty() +
                 patches.arguments(installed.version) { mods.list() }
         PatchRepository.validateArguments(args)
-        check(!cancelled()) { "启动已取消" }
+        check(!cancelled()) { "Launch canceled." }
         val pack = params.optString("packId")
         val active = mobileControls.snapshot().optString(MobileControlsSettings.ACTIVE_PACK)
         if (pack.isNotEmpty() && active != pack) {
-            require(params.optBoolean("applyPack")) { "当前布局包已更改，请重新打开布局编辑器" }
+            require(params.optBoolean("applyPack")) { "The active layout pack changed. Reopen the layout editor." }
             controlPacks.apply(pack, mobileControls)
         }
-        launchProgress("handoff", "正在进入游戏…")
+        launchProgress("handoff", "Opening the game…")
         return JSONObject().put("arguments", JSONArray(args)).put("version", installed.version)
             .put("rendererPlugin", renderer).put("fna3dVersion", engine.id)
             .put("backgroundModLoading", preferences.optBoolean("backgroundModLoading"))
@@ -1414,11 +1309,11 @@ internal class LauncherController(private val context: Context) {
     fun importUris(kind: String, uris: List<Uri>, reply: (Result<Any>) -> Unit) {
         val terrariaImport = kind in setOf("terraria", "terraria-steam", "terraria-gog")
         if (busy && !(terrariaImport && terrariaResourceReady)) {
-            reply(Result.failure(IllegalStateException("已有任务正在执行")))
+            reply(Result.failure(IllegalStateException("Another task is running.")))
             return
         }
         if (kind != "pack" && gameRunning()) {
-            reply(Result.failure(IllegalStateException("游戏正在运行，请关闭游戏后导入")))
+            reply(Result.failure(IllegalStateException("Close the game before importing.")))
             return
         }
         execute("import", { importUris(kind, uris, {}) }, reply) { cancelled ->
@@ -1437,11 +1332,11 @@ internal class LauncherController(private val context: Context) {
                             "pack",
                         )
             ) {
-                "不支持的导入类型"
+                "Unsupported import type."
             }
             val importedMods = linkedSetOf<String>()
             uris.forEachIndexed { index, uri ->
-                progress("正在读取文件 ${index + 1} / ${uris.size}…", -1)
+                progress("Reading file ${index + 1} of ${uris.size}…", -1)
                 val file = if (kind == "mod") mods.createImportTemp()
                     else File.createTempFile("package-", ".import", context.cacheDir)
                 try {
@@ -1476,7 +1371,7 @@ internal class LauncherController(private val context: Context) {
                                         .isSuccess
                             }
                         ) {
-                            "所选文件不可访问，请重新选择"
+                            "Cannot access the selected file. Select it again."
                         }
                     }
                     context.contentResolver.openInputStream(uri)?.use { input ->
@@ -1484,15 +1379,15 @@ internal class LauncherController(private val context: Context) {
                             val buffer = ByteArray(64 * 1024)
                             var copied = 0L
                             while (true) {
-                                if (cancelled()) throw InterruptedIOException("已取消")
+                                if (cancelled()) throw InterruptedIOException("Cancelled")
                                 val count = input.read(buffer)
                                 if (count < 0) break
                                 copied += count
-                                require(copied <= limit) { "文件超过导入上限" }
+                                require(copied <= limit) { "The file exceeds the import size limit." }
                                 output.write(buffer, 0, count)
                             }
                         }
-                    } ?: error("无法读取所选文件")
+                    } ?: error("Could not read the selected file.")
                     when (kind) {
                         "terraria",
                         "terraria-steam",
@@ -1555,7 +1450,7 @@ internal class LauncherController(private val context: Context) {
                                                 if (it.moveToFirst()) it.getString(0) else null
                                             })
                                     ?.substringBeforeLast('.')
-                                    ?.take(80) ?: "导入的模组包"
+                                    ?.take(80) ?: "Imported Mod Pack"
                             importedMods.addAll(mods.importPack(file, displayName).getJSONArray("mods").strings())
                         }
                     }
@@ -1594,7 +1489,7 @@ internal class LauncherController(private val context: Context) {
         operationBusy = true
         method = name
         launchStage = if (name == "launch.check") "resources" else null
-        message = "正在处理…"
+        message = "Processing…"
         percent = -1
         error = null
         retry = null
@@ -1606,11 +1501,11 @@ internal class LauncherController(private val context: Context) {
         runWithInstallLock {
             var result = runCatching {
                 val cancelled = { token.get() || Thread.currentThread().isInterrupted }
-                if (cancelled()) throw InterruptedIOException("操作已取消")
+                if (cancelled()) throw InterruptedIOException("Operation canceled.")
                 // A repair must work even if game package migration or validation is failing.
                 if (name == "gameConfig.reset") return@runCatching action(cancelled)
                 if (!gameRunning() && !gameStorage.sharedEnabled && gameStorage.granted && name != "storage.enable") {
-                    progress("正在准备共享游戏目录…", -1)
+                    progress("Preparing the shared game folder…", -1)
                     refreshModsOnly = false
                     gameStorage.enableShared(cancelled)
                 }
@@ -1653,8 +1548,8 @@ internal class LauncherController(private val context: Context) {
                     when {
                         failure != null ->
                             failure.message?.takeIf { it.isNotBlank() }
-                                ?: "操作失败（${failure.javaClass.simpleName}）"
-                        token.get() && name != "download" -> "操作已取消"
+                                ?: "Operation failed (${failure.javaClass.simpleName})."
+                        token.get() && name != "download" -> "Operation canceled."
                         else -> null
                     }
                 retry =
@@ -1665,7 +1560,7 @@ internal class LauncherController(private val context: Context) {
                     )
                         again
                     else null
-                message = error ?: "操作完成"
+                message = error ?: "Action complete"
                 percent = if (error == null) 100 else -1
                 emit()
                 reply(
@@ -1684,22 +1579,22 @@ internal class LauncherController(private val context: Context) {
     private fun checkDownloadNetwork() {
         if (settings.read().optBoolean("wifiOnly")) {
             val network = context.getSystemService(android.net.ConnectivityManager::class.java)
-            require(network != null && !network.isActiveNetworkMetered) { "已启用仅在 Wi-Fi 下下载，请连接不计费网络或关闭此选项" }
+            require(network != null && !network.isActiveNetworkMetered) { "Wi-Fi-only downloads are enabled. Connect to an unmetered network or turn off this option." }
         }
     }
 
     private fun downloadRelease(client: TmlReleaseClient, release: TmlRelease, cancelled: () -> Boolean,
                                 progress: (String, Int) -> Unit): File {
         fun fetch(provider: TmlReleaseClient, item: TmlRelease): File {
-            progress("正在从 ${provider.source.label} 下载 ${item.tag}…", 0)
+            progress("Downloading ${item.tag} from ${provider.source.label}…", 0)
             return provider.download(item, File(context.filesDir, "downloads"), cancelled) { done, total ->
-                progress("正在下载 ${item.tag} · ${done / 1048576} MB",
+                progress("Downloading ${item.tag} · ${done / 1048576} MB",
                     if (total > 0) (done * 100 / total).toInt() else -1)
             }
         }
         val asset = java.net.URI(release.downloadUrl)
         require(asset.scheme == "https" && asset.host.equals(java.net.URI(client.source.defaultRelease().downloadUrl).host, ignoreCase = true)) {
-            "发行包地址与所选下载源不一致，请刷新版本列表"
+            "The release URL does not match the selected download source. Refresh the version list."
         }
         return fetch(client, release)
     }
@@ -1782,20 +1677,20 @@ internal class LauncherController(private val context: Context) {
                 MobileTerrariaConversion.convertInstalled(context, destination, info.packageName) { stage, current, total ->
                     if (cancelled()) return@convertInstalled false
                     val (label, value) = when (stage) {
-                        "extract" -> "正在提取 Terraria PE 资源…" to 0
-                        "assets" -> "正在准备字体和音效（$current/$total）…" to (5 + current * 55 / total)
-                        "music" -> "正在准备音乐（$current/$total）…" to (60 + current * 29 / total)
-                        else -> "正在校验 Android 版资源…" to 90
+                        "extract" -> "Extracting Terraria PE assets…" to 0
+                        "assets" -> "Preparing fonts and sound effects ($current/$total)…" to (5 + current * 55 / total)
+                        "music" -> "Preparing music ($current/$total)…" to (60 + current * 29 / total)
+                        else -> "Verifying Android edition assets…" to 90
                     }
                     progress(label, value)
                     true
                 }
                 check(MobileTerrariaPackage.fingerprint(MobileTerrariaPackage.requireInstalled(context, info.packageName)) == fingerprint) {
-                    "准备期间 Android 版已更新，请重试"
+                    "The Android edition was updated during setup. Try again."
                 }
             }
         }
-        check(!cancelled()) { "资源准备已取消" }
+        check(!cancelled()) { "Asset preparation canceled." }
         installer.selectTerraria(TerrariaSource.ANDROID)
     }
 
@@ -1848,7 +1743,7 @@ internal class LauncherController(private val context: Context) {
 
     private fun progress(text: String, value: Int) {
         val now = System.nanoTime()
-        val finalWorkshopBytes = value == 90 && text.startsWith("正在下载工坊内容 · ")
+        val finalWorkshopBytes = value == 90 && text.startsWith("Downloading Workshop content · ")
         if (value != 100 && !finalWorkshopBytes && now - lastProgressNanos < 100_000_000) return
         lastProgressNanos = now
         val translated = translateProgress(text)
@@ -1863,11 +1758,11 @@ internal class LauncherController(private val context: Context) {
     }
 
     private fun translateProgress(text: String) = when {
-        text == "Extracting package" -> "正在解压发行包…"
-        text.startsWith("Extracting ") -> "正在解压：${text.removePrefix("Extracting ")}"
-        text == "Validating package" -> "正在校验发行包…"
-        text == "Installing package" -> "正在安装发行包…"
-        text == "Package installed" -> "发行包已安装。"
+        text == "Extracting package" -> "Extracting release package…"
+        text.startsWith("Extracting ") -> "Extracting: ${text.removePrefix("Extracting ")}"
+        text == "Validating package" -> "Verifying release package…"
+        text == "Installing package" -> "Installing release package…"
+        text == "Package installed" -> "Release package installed."
         else -> text
     }
 
@@ -1877,7 +1772,7 @@ internal class LauncherController(private val context: Context) {
 
     private fun rendererOptionsJson(): JSONArray {
         val result = JSONArray()
-            .put(JSONObject().put("identity", "native").put("packageName", "").put("packageVersion", "").put("rendererId", "native").put("displayName", "系统原生 OpenGL ES 3").put("description", "").put("backend", "native"))
+            .put(JSONObject().put("identity", "native").put("packageName", "").put("packageVersion", "").put("rendererId", "native").put("displayName", "Native OpenGL ES 3").put("description", "").put("backend", "native"))
             .put(JSONObject().put("identity", RendererSelection.VULKAN).put("packageName", "").put("packageVersion", "").put("rendererId", RendererSelection.VULKAN).put("displayName", "SDL GPU · Vulkan").put("description", "SDL2-compat + SDL3 GPU").put("backend", "vulkan"))
         rendererOptions.forEach { option ->
             result.put(JSONObject()
@@ -1937,7 +1832,7 @@ internal class LauncherController(private val context: Context) {
         var backedUp = 0
         val errors = JSONArray()
         for (i in 0 until files.length()) {
-            if (cancelled()) throw java.io.InterruptedIOException("已取消")
+            if (cancelled()) throw java.io.InterruptedIOException("Cancelled")
             val entry = files.optJSONObject(i) ?: continue
             val appId = entry.optInt("appId")
             val filename = entry.optString("filename")
@@ -1946,13 +1841,13 @@ internal class LauncherController(private val context: Context) {
             val lower = leaf.lowercase(java.util.Locale.ROOT)
             val validExt = lower.endsWith(".wld") || lower.endsWith(".twld") || lower.endsWith(".plr") || lower.endsWith(".tplr")
             if (leaf.isBlank() || leaf == "." || leaf == ".." || !validExt) {
-                errors.put("跳过无效文件名：$filename")
+                errors.put("Skipped invalid filename: $filename")
                 continue
             }
             val subDir = if (kind == "world" || lower.endsWith(".wld") || lower.endsWith(".twld")) "Worlds" else "Players"
             val staged = File(stagingRoot, "${System.nanoTime()}-$leaf")
             try {
-                progress("正在导入云存档 (${i + 1}/${files.length()})：$leaf", ((i * 100) / files.length().coerceAtLeast(1)))
+                progress("Importing cloud saves (${i + 1}/${files.length()}): $leaf", ((i * 100) / files.length().coerceAtLeast(1)))
                 stores.request(
                     "steam.cloud.download",
                     JSONObject()
@@ -1986,7 +1881,7 @@ internal class LauncherController(private val context: Context) {
                 }
                 imported++
             } catch (err: Throwable) {
-                errors.put("$leaf: ${err.message ?: "导入失败"}")
+                errors.put("$leaf: ${err.message ?: "Import failed"}")
             } finally {
                 if (staged.exists()) staged.delete()
             }

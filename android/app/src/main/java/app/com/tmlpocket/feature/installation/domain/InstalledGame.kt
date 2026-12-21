@@ -19,7 +19,7 @@ enum class TerrariaSource(val id: String) {
 
     companion object {
         fun fromId(id: String): TerrariaSource =
-            entries.firstOrNull { it.id == id } ?: error("未知 Terraria 来源")
+            entries.firstOrNull { it.id == id } ?: error("Unknown Terraria source.")
     }
 }
 

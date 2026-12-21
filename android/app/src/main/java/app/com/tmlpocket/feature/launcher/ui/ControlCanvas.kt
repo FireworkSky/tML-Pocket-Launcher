@@ -45,7 +45,7 @@ internal val hudRegions =
         "InfoDisplays" to ControlBounds(.81f, .64f, .16f, .11f),
         "PerformanceHud" to ControlBounds(.53f, .08f, .16f, .08f),
     )
-internal val hudLabels = listOf("快捷栏", "生命", "魔力", "增益", "小地图", "聊天", "表情", "信息显示", "性能显示")
+internal val hudLabels = listOf("Hotbar", "Health", "Mana", "Buff", "Minimap", "Chat", "Emotes", "Info display", "Performance display")
 
 @Composable
 internal fun ControlCanvas(

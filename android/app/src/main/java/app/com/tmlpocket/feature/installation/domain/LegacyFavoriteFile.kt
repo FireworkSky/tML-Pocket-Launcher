@@ -29,7 +29,7 @@ internal class LegacyFavoriteFile(data: File) {
             }
             return root
         } catch (e: Exception) {
-            throw IllegalStateException("无法读取游戏收藏，请检查 favorites.json。", e)
+            throw IllegalStateException("Couldn’t read favorites. Check favorites.json.", e)
         }
     }
 
@@ -39,7 +39,7 @@ internal class LegacyFavoriteFile(data: File) {
         val group = root.optJSONObject(kind.group) ?: JSONObject().also { root.put(kind.group, it) }
         for ((name, value) in changes) group.put(name, value)
         val bytes = root.toString(2).toByteArray()
-        require(bytes.size <= MAX_BYTES) { "收藏文件过大。" }
+        require(bytes.size <= MAX_BYTES) { "Favorites file too large." }
         val temp = Files.createTempFile(path.parent, ".favorites-", ".tmp")
         try {
             Files.write(temp, bytes, WRITE, NOFOLLOW_LINKS)

@@ -34,7 +34,7 @@ internal fun validatePackage(kind: PackageKind, directory: File): PackageLayout 
             val report = readJson(requiredFile(root, "conversion-report.json"))
             check(report.optBoolean("complete") && report.getJSONArray("missing").length() == 0 &&
                 report.getInt("required_files") == files.count { it.isFile && it.toPath().startsWith(content.toPath()) }) {
-                "Terraria PE 资源转换不完整"
+                "Terraria PE asset conversion is incomplete."
             }
             for (name in listOf("Wave Bank.xwb", "Sound Bank.xsb", "TerrariaMusic.xgs")) requiredFile(content, name)
         }

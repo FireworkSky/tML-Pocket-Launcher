@@ -12,6 +12,15 @@ void Check(bool success, string message)
     checks++;
 }
 
+foreach (var locale in new[] { "en-US", "zh-Hans", "ru-RU", "es-ES", "pt-BR" })
+{
+    var label = MobileControlsText.Format(locale, "Touch");
+    Check(!string.IsNullOrWhiteSpace(label) && MobileControlsText.IsTouchName(label), $"Recognize the {locale} touch binding");
+    var message = MobileControlsText.Format(locale, "TextureMissingFile", "sample.png");
+    Check(message.Contains("sample.png") && (locale == "en-US" || message != MobileControlsText.Format("en-US", "TextureMissingFile", "sample.png")),
+        $"Format texture diagnostics in {locale}");
+}
+
 var plan = new ControlLayerPlan();
 var craft = new ModUiTarget("MagicStorage", "MagicStorage: StorageAccess", "MagicStorage.UI.States.CraftingUIState");
 var store = craft with { Window = "MagicStorage.UI.States.StorageUIState" };
@@ -89,9 +98,9 @@ Check(!layer.HitSprite(new Vector2(30, 30)), "Native panel hit testing supersede
 
 // Filtering and navigation operate on a snapshot, never on the live control.
 ControlLayerPicker.WindowRow[] entries = [
-    new(craft, "合成窗口", "魔法存储", true),
-    new(store, "存储窗口", "魔法存储", true),
-    new(raw, "Custom panel", "独立模组", false),
+    new(craft, LocaleFixtures.Get("CraftWindow"), LocaleFixtures.Get("MagicStorage"), true),
+    new(store, LocaleFixtures.Get("StorageWindow"), LocaleFixtures.Get("MagicStorage"), true),
+    new(raw, "Custom panel", LocaleFixtures.Get("Standalone"), false),
     .. Enumerable.Range(0, 12).Select(i => new ControlLayerPicker.WindowRow(
         new($"Other{i:D2}", $"Overlay {i}"), "Overlay", $"Example {i:D2}", false)),
     .. Enumerable.Range(0, 13).Select(i => new ControlLayerPicker.WindowRow(
@@ -110,9 +119,9 @@ Check(picker.WindowPage == 2, "Last window page is bounded");
 picker.Search("  MAGICstorage ");
 Check(picker.Mods.Length == 1 && picker.Mods[0].Count == 2 && picker.Filter == null && picker.WindowPage == 0,
     "Searching internal IDs clears the prior filter and page");
-picker.Search("魔法");
+picker.Search(LocaleFixtures.Get("Magic"));
 Check(picker.Windows.Length == 2, "Localised mod names can be searched");
-picker.Search("合成");
+picker.Search(LocaleFixtures.Get("Craft"));
 Check(picker.Windows.Single().Target == craft, "Localised window names can be searched");
 picker.Search("craftingUISTATE");
 Check(picker.Windows.Single().Target == craft, "Window class names can be searched");

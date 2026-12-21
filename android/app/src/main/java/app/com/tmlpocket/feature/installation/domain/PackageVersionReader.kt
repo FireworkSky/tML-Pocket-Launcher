@@ -4,8 +4,8 @@ import java.io.File
 import org.json.JSONObject
 
 internal object PackageVersionReader {
-    const val UNKNOWN_TML = "tModLoader 版本未识别"
-    const val UNKNOWN_TERRARIA = "Terraria 版本未识别"
+    const val UNKNOWN_TML = "Unrecognized tModLoader version."
+    const val UNKNOWN_TERRARIA = "Unrecognized Terraria version."
 
     fun tmlVersion(value: String?): String? {
         if (value == null) return null

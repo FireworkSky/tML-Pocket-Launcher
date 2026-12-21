@@ -131,7 +131,10 @@ internal static class MobileDashInput
         catch (AmbiguousMatchException) { return false; }
     }
 
-    private static bool IsDashName(string name) => name.Replace(" ", "").Replace("_", "").ToLowerInvariant() is
-        "dash" or "dashkey" or "dashhotkey" or "dashkeybind" or "dashdoubletapoverride" or "specialdash"
-        or "冲刺" or "冲刺键" or "衝刺" or "衝刺鍵";
+    private static bool IsDashName(string name)
+    {
+        string key = name.Replace(" ", "").Replace("_", "").ToLowerInvariant();
+        return key is "dash" or "dashkey" or "dashhotkey" or "dashkeybind" or "dashdoubletapoverride" or "specialdash"
+            || MobileControlsText.IsLegacyDash(key);
+    }
 }

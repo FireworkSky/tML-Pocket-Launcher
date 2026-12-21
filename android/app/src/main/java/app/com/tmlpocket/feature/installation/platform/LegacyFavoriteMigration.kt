@@ -34,8 +34,8 @@ internal class LegacyFavoriteMigration(context: Context, private val storage: Ga
         val processes = app.getSystemService(ActivityManager::class.java)?.runningAppProcesses
         check(processes != null && processes.none {
             it.processName == "${app.packageName}:game" || it.processName == "${app.packageName}:server"
-        }) { "请先关闭游戏和服务器，再修改存档。" }
-        check(storage.userData() == data) { "当前游戏实例已更改，请刷新后重试。" }
+        }) { "Close the game and server before editing saves." }
+        check(storage.userData() == data) { "The game instance changed. Refresh and try again." }
     }
 
     private fun backups(data: File) = androidSaveBackups(data, File(storage.root(), "backups/${storage.instances().activeId()}"))

@@ -107,7 +107,7 @@ internal object LauncherRelease {
         try {
             var redirects = 0
             while (true) {
-                if (isCancelled()) throw InterruptedIOException("已取消")
+                if (isCancelled()) throw InterruptedIOException("Cancelled")
                 val next = URL(currentUrl).openConnection() as HttpURLConnection
                 next.connectTimeout = 12_000
                 next.readTimeout = 20_000
@@ -138,7 +138,7 @@ internal object LauncherRelease {
             activeConn.inputStream.use { input ->
                 FileOutputStream(partFile).use { output ->
                     while (true) {
-                        if (isCancelled()) throw InterruptedIOException("已取消")
+                        if (isCancelled()) throw InterruptedIOException("Cancelled")
                         val n = input.read(buf)
                         if (n == -1) break
                         output.write(buf, 0, n)
@@ -162,10 +162,10 @@ internal object LauncherRelease {
                 header[1] == 0x4B.toByte() &&
                 header[2] == 0x03.toByte() &&
                 header[3] == 0x04.toByte()
-            check(validZip && partFile.length() > 1024L) { "安装包校验失败，请重试下载。" }
+            check(validZip && partFile.length() > 1024L) { "Downloaded APK failed verification. Please retry." }
 
             if (destFile.exists()) destFile.delete()
-            check(partFile.renameTo(destFile)) { "安装包校验失败，请重试下载。" }
+            check(partFile.renameTo(destFile)) { "Downloaded APK failed verification. Please retry." }
             return destFile
         } catch (t: Throwable) {
             partFile.delete()

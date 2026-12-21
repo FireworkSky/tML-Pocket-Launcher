@@ -8,7 +8,13 @@ tML Pocket Launcher installs precompiled game packages and hosts them on Android
 android/                         Android Gradle project
   app/src/main/java/
     app/com/tmlpocket/
-      feature/launcher/          Android launcher, Compose UI and operation state
+      feature/launcher/          Launcher lifecycle, workers and operation state
+        actions/                 Navigation and page action handlers
+        requests/                Worker routing, access policy and background operations
+        protocol/                Binary snapshot writer shared with Rust
+        ui/                      Android host, Compose screens, UI state and page packers
+      feature/settings/          Preference persistence and launcher icon selection
+      feature/renderers/         Renderer discovery, drivers and downloads
       feature/installation/
         domain/                  Package validation, ZIP extraction, transactions and save recovery
         platform/                Installed apps, Android storage, permissions and directory sync
@@ -20,6 +26,9 @@ android/                         Android Gradle project
       feature/patches/           Built-in adapter catalog and declarative launch patches
       feature/stores/            Store runtime, Keystore tokens and official GOG login
       feature/game/              SDL activity and startup presentation
+      core/config/               Runtime choices and performance policy
+      core/localization/         Translation resolution
+      core/ui/                   Color palette shared across Android screens
       core/platform/             Android services exposed through JNI
       core/runtime/              CoreCLR preparation and launch
     org/libsdl/app/               SDL Java bindings
@@ -31,14 +40,25 @@ managed/
   Directory.Build.props         Shared C# build settings
   MobileLauncher.Host/           Managed process entry point
   MobileLauncher.Bootstrap/      Assembly loading and Android compatibility
-  MobileLauncher.Stores/         SteamKit2/GOG authentication and resource transport
-  MobileLauncher.Patches/        Bundled tML touch, rendering and hosting adapters
+  MobileLauncher.Stores/         Store process dispatch
+    Steam/ and Gog/              Provider sessions and connections
+    CloudSaves/ and Workshop/    Steam cloud transport and Workshop operations
+    ModConfigs/                  Read-only TMOD metadata and localization
+    Storage/ and Resources/      Staged transfers and tML resource lookup
+    Saves/                       Isolated loader for the save worker
+  MobileLauncher.SaveCore/       Save format readers and preview logic
+  MobileLauncher.Saves/          Game-dependent save worker loaded by Stores
   MobileLauncher.Gameplay/       In-game input, vanilla UI and mod compatibility patches
 scripts/
   build/                         Launcher publish and APK preparation
   checks/                        Repository and package verification
 external/
-  SDL/                           Native SDL2 source
+  tML-Pocket-Patches/           Separate Git repository for bundled patches
+    Game/                       Shared touch, rendering, performance and hosting
+    Runtime/ModTargets/         Target selection and optional patch loading
+    Mods/<name>/Runtime/        Single-mod hooks in the patch assembly
+    Mods/<name>/Gameplay/       Adapters linked into MobileLauncher.Gameplay
+  SDL/                           Pinned SDL dependency, distinct from fetched SDL3
   FNA3D/                         Native graphics backend source
   FAudio/                        Native audio backend source
   monomod/                       Prebuilt Android MonoMod dependencies
@@ -49,7 +69,11 @@ build/                           Ignored generated artifacts and diagnostics
 
 ## Dependency direction
 
-Android source sets stay under `android/app/src/`. C# projects and shared build settings live under `managed/`. The root solution provides a single entry point for managed builds.
+Android source sets stay under `android/app/src/`. The root solution registers the launcher projects under `managed/` and the external patches project. Source placement and test locations follow [the ownership guide](../skills/project-source-placement/SKILL.md).
+
+`MainActivity` owns Android lifecycle events, system pickers, permissions and input. It routes page actions to `feature/launcher/actions/`. The controller schedules requests according to `RequestRoute`, checks operation state and retains cancellation and install locks. Handlers in `feature/launcher/requests/` call repositories on the selected worker. They must not depend on screens.
+
+Settings persistence belongs to `feature/settings`. Runtime, renderer and store code can consume shared configuration without importing launcher screens. The existing Android JNI host and game overlays still call launcher UI for activity handoff and shared presentation. The placement checker limits those callbacks to the current host files.
 
 `MainActivity` hosts the [native launcher UI](ui-framework.md). When `libtml_ui.so`
 is available, `RustLauncherView` renders supported pages. Compose handles other
@@ -59,6 +83,12 @@ The GOG authorization WebView is separate from the launcher renderer.
 `feature/launcher` coordinates `feature/installation` and `feature/releases`. Android supplies the supported ABIs to the release client. The release client and installation domain use JVM APIs and remain independent of each other. `feature/game` invokes `core/runtime`, which reads verified installation state, prepares launcher/runtime files, and enters the native host. The native host starts `MobileLauncher.Host`; `MobileLauncher.Bootstrap` loads the imported game and applies Android adapters.
 
 UI classes render state and forward actions. Controllers own background operation lifetime. Archive parsing, HTTP, manifest validation, and filesystem transactions belong outside UI classes. Introduce an interface only when there are multiple implementations or a useful testing boundary.
+
+## Managed build boundaries
+
+The launcher compiles `Mods/*/Gameplay/**/*.cs` and the shared `Runtime/BuiltinPatchSettings.cs` reader from the patch checkout. The patch project explicitly compiles `Game/`, `Runtime/` and `Mods/*/Runtime/` only. The SDK and tests have their own projects. Keep single-mod performance work under `Mods/<name>/Runtime/Performance/`, preserving the manager's registration and unload order. Read the patch checkout's `AGENTS.md` before editing it.
+
+`MobileLauncher.Stores` loads the game-dependent save worker through an isolated assembly context. `MobileLauncher.SaveCore` contains standalone format readers. `scripts/checks/StoreCatalog` covers offline Workshop and mod configuration examples. `scripts/checks/LauncherSaves` exercises import and recovery on disposable copies of supplied player and world fixtures.
 
 ## Installation boundaries
 

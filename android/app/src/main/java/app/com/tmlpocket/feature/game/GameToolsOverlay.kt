@@ -13,7 +13,7 @@ import android.widget.ImageButton
 import app.com.tmlpocket.R
 import app.com.tmlpocket.core.platform.AndroidBridge
 import app.com.tmlpocket.core.platform.NativeCoreClr
-import app.com.tmlpocket.feature.launcher.LauncherSettings
+import app.com.tmlpocket.feature.settings.LauncherSettings
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -42,15 +42,15 @@ internal class GameToolsOverlay(private val activity: GameHostActivity) : FrameL
                 setColor(0xcf142137.toInt())
                 setStroke(dp(1), 0x669bb7df)
             }
-            val customIcon = app.com.tmlpocket.feature.launcher.LauncherAppIcon.loadCustomBitmap(context)
+            val customIcon = app.com.tmlpocket.feature.settings.LauncherAppIcon.loadCustomBitmap(context)
             if (customIcon != null) {
                 setImageBitmap(customIcon)
                 scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
                 setPadding(dp(2), dp(2), dp(2), dp(2))
                 clipToOutline = true
             } else {
-                val preset = app.com.tmlpocket.feature.launcher.LauncherAppIcon.readSavedPreset(context)
-                setImageResource(app.com.tmlpocket.feature.launcher.LauncherAppIcon.foregroundDrawableRes(preset))
+                val preset = app.com.tmlpocket.feature.settings.LauncherAppIcon.readSavedPreset(context)
+                setImageResource(app.com.tmlpocket.feature.settings.LauncherAppIcon.foregroundDrawableRes(preset))
                 scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
                 setPadding(dp(4), dp(4), dp(4), dp(4))
             }

@@ -11,7 +11,7 @@ internal class PackageInventory(private val paths: PackagePaths) {
                 val layout = runCatching { versionLayout(id, record) }.getOrNull()
                 InstalledTmlVersion(
                     id,
-                    layout?.version ?: record.optString("version", "未知版本"),
+                    layout?.version ?: record.optString("version", "unknown version"),
                     catalog.activeId == id,
                     layout?.content,
                 )

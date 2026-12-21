@@ -48,7 +48,7 @@ internal object MobileContent {
 
     fun checkPath(name: String, prefix: String) {
         require(name.startsWith(prefix) && assetPath.matches(name) &&
-            name.split('/').none { it == "." || it == ".." }) { "无效的资源路径：$name" }
+            name.split('/').none { it == "." || it == ".." }) { "Invalid asset path: $name" }
     }
 
     fun matchesProfile(report: JSONObject, fingerprint: String, digest: () -> String): Boolean =

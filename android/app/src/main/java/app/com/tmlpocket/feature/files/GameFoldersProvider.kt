@@ -59,8 +59,8 @@ class GameFoldersProvider : DocumentsProvider() {
             row.add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_IS_CHILD or
                 (if (id.startsWith("user-")) Root.FLAG_SUPPORTS_CREATE else 0))
             val iconRes = context?.let { ctx ->
-                app.com.tmlpocket.feature.launcher.LauncherAppIcon.mipmapRes(
-                    app.com.tmlpocket.feature.launcher.LauncherAppIcon.readSavedPreset(ctx)
+                app.com.tmlpocket.feature.settings.LauncherAppIcon.mipmapRes(
+                    app.com.tmlpocket.feature.settings.LauncherAppIcon.readSavedPreset(ctx)
                 )
             } ?: R.mipmap.ic_launcher
             row.add(Root.COLUMN_ICON, iconRes)

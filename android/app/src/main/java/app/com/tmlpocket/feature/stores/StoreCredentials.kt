@@ -76,7 +76,7 @@ internal class StoreCredentials(context: Context) {
                     .putString(platform, Base64.encodeToString(bytes, Base64.NO_WRAP))
                     .commit()
             ) {
-                "无法保存商店登录状态"
+                "Could not save the store sign-in state."
             }
         }
     }

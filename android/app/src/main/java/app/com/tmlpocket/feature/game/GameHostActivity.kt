@@ -1,6 +1,7 @@
 package app.com.tmlpocket.feature.game
 
-import app.com.tmlpocket.feature.launcher.launcherThemeStyle
+import app.com.tmlpocket.core.localization.LauncherStrings
+import app.com.tmlpocket.feature.settings.launcherThemeStyle
 import android.app.Activity
 import android.content.BroadcastReceiver
 import android.hardware.input.InputManager
@@ -42,11 +43,11 @@ import app.com.tmlpocket.core.platform.AndroidBridge
 import app.com.tmlpocket.core.platform.NativeCoreClr
 import app.com.tmlpocket.core.platform.loadNativeLibrary
 import app.com.tmlpocket.core.runtime.GameRuntime
-import app.com.tmlpocket.feature.launcher.ui.launcherColors
+import app.com.tmlpocket.core.ui.launcherColors
 import androidx.compose.ui.graphics.toArgb
 import app.com.tmlpocket.feature.launcher.LoadingArtwork
 import app.com.tmlpocket.feature.launcher.LoadingMusicPlayer
-import app.com.tmlpocket.feature.launcher.LauncherSettings
+import app.com.tmlpocket.feature.settings.LauncherSettings
 import app.com.tmlpocket.feature.renderers.Fna3dVersion
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CompletableFuture
@@ -439,7 +440,7 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
 
     fun loadLibraries() {
         for (library in getLibraries()) {
-            crashSession?.let { GameCrashReports.stage(this, it, "加载原生组件: $library") }
+            crashSession?.let { GameCrashReports.stage(this, it, "Loading native component: $library") }
             try {
                 Log.i(TAG, "Loading game library $library")
                 loadNativeLibrary(library) { SDL.loadLibrary(it, this) }
@@ -1195,7 +1196,10 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
         if (!isFinishing && !isDestroyed) ensureOverlay().askForText(title, password, result) else result(null)
     }
 
-    fun showNotice(message: String, long: Boolean) = showGameNotice(message, if (long) 1 else 0, -1, 0, 0)
+    fun showNotice(message: String, long: Boolean) {
+        val language = LauncherSettings(this).localizedContext().resources.configuration.locales[0].language
+        showGameNotice(LauncherStrings(resources).translate(language, message), if (long) 1 else 0, -1, 0, 0)
+    }
 
     fun showGameNotice(message: String, duration: Int, gravity: Int, xOffset: Int, yOffset: Int) {
         if (Looper.myLooper() != Looper.getMainLooper()) {

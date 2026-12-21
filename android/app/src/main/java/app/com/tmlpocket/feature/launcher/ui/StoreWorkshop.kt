@@ -87,9 +87,9 @@ internal fun rankWorkshop(items: List<JSONObject>, query: String, keepServerSort
 }
 
 private suspend fun readWorkshopItem(ui: LauncherUi, app: Int, id: String): JSONObject {
-    require(workshopId.matches(id)) { ui.t("请输入 Steam 创意工坊项目编号") }
+    require(workshopId.matches(id)) { ui.t("Enter a Steam Workshop item ID.") }
     val item = ui.request("workshop.details", params("appId" to app, "id" to id)) as JSONObject
-    check(item.optInt("appId") == app && item.optString("id") == id) { ui.t("Steam 返回的项目与所选工坊不匹配") }
+    check(item.optInt("appId") == app && item.optString("id") == id) { ui.t("Steam returned an item that does not match the selected Workshop.") }
     return item
 }
 
@@ -130,7 +130,7 @@ internal fun StoreWorkshopDownload(
     val scope = rememberCoroutineScope()
     val app = target.optInt("appId")
     val id = target.optString("id")
-    val source = if (app == MODS) "tModLoader 创意工坊" else "Terraria 创意工坊"
+    val source = if (app == MODS) "tModLoader Workshop" else "Terraria Workshop"
     val task = queue.matching("workshop.download", target)
     val instance = ui.state.optString("activeInstance")
     var failed by remember(instance, title) { mutableStateOf("") }
@@ -162,7 +162,7 @@ internal fun StoreWorkshopDownload(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                failed = e.message ?: "读取工坊详情失败"
+                failed = e.message ?: "Could not load workshop details"
             } finally {
                 checking = false
             }
@@ -170,30 +170,30 @@ internal fun StoreWorkshopDownload(
     }
     val label =
         when {
-            task?.status == "paused" -> ui.t("已暂停")
-            task?.status == "queued" -> ui.t("排队中")
+            task?.status == "paused" -> ui.t("Paused")
+            task?.status == "queued" -> ui.t("Queued")
             task?.status == "running" -> {
                 val progress = queue.liveTask(task.id)?.optInt("progress", -1) ?: -1
-                if (progress >= 0) "$progress%" else ui.t("下载中")
+                if (progress >= 0) "$progress%" else ui.t("Downloading")
             }
-            checking -> ui.t("正在读取…")
+            checking -> ui.t("Reading…")
             target.optString("expectedVersion").isNotBlank() ->
-                ui.t("更新至 {version}").replace("{version}", target.optString("expectedVersion"))
-            else -> ui.t("下载并安装")
+                ui.t("Update to {version}").replace("{version}", target.optString("expectedVersion"))
+            else -> ui.t("Download and install")
         }
     val click: () -> Unit = { if (task != null) queue.focused = task.id else check() }
     val compactPillShape = if (LocalLauncherSkin.current == "liquid") RoundedCornerShape(999.dp) else MaterialTheme.shapes.small
     if (compact) {
         val compactLabel = when {
-            task?.status == "paused" -> ui.t("已暂停")
-            task?.status == "queued" -> ui.t("排队中")
+            task?.status == "paused" -> ui.t("Paused")
+            task?.status == "queued" -> ui.t("Queued")
             task?.status == "running" -> {
                 val progress = queue.liveTask(task.id)?.optInt("progress", -1) ?: -1
-                if (progress >= 0) "$progress%" else ui.t("下载中")
+                if (progress >= 0) "$progress%" else ui.t("Downloading")
             }
             checking -> "…"
             target.optString("expectedVersion").isNotBlank() -> "↑ ${target.optString("expectedVersion")}"
-            else -> ui.t("安装")
+            else -> ui.t("Install")
         }
         val colors = MaterialTheme.colorScheme
         Text(
@@ -222,12 +222,12 @@ internal fun StoreWorkshopDownload(
         }
         LauncherAlertDialog(
             onDismissRequest = close,
-            title = { Text(ui.t(if (failed.isNotBlank()) "前置模组检查失败" else "下载必需前置模组")) },
+            title = { Text(ui.t(if (failed.isNotBlank()) "Could not check dependencies" else "Download required mods")) },
             text = {
                 Column {
                     if (failed.isNotBlank()) Text(ui.t(failed))
                     else {
-                        Text(ui.t("{name} 声明了以下工坊前置。").replace("{name}", title))
+                        Text(ui.t("{name} lists the following workshop dependencies.").replace("{name}", title))
                         dependencies.forEach { Text(it.title) }
                     }
                 }
@@ -254,7 +254,7 @@ internal fun StoreWorkshopDownload(
                         }
                     },
                 ) {
-                    Text(ui.t(if (failed.isNotBlank()) "重试" else "一键下载"))
+                    Text(ui.t(if (failed.isNotBlank()) "Retry" else "Download all"))
                 }
             },
             dismissButton = {
@@ -264,7 +264,7 @@ internal fun StoreWorkshopDownload(
                         enqueue()
                     },
                 ) {
-                    Text(ui.t("仅下载当前模组"))
+                    Text(ui.t("Download this mod only"))
                 }
             },
         )

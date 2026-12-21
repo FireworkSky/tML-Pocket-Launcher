@@ -7,17 +7,17 @@ import android.os.Build
 import android.system.Os
 import android.util.Log
 import android.view.Display
-import app.com.tmlpocket.feature.installation.platform.GameInstances
-import app.com.tmlpocket.feature.installation.platform.GameStorage
-import app.com.tmlpocket.feature.installation.conversion.TouchDrawings
-import app.com.tmlpocket.feature.installation.conversion.PeInterfaceArt
-import app.com.tmlpocket.R
 import app.com.tmlpocket.BuildConfig
+import app.com.tmlpocket.R
+import app.com.tmlpocket.core.config.DotnetRuntime
+import app.com.tmlpocket.core.config.EngineEffectsConfig
+import app.com.tmlpocket.core.config.PerfCustomConfig
 import app.com.tmlpocket.core.platform.AndroidBridge
 import app.com.tmlpocket.core.platform.NativeCoreClr
-import app.com.tmlpocket.feature.launcher.EngineEffectsConfig
-import app.com.tmlpocket.feature.launcher.LauncherSettings
-import app.com.tmlpocket.feature.launcher.PerfCustomConfig
+import app.com.tmlpocket.feature.installation.conversion.PeInterfaceArt
+import app.com.tmlpocket.feature.installation.conversion.TouchDrawings
+import app.com.tmlpocket.feature.installation.platform.GameInstances
+import app.com.tmlpocket.feature.installation.platform.GameStorage
 import app.com.tmlpocket.feature.mods.ModDevelopmentPack
 import app.com.tmlpocket.feature.patches.PatchRepository
 import app.com.tmlpocket.feature.renderers.CombinedRendererPluginPackageSource
@@ -26,8 +26,9 @@ import app.com.tmlpocket.feature.renderers.RendererBackend
 import app.com.tmlpocket.feature.renderers.RendererLaunchEnvironment
 import app.com.tmlpocket.feature.renderers.RendererPluginAssetStager
 import app.com.tmlpocket.feature.renderers.RendererPluginRepository
-import app.com.tmlpocket.feature.renderers.TurnipDriver
 import app.com.tmlpocket.feature.renderers.RendererSelection
+import app.com.tmlpocket.feature.renderers.TurnipDriver
+import app.com.tmlpocket.feature.settings.LauncherSettings
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -734,8 +735,8 @@ object GameRuntime {
                 setEnvironment("TML_EGL_BLOB_CACHE_DIR", nativeBlobDir.absolutePath)
             }
             AndroidBridge.setStartupStatus(
-                "使用系统渲染器",
-                "所选渲染器不可用，已回退到 OpenGL ES 3：${failure.message ?: "未知错误"}",
+                "Use system renderer",
+                "Selected renderer unavailable. Using OpenGL ES 3: ${failure.message ?: "Unknown error"}",
                 -1,
             )
             return true

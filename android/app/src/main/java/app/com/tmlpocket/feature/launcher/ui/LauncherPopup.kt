@@ -1,6 +1,6 @@
 package app.com.tmlpocket.feature.launcher.ui
 
-import app.com.tmlpocket.feature.launcher.launcherThemeStyle
+import app.com.tmlpocket.feature.settings.launcherThemeStyle
 import android.view.WindowManager
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing

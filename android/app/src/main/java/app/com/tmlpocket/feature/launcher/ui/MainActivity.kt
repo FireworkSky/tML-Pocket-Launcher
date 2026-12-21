@@ -1,6 +1,5 @@
 package app.com.tmlpocket.feature.launcher.ui
 
-import app.com.tmlpocket.feature.files.FileBrowserAccess
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.ActivityOptions
@@ -22,32 +21,21 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ResultReceiver
 import android.os.SystemClock
-import android.provider.Settings
 import android.provider.DocumentsContract
+import android.provider.Settings
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
 import android.util.Log
+import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
-import app.com.tmlpocket.BuildConfig
-import app.com.tmlpocket.R
-import app.com.tmlpocket.feature.game.GameActivity
-import app.com.tmlpocket.feature.game.GameHostActivity
-import app.com.tmlpocket.feature.game.GameLayoutEditor
-import app.com.tmlpocket.feature.game.GameCrashReports
-import app.com.tmlpocket.feature.installation.platform.GameStorage
-import app.com.tmlpocket.feature.installation.domain.MobileTerrariaChannel
-import app.com.tmlpocket.feature.launcher.LauncherController
-import app.com.tmlpocket.feature.launcher.LauncherDiagnostics
-import app.com.tmlpocket.feature.launcher.LauncherSettings
-import app.com.tmlpocket.feature.launcher.LoadingArtwork
-import app.com.tmlpocket.feature.launcher.LoadingAudio
-import app.com.tmlpocket.feature.launcher.LoadingMusicPlayer
-import app.com.tmlpocket.feature.mods.ModRepository.Companion.strings
-import app.com.tmlpocket.feature.stores.GogLoginActivity
-import app.com.tmlpocket.feature.releases.LauncherRelease
-import org.json.JSONArray
-import org.json.JSONObject
-
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -56,21 +44,43 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.ComposeView
-import androidx.lifecycle.lifecycleScope
-import android.text.Editable
-import android.text.InputType
-import android.text.TextWatcher
-import android.view.KeyEvent
-import android.view.ViewGroup
-import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputMethodManager
-import android.widget.EditText
-import android.widget.FrameLayout
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
+import app.com.tmlpocket.BuildConfig
+import app.com.tmlpocket.R
+import app.com.tmlpocket.feature.files.FileBrowserAccess
+import app.com.tmlpocket.feature.game.GameActivity
+import app.com.tmlpocket.feature.game.GameCrashReports
+import app.com.tmlpocket.feature.game.GameHostActivity
+import app.com.tmlpocket.feature.game.GameLayoutEditor
+import app.com.tmlpocket.feature.installation.domain.MobileTerrariaChannel
+import app.com.tmlpocket.feature.installation.platform.GameStorage
+import app.com.tmlpocket.feature.launcher.LauncherController
+import app.com.tmlpocket.feature.launcher.LauncherDiagnostics
+import app.com.tmlpocket.feature.launcher.LoadingArtwork
+import app.com.tmlpocket.feature.launcher.LoadingAudio
+import app.com.tmlpocket.feature.launcher.LoadingMusicPlayer
+import app.com.tmlpocket.feature.launcher.actions.handleCatalogAction
+import app.com.tmlpocket.feature.launcher.actions.handleDownloadAction
+import app.com.tmlpocket.feature.launcher.actions.handleHomeAction
+import app.com.tmlpocket.feature.launcher.actions.handleLibraryFileAction
+import app.com.tmlpocket.feature.launcher.actions.handleModAction
+import app.com.tmlpocket.feature.launcher.actions.handleNavigationAction
+import app.com.tmlpocket.feature.launcher.actions.handlePreferenceAction
+import app.com.tmlpocket.feature.launcher.actions.handleRenderingAction
+import app.com.tmlpocket.feature.launcher.actions.handleStoreAction
+import app.com.tmlpocket.feature.launcher.actions.handleUtilityAction
+import app.com.tmlpocket.feature.launcher.actions.handleWorkshopAction
+import app.com.tmlpocket.feature.mods.ModRepository.Companion.strings
+import app.com.tmlpocket.feature.releases.LauncherRelease
+import app.com.tmlpocket.feature.settings.LauncherSettings
+import app.com.tmlpocket.feature.stores.GogLoginActivity
 import dev.tmod.studio.StudioActivity
+import java.io.File
+import java.util.Locale
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -80,8 +90,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
 
 internal fun applyLauncherImmersiveMode(window: android.view.Window) {
     if (Build.VERSION.SDK_INT >= 28) {
@@ -201,7 +211,7 @@ class MainActivity : ComponentActivity() {
                 }
             }.getOrNull()
             if (previous != null) android.app.AlertDialog.Builder(this)
-                .setTitle("上次启动异常")
+                .setTitle("The last launch ended unexpectedly")
                 .setMessage(previous.lineSequence().take(16).joinToString("\n"))
                 .setPositiveButton(android.R.string.ok, null).show()
         }
@@ -354,7 +364,7 @@ class MainActivity : ComponentActivity() {
                     if (isDestroyed || isFinishing) return
                     val game = getResultExtras(false)?.getParcelable<Intent>("game")
                     if (resultCode == RESULT_OK && game != null) startActivity(game)
-                    else ui.notify("游戏已退出，请重试")
+                    else ui.notify("The game has exited. Try again.")
                     ui.returnToGame = null
                     setIntent(Intent(this@MainActivity, MainActivity::class.java))
                 }
@@ -451,7 +461,7 @@ class MainActivity : ComponentActivity() {
                 val file = if (enabled) withContext(Dispatchers.IO) { wallpaper.currentFile() } else null
                 rustView?.setWallpaper(file, audio)
                 if (enabled && file == null && !rustCfg.wallpaperVideoBusy)
-                    ui.notify("背景视频文件不存在，请重新选择视频。")
+                    ui.notify("Background video not found. Select it again.")
             }
         }
         lifecycleScope.launch {
@@ -677,10 +687,10 @@ class MainActivity : ComponentActivity() {
         val builder = android.app.AlertDialog.Builder(this)
             .setTitle(title)
             .setView(container)
-            .setPositiveButton(ui.t("确定")) { _, _ -> onSubmit(input.text?.toString().orEmpty()) }
-            .setNegativeButton(ui.t("取消"), null)
+            .setPositiveButton(ui.t("OK")) { _, _ -> onSubmit(input.text?.toString().orEmpty()) }
+            .setNegativeButton(ui.t("Cancel"), null)
         if (allowClear && initial.isNotEmpty()) {
-            builder.setNeutralButton(ui.t("清空")) { _, _ -> onSubmit("") }
+            builder.setNeutralButton(ui.t("Empty")) { _, _ -> onSubmit("") }
         }
         builder.show()
     }
@@ -697,7 +707,7 @@ class MainActivity : ComponentActivity() {
                 dlg.dismiss()
                 onSelect(which)
             }
-            .setNegativeButton(ui.t("取消"), null)
+            .setNegativeButton(ui.t("Cancel"), null)
             .show()
     }
 
@@ -730,7 +740,7 @@ class MainActivity : ComponentActivity() {
             } catch (error: LoadingArtwork.InvalidFile) {
                 ui.notify(ui.t(error.messageKey))
             } catch (_: Exception) {
-                ui.notify(ui.t(if (background) "加载背景保存失败" else "加载动画保存失败"))
+                ui.notify(ui.t(if (background) "Could not save the loading background" else "Could not save the loading animation"))
             } finally {
                 rustCfg.loadingArtworkBusy = false
             }
@@ -754,7 +764,7 @@ class MainActivity : ComponentActivity() {
     private fun onWallpaperFailure(file: File) {
         if (!isDestroyed && !isFinishing && ui.preferences.optString("background") == "video" &&
             wallpaper.currentFile() == file) {
-            ui.notify("背景视频无法播放，请尝试其他视频或 H.264 MP4 文件。")
+            ui.notify("Cannot play the background video. Try another video or an H.264 MP4 file.")
         }
     }
 
@@ -826,7 +836,7 @@ class MainActivity : ComponentActivity() {
             appendLine("Mods: ${enabledMods.size} enabled" + if (heavyNames.isNotEmpty()) " (heavy: ${heavyNames.joinToString(", ")})" else "")
         }.trim()
         getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("device-specs", report))
-        ui.notify("已复制设备信息")
+        ui.notify("Device specs copied")
     }
 
     private fun openInlineSearch(
@@ -911,6 +921,37 @@ class MainActivity : ComponentActivity() {
             closeInlineSearch()
         }
         when {
+            handleSearchAction(action) -> Unit
+            handleNavigationAction(action, ui, rustLib) -> Unit
+            handleSaveAction(action) -> Unit
+            action == "top.importMenu" && ui.page in setOf("players", "worlds") -> handleRustUiAction("saves.import")
+            action == "top.importMenu" -> rustLib.overlayImportMenu = true
+            handleHomeAction(action, ui, rustCfg) -> Unit
+            handleModalAction(action) -> Unit
+            handleCatalogAction(action, ui, rustLib) -> Unit
+            handleModAction(action, ui, rustLib) -> Unit
+            handleLibraryFileAction(action, ui, rustLib) -> Unit
+            handlePromptAction(action) -> Unit
+            handlePreferenceAction(action, ui, rustCfg) -> Unit
+            action == "settings.copyDeviceSpecs" -> copyDeviceSpecsFromRust()
+            handleRenderingAction(action, ui, rustCfg) -> Unit
+            handleAppearanceAction(action) -> Unit
+            handleUtilityAction(action, ui, rustCfg) -> Unit
+            action == "logs.copy" -> {
+                if (rustCfg.logsRawText.isNotEmpty()) {
+                    getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("launcher-logs", rustCfg.logsRawText))
+                    ui.notify("Logs copied")
+                }
+            }
+            handleAccountAction(action) -> Unit
+            handleWorkshopAction(action, ui, rustLib, rustStore, ::showNativeSingleChoice) -> Unit
+            handleStoreAction(action, ui, rustStore) -> Unit
+            handleDownloadAction(action, ui, rustLib, lifecycleScope) -> Unit
+        }
+    }
+
+    private fun handleSearchAction(action: String): Boolean {
+        when {
             action == "search.blur" -> closeInlineSearch()
             action.startsWith("search.clear:") -> {
                 val key = action.removePrefix("search.clear:")
@@ -927,50 +968,20 @@ class MainActivity : ComponentActivity() {
                 }
                 syncInlineSearchTextIfActive(key, "")
             }
-            // ---- Navigation & Back ----
-            action == "sys.back" -> when {
-                rustLib.saves.detail != null && ui.page in setOf("players", "worlds") -> rustLib.saves.closeDetails()
-                ui.returnToGame != null && ui.page == "manage" -> ui.returnToGame?.invoke()
-                ui.page == "games" && ui.gameTab == "tml" && rustLib.gamesCatalogExpanded -> {
-                    rustLib.gamesCatalogExpanded = false
-                }
-                ui.pages.size > 1 -> ui.back()
-                else -> ui.rustLocalModal = "exit"
-            }
-            action == "returnToGame" -> ui.returnToGame?.invoke()
-            action == "nav:home" -> {
-                if (ui.guidedSetupStage == GuidedSetupStage.ChooseTml) ui.cancelGuidedSetup()
-                ui.goHome()
-            }
-            action == "nav:games" -> ui.navigate("games")
-            action == "nav:games_terraria" -> {
-                ui.gameTab = "terraria"
-                ui.navigate("games")
-            }
-            action == "nav:mods" -> ui.navigate("mods")
-            action == "nav:workshop" -> ui.navigate("workshop")
-            action == "nav:workshop-resources" -> ui.navigate("workshop-resources")
-            action == "nav:mod-projects" -> ui.navigate("mod-projects")
-            action == "nav:steam" -> ui.navigate("steam")
-            action == "nav:gog" -> ui.navigate("gog")
-            action == "nav:manage" -> ui.navigate("manage")
-            action == "nav:controls" -> ui.navigate("controls")
-            action == "nav:settings" -> ui.navigate("settings")
-            action == "nav:downloads" -> ui.navigate("downloads")
-            action == "nav:logs" -> ui.navigate("logs")
-            action == "nav:instances" -> ui.navigate("instances")
-            action == "nav:versions" -> ui.navigate("versions")
-            action == "nav:installed-versions" -> ui.navigate("installed-versions")
-            action == "nav:packs" -> ui.navigate("packs")
-            action == "nav:players" -> ui.navigate("players")
-            action == "nav:worlds" -> ui.navigate("worlds")
+            else -> return false
+        }
+        return true
+    }
+
+    private fun handleSaveAction(action: String): Boolean {
+        when {
             action == "prompt:saveName" -> {
                 val saves = rustLib.saves
                 if (saves.group == -1 && saves.detail != null) openInlineSearch("saveName", saves.draft, { saves.draft = it })
             }
             action.startsWith("saves.") -> {
                 val saves = rustLib.saves
-                if (saves.target != (ui.state.optString("activeInstance") to ui.page)) return
+                if (saves.target != (ui.state.optString("activeInstance") to ui.page)) return true
                 val entry = saves.entries.firstOrNull { it.optString("file") == action.substringAfter(':', "") }
                 when (action.substringBefore(':')) {
                     "saves.import" -> saves.importMenu()
@@ -990,80 +1001,36 @@ class MainActivity : ComponentActivity() {
                     "saves.refresh" -> saves.run(ui, "list")
                     "saves.close" -> saves.closeDetails()
                     "saves.confirm" -> {
-                        val row = saves.detail ?: return
+                        val row = saves.detail ?: return true
                         if (saves.group == -1) saves.run(ui, "rename", row, saves.draft.trim())
                         else if (saves.group == -2 && !row.optBoolean("favorite")) saves.run(ui, "delete", row)
                     }
                     "saves.select" -> if (entry != null) saves.selected = entry.getString("file")
                     "saves.delete" -> if (entry != null) {
-                        if (entry.optBoolean("favorite")) ui.notify(ui.t("请先取消收藏再删除存档。"))
+                        if (entry.optBoolean("favorite")) ui.notify(ui.t("Remove the save from favorites before deleting it."))
                         else saves.show(ui, entry, -2)
                     }
                     "saves.favorite" -> if (entry != null) saves.run(ui, "favorite", entry)
                     "saves.open" -> {
-                        val index = action.substringAfter(':').substringBefore(':').toIntOrNull() ?: return
+                        val index = action.substringAfter(':').substringBefore(':').toIntOrNull() ?: return true
                         val file = action.substringAfter(':').substringAfter(':')
-                        val row = saves.entries.firstOrNull { it.optString("file") == file } ?: return
+                        val row = saves.entries.firstOrNull { it.optString("file") == file } ?: return true
                         saves.show(ui, row, index)
                     }
                     "saves.copy" -> if (entry != null) {
-                        getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(ui.t("种子"), entry.optString("seed")))
-                        ui.notify(ui.t("已复制种子"))
+                        getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(ui.t("Seed"), entry.optString("seed")))
+                        ui.notify(ui.t("Seed copied"))
                     }
                     "saves.rename" -> if (entry != null) saves.show(ui, entry, -1)
                 }
             }
-            action == "nav:textures" -> ui.navigate("textures")
-            action == "nav:backups" -> ui.navigate("backups")
-            action == "nav:files" -> ui.navigate("files")
-            action == "nav:patches" -> ui.navigate("patches")
-            action == "nav:storage" -> ui.navigate("storage")
-            action == "nav:about" -> ui.navigate("about")
-            action == "nav:activity" -> ui.navigate("activity")
-            action == "nav:news" -> ui.navigate("news")
-            action.startsWith("openUrl:") -> ui.open(action.removePrefix("openUrl:"))
-            action.startsWith("nav:quick:") -> {
-                val id = action.removePrefix("nav:quick:")
-                ui.navigate(quickRoutes[id] ?: id)
-            }
-            action == "top.importMenu" && ui.page in setOf("players", "worlds") -> handleRustUiAction("saves.import")
-            action == "top.importMenu" -> rustLib.overlayImportMenu = true
+            else -> return false
+        }
+        return true
+    }
 
-            // ---- Phase 1 Home & Runtime ----
-            action == "home.customize" -> ui.rustOverlayCustomize = true
-            action == "home.news" -> ui.navigate("news")
-            action == "home.help" -> ui.rustLocalModal = "help"
-            action == "home.back" -> ui.rustLocalModal = "exit"
-            action == "home.runtimeCheck" -> ui.run {
-                try {
-                    ui.applySnapshot(ui.request("refresh") as JSONObject)
-                    ui.rustLocalModal = "runtimeCheck"
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    ui.rustLocalModal = "runtimeCheckError:${failure.localizedMessage.orEmpty()}"
-                }
-            }
-            action == "files.permission" -> ui.action("files.permission")
-            action == "launch" -> ui.action("launch")
-            action == "guidedSetup" -> ui.startGuidedSetup()
-            action == "perfFixes.disableBanner" -> {
-                evaluatePerfFixesConflict(ui.state)?.let { conflict ->
-                    ui.disablePerfFixesMod(conflict.modIds, conflict.modNames)
-                }
-            }
-            action == "runtime.openSetup" -> ui.openRuntimeSetup()
-            action == "runtime.dismissSetup" -> ui.dismissRuntimeSetup()
-            action == "runtime.component:10" || action == "runtime.component:11" ->
-                ui.startDotnetRuntimeDownload(action.substringAfter(':'), selectForGame = false)
-            action in setOf("settings.font", "settings.icon", "settings.loading") ->
-                rustCfg.appearanceSheet = action.substringAfter('.')
-            action == "runtime.download:10" -> ui.startDotnetRuntimeDownload("10")
-            action == "runtime.download:11" -> ui.startDotnetRuntimeDownload("11")
-            action == "cancel" -> {
-                if (rustCfg.updateDownloadActive) rustCfg.cancelLauncherUpdateDownload()
-                else ui.action("cancel")
-            }
+    private fun handleModalAction(action: String): Boolean {
+        when {
             action == "modal.dismiss" -> when {
                 pendingCrash != null -> {
                     val crash = pendingCrash!!
@@ -1093,7 +1060,7 @@ class MainActivity : ComponentActivity() {
                 pendingCrash != null -> {
                     val crash = pendingCrash!!
                     ui.action("crashReport.copy", params("session" to crash.session))
-                    ui.notify(ui.t("已复制诊断报告"))
+                    ui.notify(ui.t("Diagnostic report copied"))
                 }
                 ui.launchError.isNotEmpty() -> {
                     ui.finishLaunch()
@@ -1149,271 +1116,20 @@ class MainActivity : ComponentActivity() {
                             val name = dep.optString("name")
                             val args = params("appId" to 1281930, "expectedMod" to name)
                             dep.optString("requiredVersion").takeIf(String::isNotBlank)?.let { args.put("minimumVersion", it) }
-                            queue.enqueue("workshop.download", args, dep.optString("title", name), "tModLoader 创意工坊")
+                            queue.enqueue("workshop.download", args, dep.optString("title", name), "tModLoader Workshop")
                         }
                         queue.installed.remove(first)
                     }
                 }
             }
+            else -> return false
+        }
+        return true
+    }
 
-            // ---- Phase 2: Games & Editions ----
-            action == "games.tab:terraria" -> ui.gameTab = "terraria"
-            action == "games.tab:tml" -> ui.gameTab = "tml"
-            action.startsWith("edition.manage:") -> {
-                rustLib.overlayEditionManage = action.removePrefix("edition.manage:")
-            }
-            action.startsWith("edition.primary:") -> when (val src = action.removePrefix("edition.primary:")) {
-                "steam" -> ui.navigate("steam")
-                "gog" -> ui.navigate("gog")
-                "android" -> {
-                    val inspection = rustLib.peInspection
-                    val packages = inspection?.optJSONArray("packages").objects()
-                    val compatible = packages.filter { it.optString("status") == "unity" }
-                    if (compatible.size > 1) {
-                        rustLib.overlayEditionManage = "android"
-                    } else {
-                        val activePkg = ui.state.libraryString("androidPackage")
-                        val target = compatible.firstOrNull { it.optString("packageName") == activePkg } ?: compatible.firstOrNull()
-                        if (target != null) {
-                            if (ui.guidedSetupActive) ui.startGuidedAndroidSetup(target)
-                            else ui.action("terraria.mobile.use", params("packageName" to target.getString("packageName")))
-                        } else {
-                            rustLib.overlayEditionManage = "android"
-                        }
-                    }
-                }
-                else -> rustLib.overlayEditionManage = src
-            }
-            action.startsWith("edition.secondary:") -> when (val src = action.removePrefix("edition.secondary:")) {
-                "steam", "gog" -> rustLib.overlayImportKind = "terraria-$src"
-                else -> rustLib.overlayEditionManage = src
-            }
-
-            // ---- Phase 2: tModLoader Release Catalog & Installed Versions ----
-            action == "catalog.expand" -> {
-                rustLib.gamesCatalogExpanded = true
-                if (rustLib.catalogEntries.isEmpty()) rustLib.loadCatalog(ui, reset = true)
-            }
-            action == "catalog.collapse" -> rustLib.gamesCatalogExpanded = false
-            action == "catalog.refresh" -> rustLib.loadCatalog(ui, reset = true)
-            action == "catalog.more" -> {
-                rustLib.catalogPage++
-                rustLib.loadCatalog(ui, reset = false)
-            }
-            action.startsWith("catalog.channel:") -> {
-                rustLib.catalogChannel = action.removePrefix("catalog.channel:")
-            }
-            action == "catalog.sort.cycle" -> rustLib.cycleCatalogSort()
-            action == "catalog.source.cycle" -> rustLib.cycleCatalogSource(ui)
-            action.startsWith("catalog.download:") -> {
-                val id = action.removePrefix("catalog.download:")
-                val entry = rustLib.catalogEntries.firstOrNull { it.optString("id") == id }
-                val tag = entry?.optString("tag").orEmpty().ifBlank { id }
-                val provider = if (id.startsWith("gitee-")) "Gitee" else "GitHub"
-                val queue = ui.storeDownloads
-                if (queue != null) {
-                    val taskId = queue.enqueue("download", params("id" to id), "tModLoader $tag", provider)
-                    if (taskId != null && ui.guidedSetupStage == GuidedSetupStage.ChooseTml) {
-                        queue.guidedDownloadId = taskId
-                        ui.guidedSetupStage = GuidedSetupStage.DownloadingTml
-                    }
-                    ui.notify("${ui.t("已加入下载队列")}：tModLoader $tag")
-                } else {
-                    ui.action("download", params("id" to id))
-                }
-            }
-            action.startsWith("versions.select:") -> {
-                val id = action.removePrefix("versions.select:")
-                ui.run {
-                    ui.libraryCall {
-                        ui.request("versions.select", params("id" to id))
-                        if (ui.guidedSetupStage == GuidedSetupStage.ChooseTml) ui.onGuidedTmlReady()
-                    }
-                }
-            }
-            action.startsWith("versions.uninstall:") -> {
-                ui.action("versions.uninstall", params("id" to action.removePrefix("versions.uninstall:")))
-            }
-
-            // ---- Phase 2: Instances ----
-            action.startsWith("instances.select:") -> {
-                ui.action("instances.select", params("id" to action.removePrefix("instances.select:")))
-            }
-            action.startsWith("instances.archive:") -> {
-                val rest = action.removePrefix("instances.archive:")
-                val sep = rest.lastIndexOf('|')
-                if (sep > 0) {
-                    val id = rest.substring(0, sep)
-                    val archived = rest.substring(sep + 1) == "1"
-                    ui.action("instances.archive", params("id" to id, "archived" to archived))
-                }
-            }
-            action.startsWith("instances.delete:") -> {
-                ui.action("instances.delete", params("id" to action.removePrefix("instances.delete:")))
-            }
-
-            // ---- Phase 2: Local Mod Manager ----
-            action.startsWith("mods.filter:") -> rustLib.modsFilter = action.removePrefix("mods.filter:")
-            action == "mods.sort.cycle" -> rustLib.cycleModsSort()
-            action == "mods.toggleView" -> rustLib.modsCompact = !rustLib.modsCompact
-            action == "mods.resetFilter" -> {
-                rustLib.modsQuery = ""
-                rustLib.modsFilter = "all"
-            }
-            action.startsWith("mods.toggle:") -> {
-                val rest = action.removePrefix("mods.toggle:")
-                val sep = rest.lastIndexOf('|')
-                if (sep > 0) {
-                    val id = rest.substring(0, sep)
-                    val enabled = rest.substring(sep + 1) == "1"
-                    ui.run {
-                        ui.libraryCall {
-                            val res = ui.request("mods.enable", params("ids" to JSONArray(listOf(id)), "enabled" to enabled))
-                            rustLib.overlayMissingDeps = (res as? JSONObject)?.optJSONObject("missingDependencies")
-                        }
-                    }
-                }
-            }
-            action == "mods.enableAll" || action == "mods.disableAll" -> {
-                val enabled = action == "mods.enableAll"
-                val ids = ui.state.optJSONArray("mods").objects()
-                    .filter { !it.optBoolean("builtin") && it.libraryString("error").isEmpty() }
-                    .map { it.getString("id") }
-                if (ids.isNotEmpty()) {
-                    ui.run {
-                        ui.libraryCall {
-                            val res = ui.request("mods.enable", params("ids" to JSONArray(ids), "enabled" to enabled))
-                            rustLib.overlayMissingDeps = (res as? JSONObject)?.optJSONObject("missingDependencies")
-                        }
-                    }
-                }
-            }
-            action == "mods.updateAction" -> {
-                val pending = rustLib.pendingModUpdates(ui)
-                if (pending.isNotEmpty()) {
-                    rustLib.overlayConfirmModUpdates = true
-                } else {
-                    rustLib.ensureModUpdateChecks(ui, force = true)
-                }
-            }
-            action.startsWith("mods.detail:") -> {
-                val rest = action.removePrefix("mods.detail:")
-                val sep = rest.lastIndexOf('|')
-                if (sep > 0) {
-                    val id = rest.substring(0, sep)
-                    val tab = rest.substring(sep + 1)
-                    val localMod = ui.state.optJSONArray("mods").objects().firstOrNull { it.optString("id") == id }
-                    if (localMod != null) {
-                        val match = rustLib.modsMatches[id]
-                        val wsId = localMod.libraryString("workshopId").ifBlank { match?.optString("id").orEmpty() }
-                        rustLib.overlayModDetail = ModDetailTarget(
-                            appId = 1281930,
-                            workshopId = wsId,
-                            localMod = localMod,
-                            localIconData = rustLib.modsIconData[id].orEmpty(),
-                            initialWorkshopItem = match,
-                            updateMatch = match,
-                            initialTab = tab,
-                        )
-                    }
-                }
-            }
-
-            // ---- Phase 2: Mod Packs ----
-            action == "packs.sort.cycle" -> {
-                rustLib.packsSort = if (rustLib.packsSort == "name") "size" else "name"
-            }
-            action.startsWith("packs.apply:") -> {
-                ui.action("packs.apply", params("name" to action.removePrefix("packs.apply:")))
-            }
-            action.startsWith("packs.delete:") -> {
-                ui.action("packs.delete", params("name" to action.removePrefix("packs.delete:")))
-            }
-            action == "packs.shareCurrent" -> {
-                val enabledMods = ui.state.optJSONArray("mods").objects()
-                    .filter { (it.isNull("error") || it.optString("error").isBlank()) && it.optBoolean("enabled") && !it.optBoolean("builtin") }
-                    .map { it.getString("id") }
-                if (enabledMods.isNotEmpty()) {
-                    rustLib.overlaySharePack = SharedPack("Multiplayer Pack", enabledMods)
-                }
-            }
-            action.startsWith("packs.share:") -> {
-                val name = action.removePrefix("packs.share:")
-                val pack = ui.state.optJSONArray("packs").objects().firstOrNull { it.optString("name") == name }
-                val mods = pack?.optJSONArray("mods").libraryStrings()
-                if (mods.isNotEmpty()) rustLib.overlaySharePack = SharedPack(name, mods)
-            }
-            action == "packs.importCode" -> rustLib.overlayImportShareCode = true
-            action.startsWith("packs.export:") -> {
-                val name = action.removePrefix("packs.export:")
-                rustLib.overlayExportPack = ui.state.optJSONArray("packs").objects().firstOrNull { it.optString("name") == name }
-            }
-
-            // ---- Phase 2: Local Textures ----
-            action == "textures.refresh" -> rustLib.loadTextures(ui)
-            action.startsWith("textures.manage:") -> {
-                val rest = action.removePrefix("textures.manage:")
-                val opSep = rest.lastIndexOf('|')
-                val prefix = if (opSep > 0) rest.substring(0, opSep) else ""
-                val archSep = prefix.lastIndexOf('|')
-                if (opSep > 0 && archSep > 0) {
-                    val file = prefix.substring(0, archSep)
-                    val archived = prefix.substring(archSep + 1) == "1"
-                    val op = rest.substring(opSep + 1)
-                    val instance = ui.state.libraryString("activeInstance")
-                    ui.run {
-                        ui.libraryCall {
-                            ui.request("textures.manage", params("instance" to instance, "file" to file, "archived" to archived, "action" to op))
-                            rustLib.loadTextures(ui)
-                        }
-                    }
-                }
-            }
-
-            // ---- Phase 2: Backups ----
-            action == "backups.create" -> ui.run {
-                ui.libraryCall {
-                    ui.request("backups.create")
-                    rustLib.loadBackups(ui)
-                }
-            }
-            action == "backups.refresh" -> rustLib.loadBackups(ui)
-            action.startsWith("backups.restore:") -> {
-                val id = action.removePrefix("backups.restore:")
-                ui.run {
-                    ui.libraryCall {
-                        ui.request("backups.restore", params("id" to id))
-                        rustLib.loadBackups(ui)
-                    }
-                }
-            }
-            action.startsWith("backups.delete:") -> {
-                val id = action.removePrefix("backups.delete:")
-                ui.run {
-                    ui.libraryCall {
-                        ui.request("backups.delete", params("id" to id))
-                        rustLib.loadBackups(ui)
-                    }
-                }
-            }
-            action.startsWith("backups.export:") -> {
-                val id = action.removePrefix("backups.export:")
-                rustLib.overlayExportBackup = rustLib.backupsEntries.firstOrNull { it.optString("id") == id }
-            }
-
-            // ---- Phase 2: File Imports & Patches ----
-            action.startsWith("import:") -> rustLib.overlayImportKind = action.removePrefix("import:")
-            action.startsWith("patches.scope:") -> ui.patchScope = action.removePrefix("patches.scope:")
-            action.startsWith("patches.settings:") -> rustLib.overlayPatchId = action.removePrefix("patches.settings:")
-            action.startsWith("patches.toggle:") -> {
-                val rest = action.removePrefix("patches.toggle:")
-                val eq = rest.lastIndexOf('=')
-                if (eq > 0) {
-                    ui.action("patches.toggle", params("id" to rest.substring(0, eq), "enabled" to (rest.substring(eq + 1) == "1")))
-                }
-            }
-
-            // ---- Phase 2: Inline Keyboard Search & Native Text Prompts ----
+    private fun handlePromptAction(action: String): Boolean {
+        when {
+            // Inline Keyboard Search & Native Text Prompts
             action == "prompt:catalog.search" -> openInlineSearch(
                 key = "catalog",
                 initial = rustLib.catalogQuery,
@@ -1435,9 +1151,9 @@ class MainActivity : ComponentActivity() {
                 onChange = { rustLib.texturesQuery = it },
             )
             action == "prompt:instances.create" -> showNativeTextPrompt(
-                title = ui.t("创建实例"),
+                title = ui.t("Create instance"),
                 initial = "",
-                hint = ui.t("实例名称"),
+                hint = ui.t("Instance name"),
                 allowClear = false,
             ) { name ->
                 if (name.isNotBlank()) {
@@ -1451,9 +1167,9 @@ class MainActivity : ComponentActivity() {
                     val id = rest.substring(0, sep)
                     val oldName = rest.substring(sep + 1)
                     showNativeTextPrompt(
-                        title = ui.t("重命名"),
+                        title = ui.t("Rename"),
                         initial = oldName,
-                        hint = ui.t("实例名称"),
+                        hint = ui.t("Instance name"),
                         allowClear = false,
                     ) { name ->
                         if (name.isNotBlank()) {
@@ -1463,15 +1179,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
             action == "prompt:packs.save" -> showNativeTextPrompt(
-                title = ui.t("保存模组包"),
+                title = ui.t("Save mod pack"),
                 initial = "",
-                hint = ui.t("模组包名称"),
+                hint = ui.t("Mod pack name"),
                 allowClear = false,
             ) { name ->
                 if (name.isNotBlank()) ui.action("packs.save", params("name" to name.trim()))
             }
 
-            // ---- Phase 3: Settings Workspace & Preferences ----
+            // Settings Workspace & Preferences
             action == "prompt:settings.search" -> openInlineSearch(
                 key = "settings",
                 initial = rustCfg.settingsQuery,
@@ -1497,82 +1213,13 @@ class MainActivity : ComponentActivity() {
                     ui.settingSection = raw
                 }
             }
-            action.startsWith("pref.set:") -> {
-                val rest = action.removePrefix("pref.set:")
-                val eq = rest.indexOf('=')
-                if (eq > 0) ui.save(rest.substring(0, eq), rest.substring(eq + 1))
-            }
-            action.startsWith("pref.int:") -> {
-                val rest = action.removePrefix("pref.int:")
-                val eq = rest.indexOf('=')
-                if (eq > 0) rest.substring(eq + 1).toIntOrNull()?.let { ui.save(rest.substring(0, eq), it) }
-            }
-            action.startsWith("pref.bool:") -> {
-                val rest = action.removePrefix("pref.bool:")
-                val eq = rest.indexOf('=')
-                if (eq > 0) ui.save(rest.substring(0, eq), rest.substring(eq + 1) == "1")
-            }
-            action == "settings.togglePerfDetails" -> rustCfg.perfDetailsExpanded = !rustCfg.perfDetailsExpanded
-            action == "settings.togglePerfCustom" -> rustCfg.perfCustomExpanded = !rustCfg.perfCustomExpanded
-            action.startsWith("perf.custom:") -> {
-                val rest = action.removePrefix("perf.custom:")
-                val eq = rest.indexOf('=')
-                if (eq > 0) {
-                    val dim = rest.substring(0, eq)
-                    val value = rest.substring(eq + 1)
-                    val prefs = ui.preferences
-                    val curProfile = prefs.optString("performanceProfile", "balanced")
-                    val nextCpu = if (dim == "cpu") app.com.tmlpocket.feature.launcher.PerfCustomConfig.normalizeCpu(value)
-                        else app.com.tmlpocket.feature.launcher.PerfCustomConfig.effectiveCpu(prefs, curProfile)
-                    val nextAdpf = if (dim == "adpf") app.com.tmlpocket.feature.launcher.PerfCustomConfig.normalizeAdpf(value)
-                        else app.com.tmlpocket.feature.launcher.PerfCustomConfig.effectiveAdpf(prefs, curProfile)
-                    val nextThermal = if (dim == "thermal") app.com.tmlpocket.feature.launcher.PerfCustomConfig.normalizeBase(value)
-                        else app.com.tmlpocket.feature.launcher.PerfCustomConfig.effectiveThermal(prefs, curProfile)
-                    val nextGc = if (dim == "gc") app.com.tmlpocket.feature.launcher.PerfCustomConfig.normalizeBase(value)
-                        else app.com.tmlpocket.feature.launcher.PerfCustomConfig.effectiveGc(prefs, curProfile)
-                    val patch = params(
-                        "performanceProfile" to app.com.tmlpocket.feature.launcher.PerfCustomConfig.PROFILE_CUSTOM,
-                        app.com.tmlpocket.feature.launcher.PerfCustomConfig.KEY_CPU to nextCpu,
-                        app.com.tmlpocket.feature.launcher.PerfCustomConfig.KEY_ADPF to nextAdpf,
-                        app.com.tmlpocket.feature.launcher.PerfCustomConfig.KEY_THERMAL to nextThermal,
-                        app.com.tmlpocket.feature.launcher.PerfCustomConfig.KEY_GC to nextGc,
-                        "adpfEnabled" to (nextAdpf != "off"),
-                    )
-                    ui.run { ui.request("settings.save", params("preferences" to patch)) }
-                }
-            }
-            action == "settings.toggleEffectsExpand" -> rustCfg.engineEffectsExpanded = !rustCfg.engineEffectsExpanded
-            action == "settings.toggleEffectsCustom" -> rustCfg.engineEffectsCustomOpen = !rustCfg.engineEffectsCustomOpen
-            action == "settings.toggleLiquidControls" -> rustCfg.liquidControlsExpanded = !rustCfg.liquidControlsExpanded
-            action == "settings.toggleAdvanced" -> rustCfg.advancedSettingsExpanded = !rustCfg.advancedSettingsExpanded
-            action == "settings.toggleStoragePaths" -> rustCfg.storagePathsExpanded = !rustCfg.storagePathsExpanded
-            action == "settings.togglePatches" -> rustCfg.patchesExpanded = !rustCfg.patchesExpanded
-            action == "settings.copyDeviceSpecs" -> copyDeviceSpecsFromRust()
-            action.startsWith("settings.applyRamRec:") -> {
-                val rest = action.removePrefix("settings.applyRamRec:")
-                val sep = rest.indexOf('|')
-                if (sep > 0) {
-                    val gcMode = rest.substring(0, sep)
-                    val heap = rest.substring(sep + 1).toIntOrNull() ?: 0
-                    val patch = params("managedMemoryMode" to gcMode)
-                    if (android.os.Process.is64Bit()) patch.put("managedHeapLimitMiB", heap)
-                    ui.run {
-                        ui.request("settings.save", params("preferences" to patch))
-                        ui.notify("已应用建议内存配置")
-                    }
-                }
-            }
-            action.startsWith("slider:heap:") -> {
-                val v = action.removePrefix("slider:heap:").toIntOrNull()
-                if (v != null && v > 0) ui.save("managedHeapLimitMiB", v)
-            }
             action.startsWith("prompt:settings.heap:") -> {
                 val parts = action.removePrefix("prompt:settings.heap:").split('|')
                 val cur = parts.getOrNull(0).orEmpty()
                 val min = parts.getOrNull(1)?.toIntOrNull() ?: LauncherSettings.MIN_MANAGED_HEAP_LIMIT_MIB
                 val max = parts.getOrNull(2)?.toIntOrNull() ?: LauncherSettings.MAX_MANAGED_HEAP_LIMIT_MIB
                 showNativeTextPrompt(
-                    title = ui.t(".NET 堆内存上限"),
+                    title = ui.t(".NET Heap Limit"),
                     initial = cur,
                     hint = "${min}MB – ${max}MB",
                     allowClear = false,
@@ -1588,109 +1235,27 @@ class MainActivity : ComponentActivity() {
             action == "prompt:settings.launchArgs" -> {
                 val initial = ui.preferences.optJSONArray("launchArguments")?.libraryStrings()?.joinToString("\n").orEmpty()
                 showNativeTextPrompt(
-                    title = ui.t("启动参数"),
+                    title = ui.t("Launch arguments"),
                     initial = initial,
-                    hint = ui.t("每行一个参数，在下一次启动生效。"),
+                    hint = ui.t("Enter one argument per line. Applies on next launch."),
                     allowClear = true,
                     multiline = true,
                 ) { text ->
                     ui.run {
                         val list = text.lines().map(String::trim).filter(String::isNotEmpty)
                         ui.request("settings.save", params("preferences" to params("launchArguments" to JSONArray(list))))
-                        ui.notify("启动参数已保存。")
+                        ui.notify("Launch arguments saved.")
                     }
                 }
             }
+            else -> return false
+        }
+        return true
+    }
 
-            // ---- Phase 3: Engine Effects (PerfConfig) ----
-            action.startsWith("effects.masterToggle:") -> {
-                val parts = action.removePrefix("effects.masterToggle:").split('|')
-                val enabled = parts.getOrNull(0) == "1"
-                val recTier = parts.getOrNull(1).orEmpty().ifBlank { "mid" }
-                val exists = ui.state.optJSONObject("engineEffects")?.optBoolean("exists") == true
-                if (enabled && !exists) ui.action("engineEffects.save", params("tier" to recTier))
-                else ui.action("patches.toggle", params("id" to "mobile-perf", "enabled" to enabled))
-            }
-            action.startsWith("effects.tier:") -> {
-                ui.action("engineEffects.save", params("tier" to action.removePrefix("effects.tier:")))
-            }
-            action.startsWith("slider:dust:") -> {
-                action.removePrefix("slider:dust:").toIntOrNull()?.let { ui.action("engineEffects.save", params("MaxActiveDustBudget" to it)) }
-            }
-            action.startsWith("effects.int:") -> {
-                val rest = action.removePrefix("effects.int:")
-                val eq = rest.indexOf('=')
-                if (eq > 0) rest.substring(eq + 1).toIntOrNull()?.let { ui.action("engineEffects.save", params(rest.substring(0, eq) to it)) }
-            }
-            action.startsWith("effects.str:") -> {
-                val rest = action.removePrefix("effects.str:")
-                val eq = rest.indexOf('=')
-                if (eq > 0) ui.action("engineEffects.save", params(rest.substring(0, eq) to rest.substring(eq + 1)))
-            }
-            action.startsWith("effects.bool:") -> {
-                val rest = action.removePrefix("effects.bool:")
-                val eq = rest.indexOf('=')
-                if (eq > 0) ui.action("engineEffects.save", params(rest.substring(0, eq) to (rest.substring(eq + 1) == "1")))
-            }
-            action.startsWith("effects.pair:") -> {
-                val rest = action.removePrefix("effects.pair:")
-                val eq = rest.indexOf('=')
-                if (eq > 0) {
-                    val keys = rest.substring(0, eq).split(',')
-                    val v = rest.substring(eq + 1) == "1"
-                    if (keys.size == 2) ui.action("engineEffects.save", params(keys[0] to v, keys[1] to v))
-                }
-            }
-
-            // ---- Phase 3: Renderer & Resolution ----
-            action.startsWith("renderer.download:") -> {
-                val rest = action.removePrefix("renderer.download:")
-                val sep = rest.indexOf('|')
-                val id = if (sep > 0) rest.substring(0, sep) else rest
-                val name = if (sep > 0) rest.substring(sep + 1) else id
-                ui.run {
-                    ui.request("renderers.download", params("id" to id))
-                    ui.notify(ui.t("开始下载渲染器插件") + "：$name")
-                }
-            }
-            action == "settings.rendererPlugins" -> rustCfg.overlayRendererPlugins = true
-            action.startsWith("turnip.delete:") -> {
-                val key = action.removePrefix("turnip.delete:")
-                ui.run {
-                    ui.request("turnip.delete", params("key" to key))
-                    ui.notify("已删除自定义驱动。")
-                }
-            }
-            action.startsWith("renderDiag.arm:") -> {
-                ui.action("renderDiagnostics.arm", params("enabled" to (action.removePrefix("renderDiag.arm:") == "1")))
-            }
-            action == "renderDiag.share" -> ui.action("renderDiagnostics.share")
-            action.startsWith("slider:res:") || action.startsWith("res.percent:") -> {
-                val pct = action.substringAfterLast(':').toIntOrNull()?.coerceIn(25, 100)
-                if (pct != null) {
-                    ui.action(
-                        "settings.save",
-                        params("preferences" to params("fixed1080p" to false, "customResolutionEnabled" to false, "renderResolutionPercent" to pct)),
-                    )
-                }
-            }
-            action == "res.1600" -> ui.action(
-                "settings.save",
-                params(
-                    "preferences" to params(
-                        "customResolutionEnabled" to true,
-                        "customResolutionWidth" to LauncherSettings.DEFAULT_CUSTOM_RESOLUTION_WIDTH,
-                        "customResolutionHeight" to LauncherSettings.DEFAULT_CUSTOM_RESOLUTION_HEIGHT,
-                    ),
-                ),
-            )
-            action == "res.1080p" -> ui.action(
-                "settings.save",
-                params("preferences" to params("fixed1080p" to true, "customResolutionEnabled" to false)),
-            )
-            action == "res.custom" -> rustCfg.overlayCustomResolution = true
-
-            // ---- Phase 3: Input, Appearance, Liquid Glass, Artwork, Wallpaper ----
+    private fun handleAppearanceAction(action: String): Boolean {
+        when {
+            // Input, Appearance, Liquid Glass, Artwork, Wallpaper
             action.startsWith("input.toggle:") -> {
                 val rest = action.removePrefix("input.toggle:")
                 val eq = rest.indexOf('=')
@@ -1717,7 +1282,7 @@ class MainActivity : ComponentActivity() {
                         withContext(Dispatchers.IO) { LoadingArtwork.clear(this@MainActivity, false) }
                         ui.request("settings.save", params("preferences" to params("loadingAnimationEnabled" to false)))
                         ui.loadingArtworkVersion++
-                        ui.notify("已移除游戏加载动画")
+                        ui.notify("Game loading animation removed")
                     } finally {
                         rustCfg.loadingArtworkBusy = false
                     }
@@ -1730,13 +1295,13 @@ class MainActivity : ComponentActivity() {
                     try {
                         val cleared = withContext(Dispatchers.IO) { LoadingArtwork.clear(this@MainActivity, bg) }
                         if (!cleared) {
-                            ui.notify(ui.t(if (bg) "无法恢复主题背景" else "无法恢复默认动画"))
+                            ui.notify(ui.t(if (bg) "Could not restore the theme background" else "Could not restore the default animation"))
                         } else {
                             if (!bg && !ui.preferences.optBoolean("loadingAnimationEnabled", true)) {
                                 ui.request("settings.save", params("preferences" to params("loadingAnimationEnabled" to true)))
                             }
                             if (bg) ui.loadingBackgroundVersion++ else ui.loadingArtworkVersion++
-                            if (!bg) ui.notify("已恢复默认动画")
+                            if (!bg) ui.notify("Restored original loading animation")
                         }
                     } finally {
                         rustCfg.loadingArtworkBusy = false
@@ -1762,55 +1327,14 @@ class MainActivity : ComponentActivity() {
             }
             action == "wallpaper.removeVideo" -> changeWallpaperVideoFromRust(remove = true)
             action == "settings.flowDialog" -> rustCfg.overlayFlowSettings = true
+            else -> return false
+        }
+        return true
+    }
 
-            // ---- Phase 3: Storage & About ----
-            action == "storage.clearCache" -> rustCfg.clearCache(ui)
-            action.startsWith("storage.resetInput:") -> rustCfg.resetGameConfig(ui, action.substringAfter(':'), includeSettings = false)
-            action.startsWith("storage.resetGame:") -> rustCfg.resetGameConfig(ui, action.substringAfter(':'), includeSettings = true)
-            action.startsWith("storage.open:") -> ui.action("storage.openFolder", params("folder" to action.removePrefix("storage.open:")))
-            action == "storage.enableShared" -> rustCfg.enableSharedStorage(ui)
-            action == "about.checkUpdate" -> rustCfg.checkLauncherUpdate(ui)
-            action == "about.notice" -> rustCfg.overlayNotice = true
-
-            // ---- Phase 3: Controls Pack Library ----
-            action == "controls.new" -> rustCfg.overlayControlNew = true
-            action == "controls.import" -> rustCfg.overlayControlFileMode = "import"
-            action.startsWith("controls.export:") -> rustCfg.overlayControlFileMode = "export"
-            action.startsWith("controls.select:") -> rustCfg.selectControlPack(ui, action.removePrefix("controls.select:"))
-            action == "controls.refresh" -> rustCfg.loadControlPacks(ui)
-            action == "controls.toggleBg" -> rustCfg.toggleControlBg()
-            action.startsWith("controls.apply:") -> rustCfg.runControlPackAction(ui, "apply", params("id" to action.removePrefix("controls.apply:")))
-            action.startsWith("controls.delete:") -> rustCfg.runControlPackAction(ui, "delete", params("id" to action.removePrefix("controls.delete:")))
-            action.startsWith("controls.copy:") -> {
-                val id = action.removePrefix("controls.copy:")
-                val name = rustCfg.controlListing?.optJSONArray("packs").objects().find { it.optString("id") == id }?.optString("name").orEmpty()
-                rustCfg.runControlPackAction(ui, "copy", params("id" to id, "name" to name))
-            }
-
-            // ---- Phase 3: Logs, Activity & News ----
-            action == "logs.refresh" -> rustCfg.loadLogs(ui)
-            action == "logs.copy" -> {
-                if (rustCfg.logsRawText.isNotEmpty()) {
-                    getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("launcher-logs", rustCfg.logsRawText))
-                    ui.notify("已复制日志")
-                }
-            }
-            action == "logs.shareGame" -> ui.action("gameDiagnostics.share")
-            action == "logs.shareCrash" -> ui.action("crashReport.shareLatest")
-            action == "logs.shareLauncher" -> ui.action("crashReport.shareLauncher")
-            action.startsWith("logs.filter:") -> {
-                action.removePrefix("logs.filter:").toIntOrNull()?.let { rustCfg.logsFilter = it.coerceIn(0, 3) }
-            }
-            action.startsWith("activity.filter:") -> {
-                action.removePrefix("activity.filter:").toIntOrNull()?.let { rustCfg.activityFilter = it.coerceIn(0, 3) }
-            }
-            action == "activity.clear" -> {
-                ui.history.clear()
-                rustCfg.activityFilter = 0
-            }
-            action == "news.refresh" -> rustCfg.loadNews(ui, force = true)
-
-            // ---- Phase 4: First-Run Legal Notice ----
+    private fun handleAccountAction(action: String): Boolean {
+        when {
+            // First-Run Legal Notice
             action == "notice.accept" -> if (!rustStore.noticeSaving) {
                 rustStore.noticeSaving = true
                 rustStore.noticeFailed = false
@@ -1828,7 +1352,7 @@ class MainActivity : ComponentActivity() {
             }
             action == "notice.exit" -> ui.action("finish")
 
-            // ---- Phase 4: Steam Workshop Browser ----
+            // Steam Workshop Browser
             action == "prompt:workshop.search" -> openInlineSearch(
                 key = "workshop",
                 initial = rustStore.wsSearch,
@@ -1851,202 +1375,14 @@ class MainActivity : ComponentActivity() {
                     }
                 },
             )
-            action == "workshop.toggleFilters" -> rustStore.wsFiltersOpen = !rustStore.wsFiltersOpen
-            action == "workshop.resetFilters" -> rustStore.resetWorkshopFilters(ui)
-            action.startsWith("workshop.pick:") -> when (action.removePrefix("workshop.pick:")) {
-                "sort" -> {
-                    val opts = RustStoreState.workshopSorts
-                    val cur = opts.indexOfFirst { it.first == rustStore.wsSort }.coerceAtLeast(0)
-                    showNativeSingleChoice(ui.t("排序"), opts.map { ui.t(it.second) }, cur) { idx ->
-                        val next = opts[idx].first
-                        if (next != rustStore.wsSort) {
-                            rustStore.wsSort = next
-                            rustStore.loadWorkshop(ui, reset = true)
-                        }
-                    }
-                }
-                "days" -> {
-                    val opts = RustStoreState.workshopDays
-                    val cur = opts.indexOfFirst { it.first == rustStore.wsDays }.coerceAtLeast(0)
-                    showNativeSingleChoice(ui.t("时间范围"), opts.map { ui.t(it.second) }, cur) { idx ->
-                        val next = opts[idx].first
-                        if (next != rustStore.wsDays) {
-                            rustStore.wsDays = next
-                            rustStore.loadWorkshop(ui, reset = true)
-                        }
-                    }
-                }
-                "resourceType" -> {
-                    val opts = listOf("packs" to "资源包", "worlds" to "世界")
-                    val cur = opts.indexOfFirst { it.first == rustStore.wsResourceType }.coerceAtLeast(0)
-                    showNativeSingleChoice(ui.t("资源类型"), opts.map { ui.t(it.second) }, cur) { idx ->
-                        val next = opts[idx].first
-                        if (next != rustStore.wsResourceType) {
-                            rustStore.wsResourceType = next
-                            rustStore.wsCategory = ""
-                            rustStore.refreshInstalledResourceIds(ui)
-                            rustStore.loadWorkshop(ui, reset = true)
-                        }
-                    }
-                }
-                "category" -> {
-                    val raw = when {
-                        rustStore.wsAppId == RustStoreState.MODS_APP_ID -> RustStoreState.modCategories
-                        rustStore.wsResourceType == "worlds" -> RustStoreState.worldCategories
-                        else -> RustStoreState.packCategories
-                    }
-                    val opts = listOf("" to ui.t("全部内容")) + raw.map { it to it }
-                    val cur = opts.indexOfFirst { it.first == rustStore.wsCategory }.coerceAtLeast(0)
-                    showNativeSingleChoice(ui.t("分类"), opts.map { it.second }, cur) { idx ->
-                        val next = opts[idx].first
-                        if (next != rustStore.wsCategory) {
-                            rustStore.wsCategory = next
-                            rustStore.loadWorkshop(ui, reset = true)
-                        }
-                    }
-                }
-                "version" -> {
-                    val opts = listOf("" to ui.t("全部版本")) + RustStoreState.modVersions.map { it to it }
-                    val cur = opts.indexOfFirst { it.first == rustStore.wsVersion }.coerceAtLeast(0)
-                    showNativeSingleChoice(ui.t("版本"), opts.map { it.second }, cur) { idx ->
-                        val next = opts[idx].first
-                        if (next != rustStore.wsVersion) {
-                            rustStore.wsVersion = next
-                            rustStore.loadWorkshop(ui, reset = true)
-                        }
-                    }
-                }
-                "language" -> {
-                    val opts = listOf("" to ui.t("全部语言")) + RustStoreState.modLanguages.map { it to it }
-                    val cur = opts.indexOfFirst { it.first == rustStore.wsLanguage }.coerceAtLeast(0)
-                    showNativeSingleChoice(ui.t("语言"), opts.map { it.second }, cur) { idx ->
-                        val next = opts[idx].first
-                        if (next != rustStore.wsLanguage) {
-                            rustStore.wsLanguage = next
-                            rustStore.loadWorkshop(ui, reset = true)
-                        }
-                    }
-                }
-            }
-            action == "workshop.retry" -> rustStore.loadWorkshop(ui, reset = false, forceRefresh = true)
-            action == "workshop.more" -> {
-                rustStore.wsPage++
-                rustStore.loadWorkshop(ui, reset = false)
-            }
-            action.startsWith("workshop.detail:") -> {
-                val id = action.removePrefix("workshop.detail:")
-                val item = rustStore.wsResults.firstOrNull { it.optString("id") == id }
-                val localMod = if (rustStore.wsAppId == RustStoreState.MODS_APP_ID) {
-                    val modName = item?.optJSONArray("tags").storeStrings()
-                        .firstOrNull { it.startsWith("name:", true) }?.substringAfter(':').orEmpty()
-                    ui.state.optJSONArray("mods").objects().firstOrNull {
-                        it.libraryString("workshopId") == id || (modName.isNotBlank() && it.optString("id").equals(modName, true))
-                    }
-                } else null
-                rustLib.overlayModDetail = ModDetailTarget(
-                    appId = rustStore.wsAppId,
-                    workshopId = id,
-                    localMod = localMod,
-                    localIconData = localMod?.optString("id")?.let { rustLib.modsIconData[it] }.orEmpty(),
-                    initialWorkshopItem = item,
-                    initialTab = "overview",
-                )
-            }
-            action.startsWith("workshop.download:") -> {
-                val id = action.removePrefix("workshop.download:")
-                val item = rustStore.wsResults.firstOrNull { it.optString("id") == id }
-                val title = stripTerrariaAndBbCode(item?.optString("title").orEmpty()).ifBlank { id }
-                val target = params("appId" to rustStore.wsAppId, "id" to id)
-                val queue = ui.storeDownloads
-                if (queue != null) {
-                    val existing = queue.matching("workshop.download", target)
-                    if (existing != null && existing.status == "paused") {
-                        queue.retry(existing)
-                    } else {
-                        val src = if (rustStore.wsAppId == RustStoreState.MODS_APP_ID) "tModLoader 创意工坊" else "Terraria 创意工坊"
-                        queue.enqueue("workshop.download", target, title, src)
-                    }
-                    ui.notify("${ui.t("已加入下载队列")}：$title")
-                }
-            }
-
-            // ---- Phase 4: Steam & GOG Store ----
+            // Steam & GOG Store
             action in setOf("prompt:steam.user", "prompt:steam.password", "prompt:steam.guard") ->
                 focusSteamField(action.removePrefix("prompt:"))
-            action == "steam.login" -> rustStore.submitSteam(ui, guard = false)
-            action == "steam.guard" -> rustStore.submitSteam(ui, guard = true)
-            action == "steam.reconnect" -> rustStore.runSteamCommand(ui, "store.steam.reconnect")
-            action == "steam.logout" -> rustStore.runSteamCommand(ui, "store.steam.logout")
-            action == "steam.probe" -> rustStore.runSteamCommand(ui, "store.steam.probe")
-            action == "steam.toggleDiag" -> rustStore.steamDiagOpen = !rustStore.steamDiagOpen
-            action == "steam.cloudImport" -> rustStore.overlaySteamCloudImport = true
-            action == "steam.refreshDetails" -> rustStore.loadSteamDetails(ui, force = true)
-            action == "steam.downloadTerraria" -> {
-                val name = rustStore.steamDetails?.optString("name")?.ifBlank { "Terraria" } ?: "Terraria"
-                ui.storeDownloads?.enqueue("store.steam.download", JSONObject(), name, "Steam · Linux 游戏资源")
-                ui.navigate("downloads")
-            }
-            action.startsWith("gog.panel:") -> if (ui.page == "gog") {
-                val p = action.removePrefix("gog.panel:").split(':').mapNotNull(String::toIntOrNull)
-                if (p.size == 4 && p[2] > p[0] && p[3] > p[1]) {
-                    rustStore.gogPanel = android.graphics.Rect(p[0], p[1], p[2], p[3])
-                }
-            }
-            action == "gog.authorize" -> rustStore.initGogAccount(ui)
-            action == "gog.logout" -> rustStore.logoutGog(ui)
-            action.startsWith("gog.selectInstaller:") -> rustStore.gogSelectedInstallerId = action.removePrefix("gog.selectInstaller:")
-            action == "gog.refreshInstallers" -> rustStore.loadGogInstallers(ui)
-            action == "gog.download" -> if (rustStore.gogSelectedInstallerId.isNotBlank()) {
-                ui.storeDownloads?.enqueue(
-                    "store.gog.download",
-                    params("id" to rustStore.gogSelectedInstallerId),
-                    "Terraria",
-                    "GOG · Linux 游戏资源",
-                )
-                ui.navigate("downloads")
-            }
-
-            // ---- Phase 4: Downloads Manager ----
-            action.startsWith("downloads.limit:") -> {
-                action.removePrefix("downloads.limit:").toIntOrNull()?.let { ui.storeDownloads?.changeDownloadLimit(it) }
-            }
-            action == "downloads.clearAll" -> ui.storeDownloads?.clearRecords()
-            action.startsWith("downloads.cancel:") -> {
-                val id = action.removePrefix("downloads.cancel:").toLongOrNull()
-                if (id != null) {
-                    lifecycleScope.launch {
-                        ui.storeDownloads?.let { q -> q.tasks.find { it.id == id }?.let { q.cancel(it) } }
-                    }
-                }
-            }
-            action.startsWith("downloads.retry:") -> {
-                val id = action.removePrefix("downloads.retry:").toLongOrNull()
-                if (id != null) ui.storeDownloads?.let { q -> q.tasks.find { it.id == id }?.let { q.retry(it) } }
-            }
-            action.startsWith("downloads.remove:") -> {
-                val id = action.removePrefix("downloads.remove:").toLongOrNull()
-                if (id != null) ui.storeDownloads?.let { q -> q.tasks.find { it.id == id }?.let { q.remove(it) } }
-            }
-            action.startsWith("downloads.deps:") -> {
-                val modId = action.removePrefix("downloads.deps:")
-                val mod = ui.state.optJSONArray("mods").objects().find { it.optString("id") == modId }
-                if (mod != null) {
-                    val missingObj = JSONObject()
-                    mod.optJSONArray("dependencies").objects()
-                        .filter { it.optString("status") in setOf("missing", "outdated") }
-                        .forEach { dep ->
-                            val name = dep.optString("name")
-                            if (name.isNotBlank()) missingObj.put(name, dep.optString("requiredVersion"))
-                        }
-                    if (missingObj.length() > 0) rustLib.overlayMissingDeps = missingObj
-                }
-            }
-
-            // ---- Phase 4: Mod Source Projects ----
+            // Mod Source Projects
             action == "prompt:modproj.new" -> showNativeTextPrompt(
-                title = ui.t("新建源码项目"),
+                title = ui.t("Create source project"),
                 initial = "",
-                hint = ui.t("模组内部名"),
+                hint = ui.t("Internal mod name"),
                 allowClear = false,
             ) { name -> rustStore.createModProject(ui, name) }
             action == "modproj.import" -> modProjectTreePicker.launch(null)
@@ -2058,7 +1394,9 @@ class MainActivity : ComponentActivity() {
             action == "modproj.openLegacy" -> {
                 studioLauncher.launch(Intent(this, StudioActivity::class.java))
             }
+            else -> return false
         }
+        return true
     }
 
     private fun resumeLauncher() {
@@ -2201,35 +1539,17 @@ class MainActivity : ComponentActivity() {
     private fun dispatch(id: String, method: String, params: JSONObject) {
         if (method == "notice.accept") {
             val wasAccepted = controller.settings.hasAcceptedNotice()
-            check(controller.settings.acceptNotice()) { "无法保存同意状态，请重试" }
+            check(controller.settings.acceptNotice()) { "Could not save your consent. Please try again." }
             respond(id, Result.success(true))
             noticeAccepted = true
             if (!wasAccepted) resumeLauncher()
             return
         }
         if (!controller.settings.hasAcceptedNotice() && method != "finish") {
-            error("请先阅读并同意启动器声明")
+            error("Read and accept the launcher notice first.")
         }
         when (method) {
-            "wallpaper.pickVideo" -> {
-                check(wallpaperRequestId == null) { "视频选择器已经打开" }
-                val gallery = Intent(Intent.ACTION_PICK).setDataAndType(
-                    android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "video/*"
-                ).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                val picker = if (Build.VERSION.SDK_INT >= 33) {
-                    Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType("video/*")
-                } else gallery
-                try {
-                    startActivityForResult(picker, VIDEO_CHOOSER)
-                } catch (unavailable: android.content.ActivityNotFoundException) {
-                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                        type = "video/*"
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }, VIDEO_CHOOSER)
-                }
-                wallpaperRequestId = id
-            }
+            "wallpaper.pickVideo" -> pickWallpaperVideo(id)
             "wallpaper.removeVideo" -> wallpaperWorker.execute {
                 val result = runCatching { wallpaper.remove() }
                 runOnUiThread { respond(id, result) }
@@ -2256,69 +1576,9 @@ class MainActivity : ComponentActivity() {
                 if (!direct) startActivity(Intent(Settings.ACTION_SETTINGS))
                 respond(id, Result.success(direct))
             }
-            "renderDiagnostics.share", "gameDiagnostics.share", "crashReport.share", "crashReport.shareLatest", "crashReport.shareLauncher" -> {
-                val session = if (method == "crashReport.share") requireNotNull(pendingCrash).session.also {
-                    require(it == params.getString("session"))
-                } else null
-                crashWorker.execute {
-                    val result = runCatching {
-                        if (method == "renderDiagnostics.share") GameCrashReports.shareRendering(controller.settings.localizedContext())
-                        else if (method == "gameDiagnostics.share") GameCrashReports.shareRun(applicationContext)
-                        else if (method == "crashReport.shareLauncher") LauncherDiagnostics.archive(applicationContext)
-                        else GameCrashReports.archive(applicationContext,
-                            session ?: GameCrashReports.mostRecentReport(applicationContext))
-                    }
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed) respond(id, result.mapCatching { uri ->
-                            startActivity(GameCrashReports.shareIntent(uri, controller.settings.localizedContext().getString(R.string.share)))
-                            true
-                        })
-                    }
-                }
-            }
-            "crashReport.copy", "crashReport.dismiss" -> {
-                val report = pendingCrash
-                if (report != null && report.session == params.getString("session")) {
-                    if (method == "crashReport.copy") {
-                        val label = controller.settings.localizedContext().getString(R.string.game_crash_report)
-                        requireNotNull(getSystemService(ClipboardManager::class.java))
-                            .setPrimaryClip(ClipData.newPlainText(label, report.text))
-                    } else {
-                        GameCrashReports.handled(applicationContext, report.session)
-                        pendingCrash = null
-                    }
-                }
-                respond(id, Result.success(true))
-            }
-            "store.gog.authorize" -> {
-                require(gogRequestId == null) { "GOG 授权页面已经打开" }
-                gogRequestId = id
-                controller.request(
-                    "store.gog.auth",
-                    JSONObject().put("state", java.util.UUID.randomUUID().toString()),
-                ) { result ->
-                    if (isDestroyed || isFinishing) return@request
-                    result.fold(
-                        { value ->
-                            runCatching {
-                                    startActivityForResult(
-                                        Intent(this, GogLoginActivity::class.java)
-                                            .putExtra("url", (value as JSONObject).getString("url")),
-                                        GOG_LOGIN,
-                                    )
-                                }
-                                .onFailure {
-                                    gogRequestId = null
-                                    respond(id, Result.failure(it))
-                                }
-                        },
-                        {
-                            gogRequestId = null
-                            respond(id, Result.failure(it))
-                        },
-                    )
-                }
-            }
+            "renderDiagnostics.share", "gameDiagnostics.share", "crashReport.share", "crashReport.shareLatest", "crashReport.shareLauncher" -> shareDiagnostics(id, method, params)
+            "crashReport.copy", "crashReport.dismiss" -> respondToCrashReport(id, method, params)
+            "store.gog.authorize" -> authorizeGog(id)
             "appearance.system" ->
                 respond(id, Result.success(JSONObject().put("dark", systemDark())))
             "storage.openFolder" -> {
@@ -2329,108 +1589,7 @@ class MainActivity : ComponentActivity() {
                 requestFileAccess()
                 respond(id, Result.success(true))
             }
-            "launch" -> {
-                Log.i("tMLPocketLauncher", "Game launch requested")
-                if (launchPending || returningFromGame) {
-                    respond(id, Result.failure(IllegalStateException("游戏启动正在进行")))
-                    return
-                }
-                val editor = params.optString("editor").takeIf { it.isNotEmpty() }?.let {
-                    GameLayoutEditor.valueOf(it.uppercase(java.util.Locale.ROOT))
-                }
-                launchPending = true
-                fun launchChecked() {
-                  startLaunchMusicIfNeeded()
-                  controller.request("launch.check", params) { result ->
-                    if (isDestroyed || isFinishing) {
-                        stopLaunchMusicNow()
-                        return@request
-                    }
-                    val launched =
-                        result.mapCatching {
-                            val plan = it as JSONObject
-                            if (plan.optBoolean("missingTerrariaPe")) {
-                                stopLaunchMusicNow()
-                                return@mapCatching plan
-                            }
-                            val args =
-                                plan.getJSONArray("arguments")
-                                    .strings()
-                                    .toTypedArray()
-                            val crashSession = GameCrashReports.begin(
-                                applicationContext,
-                                it.optString("version"),
-                                plan.getString("rendererPlugin"),
-                                plan.getString("fna3dVersion"),
-                            )
-                            val modsDir = plan.optString("modsDir")
-                            ui.launchModsDir = modsDir
-                            val musicStartMs = launchMusicPlayer?.currentPositionMs() ?: 0
-                            stopLaunchMusicNow()
-                            try {
-                                startActivity(
-                                    Intent(this, GameActivity::class.java)
-                                        .putExtra("launcherArguments", args)
-                                        .putExtra("rendererPlugin", plan.getString("rendererPlugin"))
-                                        .putExtra("fna3dVersion", plan.getString("fna3dVersion"))
-                                        .putExtra("backgroundModLoading", plan.optBoolean("backgroundModLoading"))
-                                        .putExtra("launchProgress", launchProgressReceiver())
-                                        .putExtra("crashSession", crashSession)
-                                        .putExtra("layoutEditor", editor?.code ?: 0)
-                                        .putExtra("instance", plan.getString("instance"))
-                                        .putExtra("packId", plan.getString("packId"))
-                                        .putExtra("modsDir", modsDir)
-                                        .putExtra("tmlVersion", it.optString("version"))
-                                        .putExtra("musicStartMs", musicStartMs),
-                                    ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle(),
-                                )
-                            } catch (failure: RuntimeException) {
-                                stopLaunchMusicNow()
-                                GameCrashReports.failed(applicationContext, crashSession, failure)
-                                throw failure
-                            }
-                            returningFromGame = true
-                            controller.gameHandedOff()
-                            Log.i("tMLPocketLauncher", "Game handed off to ${packageName}:game")
-                            JSONObject().put("handedOff", true)
-                        }
-                    if (launched.isFailure) stopLaunchMusicNow()
-                    launchPending = false
-                    respond(id, launched)
-                  }
-                }
-                if (editor == null) launchChecked()
-                else {
-                    val request = Intent(GameHostActivity.EDITOR_REJOIN).setPackage(packageName)
-                        .addFlags(Intent.FLAG_RECEIVER_FOREGROUND or Intent.FLAG_RECEIVER_REGISTERED_ONLY)
-                        .putExtra("instance", params.getString("instance"))
-                        .putExtra("layoutEditor", editor.code)
-                    if (params.has("packId")) request.putExtra("packId", params.getString("packId"))
-                    sendOrderedBroadcast(request, null, object : BroadcastReceiver() {
-                        @Suppress("DEPRECATION")
-                        override fun onReceive(context: Context, intent: Intent) {
-                            if (isFinishing || isDestroyed) return
-                            if (resultCode == Activity.RESULT_CANCELED) {
-                                launchChecked()
-                                return
-                            }
-                            launchPending = false
-                            respond(id, runCatching {
-                                check(resultCode == Activity.RESULT_OK) { resultData ?: "无法返回游戏" }
-                                val rejoin = requireNotNull(getResultExtras(false))
-                                val game = requireNotNull(rejoin.getParcelable<Intent>("game"))
-                                val task = requireNotNull(getSystemService(ActivityManager::class.java)).appTasks
-                                    .firstOrNull { it.taskInfo?.id == rejoin.getInt("task") }
-                                checkNotNull(task) { "游戏已退出，请重试" }
-                                task.startActivity(this@MainActivity, game, ActivityOptions.makeCustomAnimation(this@MainActivity, 0, 0).toBundle())
-                                returningFromGame = true
-                                controller.gameHandedOff()
-                                JSONObject().put("handedOff", true)
-                            })
-                        }
-                    }, null, Activity.RESULT_CANCELED, null, null)
-                }
-            }
+            "launch" -> launchOrRejoinGame(id, params)
             "terraria.mobile.openStore" -> {
                 openTerrariaStore()
                 respond(id, Result.success(true))
@@ -2457,7 +1616,7 @@ class MainActivity : ComponentActivity() {
             }
             "share" -> {
                 val text = params.getString("text")
-                require(text.length <= 200_000) { "分享内容过长" }
+                require(text.length <= 200_000) { "The content is too long to share." }
                 startActivity(
                     Intent.createChooser(
                         Intent(Intent.ACTION_SEND)
@@ -2468,29 +1627,220 @@ class MainActivity : ComponentActivity() {
                 )
                 respond(id, Result.success(true))
             }
-            else -> {
-                if (method == "cancel" && params.optString("operation") == "launch.check") {
-                    stopLaunchMusicNow()
-                }
-                controller.request(method, params) { result ->
-                    if (method == "settings.save" && result.isSuccess) {
-                        val patch = params.optJSONObject("preferences")
-                        if (Build.VERSION.SDK_INT >= 31 && patch?.has("launcherIntro") == true) {
-                            // Android draws the splash before MainActivity can read preferences.
-                            val themeId = if (patch.getBoolean("launcherIntro")) R.style.Theme_MobileLauncher_Start
-                                else R.style.Theme_MobileLauncher_StaticStart
-                            runCatching { splashScreen.setSplashScreenTheme(themeId) }
-                                .onFailure { Log.w("tMLPocketLauncher", "Unable to update the system splash theme", it) }
-                        }
-                        applyOrientation()
-                    }
-                    if (method == "store.gog.logout" && result.isSuccess) {
-                        android.webkit.CookieManager.getInstance().removeAllCookies(null)
-                        android.webkit.CookieManager.getInstance().flush()
-                    }
-                    respond(id, result)
-                }
+            else -> forwardRequest(id, method, params)
+        }
+    }
+
+    private fun pickWallpaperVideo(id: String) {
+        check(wallpaperRequestId == null) { "The video picker is already open" }
+        val gallery = Intent(Intent.ACTION_PICK).setDataAndType(
+            android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "video/*"
+        ).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val picker = if (Build.VERSION.SDK_INT >= 33) {
+            Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType("video/*")
+        } else gallery
+        try {
+            startActivityForResult(picker, VIDEO_CHOOSER)
+        } catch (unavailable: android.content.ActivityNotFoundException) {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                type = "video/*"
+                addCategory(Intent.CATEGORY_OPENABLE)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }, VIDEO_CHOOSER)
+        }
+        wallpaperRequestId = id
+    }
+
+    private fun shareDiagnostics(id: String, method: String, params: JSONObject) {
+        val session = if (method == "crashReport.share") requireNotNull(pendingCrash).session.also {
+            require(it == params.getString("session"))
+        } else null
+        crashWorker.execute {
+            val result = runCatching {
+                if (method == "renderDiagnostics.share") GameCrashReports.shareRendering(controller.settings.localizedContext())
+                else if (method == "gameDiagnostics.share") GameCrashReports.shareRun(applicationContext)
+                else if (method == "crashReport.shareLauncher") LauncherDiagnostics.archive(applicationContext)
+                else GameCrashReports.archive(applicationContext,
+                    session ?: GameCrashReports.mostRecentReport(applicationContext))
             }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) respond(id, result.mapCatching { uri ->
+                    startActivity(GameCrashReports.shareIntent(uri, controller.settings.localizedContext().getString(R.string.share)))
+                    true
+                })
+            }
+        }
+    }
+
+    private fun respondToCrashReport(id: String, method: String, params: JSONObject) {
+        val report = pendingCrash
+        if (report != null && report.session == params.getString("session")) {
+            if (method == "crashReport.copy") {
+                val label = controller.settings.localizedContext().getString(R.string.game_crash_report)
+                requireNotNull(getSystemService(ClipboardManager::class.java))
+                    .setPrimaryClip(ClipData.newPlainText(label, report.text))
+            } else {
+                GameCrashReports.handled(applicationContext, report.session)
+                pendingCrash = null
+            }
+        }
+        respond(id, Result.success(true))
+    }
+
+    private fun authorizeGog(id: String) {
+        require(gogRequestId == null) { "The GOG authorization page is already open." }
+        gogRequestId = id
+        controller.request(
+            "store.gog.auth",
+            JSONObject().put("state", java.util.UUID.randomUUID().toString()),
+        ) { result ->
+            if (isDestroyed || isFinishing) return@request
+            result.fold(
+                { value ->
+                    runCatching {
+                            startActivityForResult(
+                                Intent(this, GogLoginActivity::class.java)
+                                    .putExtra("url", (value as JSONObject).getString("url")),
+                                GOG_LOGIN,
+                            )
+                        }
+                        .onFailure {
+                            gogRequestId = null
+                            respond(id, Result.failure(it))
+                        }
+                },
+                {
+                    gogRequestId = null
+                    respond(id, Result.failure(it))
+                },
+            )
+        }
+    }
+
+    private fun launchOrRejoinGame(id: String, params: JSONObject) {
+        Log.i("tMLPocketLauncher", "Game launch requested")
+        if (launchPending || returningFromGame) {
+            respond(id, Result.failure(IllegalStateException("Game launch in progress.")))
+            return
+        }
+        val editor = params.optString("editor").takeIf { it.isNotEmpty() }?.let {
+            GameLayoutEditor.valueOf(it.uppercase(java.util.Locale.ROOT))
+        }
+        launchPending = true
+        fun launchChecked() {
+          startLaunchMusicIfNeeded()
+          controller.request("launch.check", params) { result ->
+            if (isDestroyed || isFinishing) {
+                stopLaunchMusicNow()
+                return@request
+            }
+            val launched =
+                result.mapCatching {
+                    val plan = it as JSONObject
+                    if (plan.optBoolean("missingTerrariaPe")) {
+                        stopLaunchMusicNow()
+                        return@mapCatching plan
+                    }
+                    val args =
+                        plan.getJSONArray("arguments")
+                            .strings()
+                            .toTypedArray()
+                    val crashSession = GameCrashReports.begin(
+                        applicationContext,
+                        it.optString("version"),
+                        plan.getString("rendererPlugin"),
+                        plan.getString("fna3dVersion"),
+                    )
+                    val modsDir = plan.optString("modsDir")
+                    ui.launchModsDir = modsDir
+                    val musicStartMs = launchMusicPlayer?.currentPositionMs() ?: 0
+                    stopLaunchMusicNow()
+                    try {
+                        startActivity(
+                            Intent(this, GameActivity::class.java)
+                                .putExtra("launcherArguments", args)
+                                .putExtra("rendererPlugin", plan.getString("rendererPlugin"))
+                                .putExtra("fna3dVersion", plan.getString("fna3dVersion"))
+                                .putExtra("backgroundModLoading", plan.optBoolean("backgroundModLoading"))
+                                .putExtra("launchProgress", launchProgressReceiver())
+                                .putExtra("crashSession", crashSession)
+                                .putExtra("layoutEditor", editor?.code ?: 0)
+                                .putExtra("instance", plan.getString("instance"))
+                                .putExtra("packId", plan.getString("packId"))
+                                .putExtra("modsDir", modsDir)
+                                .putExtra("tmlVersion", it.optString("version"))
+                                .putExtra("musicStartMs", musicStartMs),
+                            ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle(),
+                        )
+                    } catch (failure: RuntimeException) {
+                        stopLaunchMusicNow()
+                        GameCrashReports.failed(applicationContext, crashSession, failure)
+                        throw failure
+                    }
+                    returningFromGame = true
+                    controller.gameHandedOff()
+                    Log.i("tMLPocketLauncher", "Game handed off to ${packageName}:game")
+                    JSONObject().put("handedOff", true)
+                }
+            if (launched.isFailure) stopLaunchMusicNow()
+            launchPending = false
+            respond(id, launched)
+          }
+        }
+        if (editor == null) launchChecked()
+        else {
+            val request = Intent(GameHostActivity.EDITOR_REJOIN).setPackage(packageName)
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND or Intent.FLAG_RECEIVER_REGISTERED_ONLY)
+                .putExtra("instance", params.getString("instance"))
+                .putExtra("layoutEditor", editor.code)
+            if (params.has("packId")) request.putExtra("packId", params.getString("packId"))
+            sendOrderedBroadcast(request, null, object : BroadcastReceiver() {
+                @Suppress("DEPRECATION")
+                override fun onReceive(context: Context, intent: Intent) {
+                    if (isFinishing || isDestroyed) return
+                    if (resultCode == Activity.RESULT_CANCELED) {
+                        launchChecked()
+                        return
+                    }
+                    launchPending = false
+                    respond(id, runCatching {
+                        check(resultCode == Activity.RESULT_OK) { resultData ?: "Could not return to the game." }
+                        val rejoin = requireNotNull(getResultExtras(false))
+                        val game = requireNotNull(rejoin.getParcelable<Intent>("game"))
+                        val task = requireNotNull(getSystemService(ActivityManager::class.java)).appTasks
+                            .firstOrNull { it.taskInfo?.id == rejoin.getInt("task") }
+                        checkNotNull(task) { "The game has exited. Try again." }
+                        task.startActivity(this@MainActivity, game, ActivityOptions.makeCustomAnimation(this@MainActivity, 0, 0).toBundle())
+                        returningFromGame = true
+                        controller.gameHandedOff()
+                        JSONObject().put("handedOff", true)
+                    })
+                }
+            }, null, Activity.RESULT_CANCELED, null, null)
+        }
+    }
+
+    private fun forwardRequest(id: String, method: String, params: JSONObject) {
+        if (method == "cancel" && params.optString("operation") == "launch.check") {
+            stopLaunchMusicNow()
+        }
+        controller.request(method, params) { result ->
+            if (method == "settings.save" && result.isSuccess) {
+                val patch = params.optJSONObject("preferences")
+                if (Build.VERSION.SDK_INT >= 31 && patch?.has("launcherIntro") == true) {
+                    // Android draws the splash before MainActivity can read preferences.
+                    val themeId = if (patch.getBoolean("launcherIntro")) R.style.Theme_MobileLauncher_Start
+                        else R.style.Theme_MobileLauncher_StaticStart
+                    runCatching { splashScreen.setSplashScreenTheme(themeId) }
+                        .onFailure { Log.w("tMLPocketLauncher", "Unable to update the system splash theme", it) }
+                }
+                applyOrientation()
+            }
+            if (method == "store.gog.logout" && result.isSuccess) {
+                android.webkit.CookieManager.getInstance().removeAllCookies(null)
+                android.webkit.CookieManager.getInstance().flush()
+            }
+            respond(id, result)
         }
     }
 
@@ -2510,7 +1860,7 @@ class MainActivity : ComponentActivity() {
             "mods" -> gameStorage.userData().resolve("Mods")
             else -> null
         }
-        require(target != null && target.isDirectory) { "目录尚未创建或无法访问" }
+        require(target != null && target.isDirectory) { "This folder does not exist yet or cannot be accessed." }
         val shared = target.toPath().startsWith(gameStorage.sharedRoot.toPath())
         val authority = if (shared) "com.android.externalstorage.documents" else "$packageName.folders"
         val documentId = if (shared) {
@@ -2545,7 +1895,7 @@ class MainActivity : ComponentActivity() {
         } else {
             val browse = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).putExtra(DocumentsContract.EXTRA_INITIAL_URI, uri)
             try { startActivity(browse) }
-            catch (_: ActivityNotFoundException) { error("未找到可打开目录的文件管理器") }
+            catch (_: ActivityNotFoundException) { error("No file manager is available to open this folder.") }
         }
     }
 
@@ -2564,14 +1914,14 @@ class MainActivity : ComponentActivity() {
 
     private fun openExternal(address: String) {
         val uri = Uri.parse(address)
-        require(uri.scheme == "https" && !uri.host.isNullOrBlank()) { "只能打开 HTTPS 网页" }
+        require(uri.scheme == "https" && !uri.host.isNullOrBlank()) { "Only HTTPS pages can be opened." }
         startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
     }
 
     private fun installDownloadedLauncherApk(apkFile: File) {
         if (!apkFile.isFile) {
             rustCfg.pendingInstallApk = null
-            ui.notify("安装包校验失败，请重试下载。")
+            ui.notify("Downloaded APK failed verification. Please retry.")
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
@@ -2588,7 +1938,7 @@ class MainActivity : ComponentActivity() {
             }
             startActivity(installIntent)
         } catch (e: Exception) {
-            ui.notify(e.localizedMessage ?: "安装失败，请重试。")
+            ui.notify(e.localizedMessage ?: "Installation failed. Please retry.")
         }
     }
 

@@ -24,7 +24,7 @@ internal class TmlVersionCatalog(private val state: JSONObject) {
         if (state.has(VERSIONS)) {
             state.optString(ACTIVE).takeIf { it.isNotEmpty() }?.also {
                 checkId(it)
-                if (!records.containsKey(it)) throw IOException("当前 tML 版本记录不存在")
+                if (!records.containsKey(it)) throw IOException("The current tML version record is missing.")
             }
         } else records.keys.singleOrNull()
 
@@ -36,7 +36,7 @@ internal class TmlVersionCatalog(private val state: JSONObject) {
 
     fun requireRecord(id: String): JSONObject {
         checkId(id)
-        return records[id] ?: throw IOException("所选 tML 版本不存在，请刷新版本列表")
+        return records[id] ?: throw IOException("The selected tML version is unavailable. Refresh the version list.")
     }
 
     fun persist() {
@@ -60,7 +60,7 @@ internal class TmlVersionCatalog(private val state: JSONObject) {
         fun checkId(id: String) {
             if (id == LEGACY_ID) return
             if (runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)) return
-            throw IOException("无效的 tML 版本标识")
+            throw IOException("Invalid tML version ID.")
         }
 
         private fun normalizedVersion(version: String) =

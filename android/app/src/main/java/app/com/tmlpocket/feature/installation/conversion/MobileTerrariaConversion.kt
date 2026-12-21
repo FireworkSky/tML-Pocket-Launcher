@@ -27,7 +27,7 @@ import org.json.JSONObject
 internal object MobileTerrariaConversion {
     private const val INSTALL = 1
     private const val WARM_TEXTURES = 2
-    private const val REIMPORT = "请在游戏页重新选择 Android 版以刷新资源"
+    private const val REIMPORT = "Select the Android edition again on the Games page to refresh its assets."
     private val legacySplash = Regex("""Images/logo_[1-8]\.xnb""")
 
     @Synchronized
@@ -51,7 +51,7 @@ internal object MobileTerrariaConversion {
 
         val workspace = Files.createTempDirectory(parent.toPath(), ".conversion-").toFile()
         try {
-            check(workspace.usableSpace >= 2L * 1024 * 1024 * 1024) { "本机转换需要至少 2 GiB 可用空间" }
+            check(workspace.usableSpace >= 2L * 1024 * 1024 * 1024) { "Conversion requires at least 2 GiB of free space." }
             val profileTextures = prepareInventory(context, workspace)
             for ((id, name) in mapOf(R.raw.pe_music_settings to "TerrariaMusic.xgs", R.raw.pe_music_cues to "Sound Bank.xsb")) {
                 context.resources.openRawResource(id).use { copyBounded(it, File(workspace, name), MAX_PROFILE_ENTRY) }
@@ -79,7 +79,7 @@ internal object MobileTerrariaConversion {
             }
             File(staged, "conversion-report.json").writeText(report.toString())
             check(MobileTerrariaPackage.fingerprint(MobileTerrariaPackage.requireInstalled(context, packageName)) ==
-                MobileTerrariaPackage.fingerprint(info)) { "准备期间 Android 版已更新，请重试" }
+                MobileTerrariaPackage.fingerprint(info)) { "The Android edition was updated during setup. Try again." }
             File(staged, "${MobileContent.CONTROL_ART_DIRECTORY}/revision")
                 .writeText(MobileContent.CONTROL_ART_REVISION)
             check(progress.update("verify", 1, 1)) { "Mobile Terraria conversion cancelled" }
@@ -125,7 +125,7 @@ internal object MobileTerrariaConversion {
                 val staged = File(workspace, "result")
                 loadNativeLibrary("terraria_converter")
                 val result = JSONObject(convertNative(workspace.absolutePath, staged.absolutePath, progress, WARM_TEXTURES))
-                check(result.getBoolean("complete")) { "Terraria PE 贴图缓存不完整" }
+                check(result.getBoolean("complete")) { "Incomplete Terraria PE texture cache" }
                 val pack = File(staged, "textures.bin")
                 val index = File(staged, "textures.tsv")
                 verifyIndex(workspace, index, pack)
@@ -183,11 +183,11 @@ internal object MobileTerrariaConversion {
             val rawBytes = raw.toLong()
             val storedBytes = stored.toLong()
             check(remaining.remove(name) == rawBytes && offset.toLong() == end && storedBytes in 1..rawBytes) {
-                "无效的 PE 贴图索引：$name"
+                "Invalid PE texture index: $name"
             }
             end = Math.addExact(end, storedBytes)
         }
-        check(remaining.isEmpty() && pack.isFile && end == pack.length()) { "Terraria PE 贴图缓存不完整" }
+        check(remaining.isEmpty() && pack.isFile && end == pack.length()) { "Incomplete Terraria PE texture cache" }
     }
 
     private fun cacheReady(directory: File): Boolean = runCatching {
@@ -212,11 +212,11 @@ internal object MobileTerrariaConversion {
                 for (name in names) {
                     if (name !in pending) continue
                     val entry = zip.getEntry(MobileTerrariaPackage.DATA + name) ?: continue
-                    require(!entry.isDirectory && entry.size in 1..MAX_UNITY_ENTRY) { "无效的 Unity 资源大小" }
+                    require(!entry.isDirectory && entry.size in 1..MAX_UNITY_ENTRY) { "Invalid Unity asset size." }
                     zip.getInputStream(entry).use { input ->
                         copyBounded(input, File(workspace, name), entry.size) {
                             if (!progress.update("extract", names.indexOf(name), names.size)) {
-                                throw CancellationException("Android 资源转换已取消")
+                                throw CancellationException("Android asset conversion canceled.")
                             }
                         }
                     }
@@ -225,7 +225,7 @@ internal object MobileTerrariaConversion {
             }
             if (pending.isEmpty()) break
         }
-        check(pending.isEmpty()) { "安装包缺少 Unity 资源文件" }
+        check(pending.isEmpty()) { "The package is missing Unity assets." }
     }
 
     private fun prepareControlRecipes(context: Context, workspace: File): List<String> {
@@ -291,7 +291,7 @@ internal object MobileTerrariaConversion {
             val path = header.indexOf("Path")
             val width = header.indexOf("Width")
             val height = header.indexOf("Height")
-            require(minOf(path, width, height) >= 0) { "无效的贴图资源清单" }
+            require(minOf(path, width, height) >= 0) { "Invalid texture manifest." }
             for (line in rows) {
                 if (line.isBlank()) continue
                 val fields = line.split('\t')
@@ -329,7 +329,7 @@ internal object MobileTerrariaConversion {
                 generated[name] = requireNotNull(inventory.remove(name)) { "Invalid generated UI texture: $name" }
             }
         }
-        require(inventory.isNotEmpty()) { "资源清单为空" }
+        require(inventory.isNotEmpty()) { "The asset manifest is empty." }
         File(workspace, "inventory.tsv").bufferedWriter().use { writer ->
             for ((name, size) in inventory) writer.write("$name\t${size.first}\t${size.second}\n")
         }
@@ -345,7 +345,7 @@ internal object MobileTerrariaConversion {
                 val count = input.read(buffer)
                 if (count < 0) break
                 size += count
-                check(size <= limit) { "资源文件超出大小限制" }
+                check(size <= limit) { "The asset file exceeds the size limit." }
                 progress()
                 output.write(buffer, 0, count)
             }

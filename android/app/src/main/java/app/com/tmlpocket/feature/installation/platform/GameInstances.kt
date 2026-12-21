@@ -19,18 +19,18 @@ internal class GameInstances(private val root: File) {
 
     private fun read(): JSONObject {
         if (!catalog.exists()) return JSONObject().put("active", DEFAULT).put("entries", JSONArray()
-            .put(JSONObject().put("id", DEFAULT).put("name", "默认实例")))
-        require(!Files.isSymbolicLink(catalog.toPath()) && catalog.length() <= 1024 * 1024) { "实例目录记录无效" }
+            .put(JSONObject().put("id", DEFAULT).put("name", "Default instance")))
+        require(!Files.isSymbolicLink(catalog.toPath()) && catalog.length() <= 1024 * 1024) { "Invalid instance directory record." }
         return JSONObject(catalog.readText()).also { state ->
             val entries = state.getJSONArray("entries")
-            require(entries.length() in 1..100) { "实例数量无效" }
+            require(entries.length() in 1..100) { "Invalid instance count." }
             val ids = mutableSetOf<String>()
             for (index in 0 until entries.length()) {
                 val entry = entries.getJSONObject(index)
                 checkId(entry.getString("id"))
-                require(ids.add(entry.getString("id"))) { "实例标识重复" }
+                require(ids.add(entry.getString("id"))) { "Duplicate instance ID." }
             }
-            require(DEFAULT in ids && state.getString("active") in ids) { "当前实例不存在" }
+            require(DEFAULT in ids && state.getString("active") in ids) { "The active instance does not exist." }
         }
     }
 
@@ -40,23 +40,23 @@ internal class GameInstances(private val root: File) {
         checkId(id)
         val entries = state.getJSONArray("entries")
         return (0 until entries.length()).map { entries.getJSONObject(it) }
-            .firstOrNull { it.getString("id") == id } ?: error("实例不存在")
+            .firstOrNull { it.getString("id") == id } ?: error("This instance does not exist.")
     }
 
     fun userData(): File = directory(activeId())
 
     /** Move only tML's own preferences. The launcher layout and mod configs are independent. */
     fun resetGameConfig(id: String, includeSettings: Boolean): Boolean {
-        check(activeId() == id) { "当前实例已更改，请刷新后重试。" }
+        check(activeId() == id) { "The active instance changed. Refresh and try again." }
         val root = directory(id).toPath()
         val names = if (includeSettings) listOf("input profiles.json", "config.json") else listOf("input profiles.json")
         val files = names.map { root.resolve(it) }.filterNot { Files.notExists(it, NOFOLLOW_LINKS) }
         if (files.isEmpty()) return false
-        check(files.all { Files.isRegularFile(it, NOFOLLOW_LINKS) }) { "游戏配置文件异常，已取消重置。" }
+        check(files.all { Files.isRegularFile(it, NOFOLLOW_LINKS) }) { "Invalid game settings file. Reset canceled." }
 
         val backups = root.resolve("ConfigBackups")
         if (Files.notExists(backups, NOFOLLOW_LINKS)) Files.createDirectory(backups)
-        check(Files.isDirectory(backups, NOFOLLOW_LINKS)) { "配置备份目录无效，已取消重置。" }
+        check(Files.isDirectory(backups, NOFOLLOW_LINKS)) { "Invalid settings backup folder. Reset canceled." }
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())
         val backup = Files.createTempDirectory(backups, "$stamp-")
         val moved = mutableListOf<Path>()
@@ -70,14 +70,14 @@ internal class GameInstances(private val root: File) {
                 runCatching { Files.move(backup.resolve(file.fileName), file) }.onFailure(failure::addSuppressed)
             }
             runCatching { Files.delete(backup) }.onFailure(failure::addSuppressed)
-            throw IllegalStateException("重置失败，请检查文件权限和配置备份目录。", failure)
+            throw IllegalStateException("Reset failed. Check file permissions and the settings backup folder.", failure)
         }
         return true
     }
 
     fun ensureModsDirectory(id: String) {
         val mods = File(directory(id), "Mods").toPath()
-        require(!Files.isSymbolicLink(mods)) { "模组目录不能使用符号链接" }
+        require(!Files.isSymbolicLink(mods)) { "Symbolic links are not allowed for mod directories." }
         Files.createDirectories(mods)
     }
 
@@ -86,7 +86,7 @@ internal class GameInstances(private val root: File) {
         val instances = File(root, "instances")
         val instance = File(instances, id)
         val result = if (id == DEFAULT) File(root, "userdata") else File(instance, "userdata")
-        require(listOf(instances, instance, result).none { Files.isSymbolicLink(it.toPath()) }) { "实例目录不能使用符号链接" }
+        require(listOf(instances, instance, result).none { Files.isSymbolicLink(it.toPath()) }) { "The instance directory cannot be a symbolic link." }
         return result
     }
 
@@ -109,7 +109,7 @@ internal class GameInstances(private val root: File) {
 
     fun create(name: String, versionId: String?, preferences: JSONObject): JSONObject {
         val state = read()
-        require(state.getJSONArray("entries").length() < 100) { "最多创建 100 个实例" }
+        require(state.getJSONArray("entries").length() < 100) { "Up to 100 instances are supported" }
         val value = JSONObject().put("id", UUID.randomUUID().toString()).put("name", validName(name))
             .put("preferences", preferences)
         versionId?.let { TmlVersionCatalog.checkId(it); value.put("versionId", it) }
@@ -121,7 +121,7 @@ internal class GameInstances(private val root: File) {
 
     fun select(id: String) {
         val state = read()
-        require(!entry(state, id).optBoolean("archived")) { "请先恢复归档实例" }
+        require(!entry(state, id).optBoolean("archived")) { "Restore the archived instance first." }
         state.put("active", id)
         ModRepository.write(catalog, state.toString(2))
     }
@@ -133,22 +133,22 @@ internal class GameInstances(private val root: File) {
     }
 
     fun archive(id: String, archived: Boolean) {
-        require(id != DEFAULT) { "默认实例不能归档" }
+        require(id != DEFAULT) { "The default instance cannot be archived." }
         val state = read()
         val item = entry(state, id)
-        require(!item.optBoolean("deleting")) { "请继续删除此实例" }
+        require(!item.optBoolean("deleting")) { "Resume deleting this instance." }
         item.put("archived", archived)
         if (archived && state.getString("active") == id) state.put("active", DEFAULT)
         ModRepository.write(catalog, state.toString(2))
     }
 
     fun delete(id: String) {
-        require(id != DEFAULT) { "默认实例不能删除" }
+        require(id != DEFAULT) { "The default instance cannot be deleted." }
         val state = read()
         val item = entry(state, id)
         val instance = directory(id).parentFile!!
         val backups = File(root, "backups")
-        require(!Files.isSymbolicLink(backups.toPath())) { "备份目录不能使用符号链接" }
+        require(!Files.isSymbolicLink(backups.toPath())) { "The backup directory cannot be a symbolic link." }
 
         // Persist the fallback first. A failed or interrupted cleanup can be retried from the list.
         item.put("deleting", true).put("archived", true)
@@ -214,11 +214,11 @@ internal class GameInstances(private val root: File) {
     }
 
     private fun validName(name: String): String = name.trim().also {
-        require(it.length in 1..80 && it.none { c -> c.code < 32 }) { "请输入 1–80 个字符的实例名称" }
+        require(it.length in 1..80 && it.none { c -> c.code < 32 }) { "Enter an instance name between 1 and 80 characters" }
     }
 
     private fun checkId(id: String) {
-        require(id == DEFAULT || runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)) { "无效实例标识" }
+        require(id == DEFAULT || runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)) { "Invalid instance ID." }
     }
 
     companion object {

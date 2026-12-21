@@ -5,9 +5,9 @@ The Android launcher uses Rust and Jetpack Compose. See [Android launcher](andro
 ## Rendering and state
 
 - [MainActivity](../android/app/src/main/java/app/com/tmlpocket/feature/launcher/ui/MainActivity.kt) hosts `RustLauncherView` and `ComposeView`. It selects the renderer for the current page and pauses Rust rendering when the surface is inactive. Compose is also the fallback if `libtml_ui.so` cannot load.
-- [RustUiBridge](../android/app/src/main/java/app/com/tmlpocket/feature/launcher/ui/RustUiBridge.kt) packs state for the [Rust UI](../android/native/perf-rs/crates/launcher-ui/src/) through [JNI](../android/native/launcher-ui/). Keep field order, types and protocol version aligned with [state.rs](../android/native/perf-rs/crates/launcher-ui/src/state.rs). Check action names against the Kotlin handlers.
+- [RustUiBridge](../android/app/src/main/java/app/com/tmlpocket/feature/launcher/ui/RustUiBridge.kt) packs state for the [Rust UI](../android/native/perf-rs/crates/launcher-ui/src/) through [JNI](../android/native/launcher-ui/). Keep [LauncherStateWriter](../android/app/src/main/java/app/com/tmlpocket/feature/launcher/protocol/LauncherStateWriter.kt) aligned with the [Rust decoder](../android/native/perf-rs/crates/launcher-ui/src/state/protocol.rs). Kotlin and Rust test the same [download snapshot](../android/app/src/test/resources/protocol/download-v8.hex). Trace action names through [page handlers](../android/app/src/main/java/app/com/tmlpocket/feature/launcher/actions/) and [request routing](../android/app/src/main/java/app/com/tmlpocket/feature/launcher/requests/RequestRoute.kt).
 - Kotlin owns launcher settings, background operations and navigation. GOG authorization uses a dedicated WebView. Keep account handling and launcher actions separate from web content.
-- [LauncherStrings](../android/app/src/main/java/app/com/tmlpocket/feature/launcher/LauncherStrings.kt) reads `launcher-strings.xz`. Check Chinese, English, Russian, Spanish and Portuguese in both renderers, including placeholders, long labels and accessibility text.
+- [LauncherStrings](../android/app/src/main/java/app/com/tmlpocket/core/localization/LauncherStrings.kt) reads `launcher-strings.xz`. Check Chinese, English, Russian, Spanish and Portuguese in both renderers, including placeholders, long labels and accessibility text.
 
 ## Navigation
 

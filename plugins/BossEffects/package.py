@@ -11,16 +11,16 @@ def integer(key, label, default, minimum, maximum):
     return dict(key=key, label=label, type="integer", default=default, min=minimum, max=maximum)
 
 
-workers = integer("workers", "粒子计算最大并行数（1 为串行）", 2, 1, 4)
+workers = integer("workers", "Maximum particle workers (1 for serial processing)", 2, 1, 4)
 targets = [
-    ("Calamity", "CalamityMod", "2.2.4", "灾厄战斗特效",
-     "多 Boss 或密集弹幕时减少普通烟雾。大批量灾厄与神吞扭曲粒子可并行更新。",
-     [workers, integer("smokePercent", "拥挤场景普通烟雾保留率（%）", 50, 10, 100)]),
-    ("Fargo", "FargowiltasSouls", "1.7.3.9", "法狗魂弹幕拖尾",
-     "多 Boss 或密集弹幕时省略远处突变体环形弹和小球的光晕与拖尾。弹体单独绘制。",
-     [integer("nearRadius", "保留完整拖尾的近身范围（像素）", 320, 160, 800)]),
-    ("Wrath", "NoxusBoss", "1.2.31", "众神之怒粒子顶点",
-     "为大型基础快速粒子系统分块生成顶点，在渲染线程上传。可与内置索引缓存同时使用。",
+    ("Calamity", "CalamityMod", "2.2.4", "Calamity combat effects",
+     "Reduce smoke in busy fights and update large batches of distortion particles in parallel.",
+     [workers, integer("smokePercent", "Smoke retained during busy fights (%)", 50, 10, 100)]),
+    ("Fargo", "FargowiltasSouls", "1.7.3.9", "Fargo's Souls projectile trails",
+     "Skip distant Mutant projectile glows and trails in busy fights. Projectiles remain visible.",
+     [integer("nearRadius", "Full trail radius (pixels)", 320, 160, 800)]),
+    ("Wrath", "NoxusBoss", "1.2.31", "Wrath of the Gods particle vertices",
+     "Build vertex batches for large particle systems and upload them on the render thread. Compatible with index caching.",
      [workers]),
 ]
 

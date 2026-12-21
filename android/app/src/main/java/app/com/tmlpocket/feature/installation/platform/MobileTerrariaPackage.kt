@@ -25,7 +25,7 @@ internal object MobileTerrariaPackage {
         // until the actual source APK changes or the user explicitly reimports them.
         game.mobileApk?.let { imported ->
             check(imported.substringBeforeLast(':') == fingerprint(info).substringBeforeLast(':')) {
-                "Android 版已更新，请在游戏页重新选择该版本"
+                "The Android edition was updated. Select it again on the Games page."
             }
         }
         return checkNotNull(completeControlArt(context, game.terrariaRoot)) {
@@ -87,12 +87,12 @@ internal object MobileTerrariaPackage {
             completeControlArt(context, root) != null && MobileConversionProfile.isCurrentProfile(context, root, fingerprint)
         }
 
-    class NotInstalled : IllegalStateException("本机未检测到支持的 Terraria 手机版。")
+    class NotInstalled : IllegalStateException("No supported Terraria mobile edition was found on this device.")
 
     fun requireInstalled(context: Context, packageName: String? = null): PackageInfo {
         val name = packageName ?: MobileTerrariaChannel.GOOGLE_PLAY.packageName
         require(MobileTerrariaChannel.entries.any { it.packageName == name }) {
-            "请选择受支持的 Android 版 Terraria"
+            "Select a supported Android edition of Terraria."
         }
         return readInstalled(context, name) ?: throw NotInstalled()
     }

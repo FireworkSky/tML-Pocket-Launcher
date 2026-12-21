@@ -1,5 +1,6 @@
 package app.com.tmlpocket.feature.launcher
 
+import app.com.tmlpocket.core.localization.LocalizedInputs
 import android.content.res.AssetManager
 import java.io.File
 import java.io.InputStream
@@ -14,11 +15,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 // These are the original native themes, independent of the custom layout named
-// 灾厄实用简洁布局. They use the same archive, preview and apply path as other packs.
+// Compact Calamity layout. These packs use the same archive, preview and apply path.
 internal enum class ClassicLayout(val source: String, val title: String, val description: String) {
-    PC("drawn", "PC 布局", "使用原版 PC 界面和控件纹理。"),
-    PE("pe", "PE 布局", "使用已导入的手机版界面和控件纹理。"),
-    CALAMITY("calamity", "灾厄布局", "使用原版灾厄界面和控件纹理。");
+    PC("drawn", "PC layout", "Original PC interface and controls"),
+    PE("pe", "PE layout", "Imported mobile interface and controls"),
+    CALAMITY("calamity", "Calamity layout", "Original Calamity interface and controls");
 
     val filename = "classic-$source.zip"
     val id = UUID.nameUUIDFromBytes("control-layouts/$filename".toByteArray()).toString()
@@ -32,7 +33,7 @@ internal enum class ClassicLayout(val source: String, val title: String, val des
         val retiredDefaultId = UUID.nameUUIDFromBytes("control-layouts/svg-dual-stick.zip".toByteArray()).toString()
         // Previously seeded archives remain on upgraded devices. Never offer them as imported packs.
         val retiredIds = setOf(retiredDefaultId, "b24ce372-6985-3df3-b1b4-d99a8d7cbf68")
-        private val retiredPresetNames = setOf("默认布局", "科技风布局", "SVG 双摇杆")
+        private val retiredPresetNames = setOf("Default layout", "Tech layout", "SVG dual sticks") + LocalizedInputs.lines("retired-layouts.txt")
 
         fun initializePc(settings: MobileControlsSettings, live: JSONObject, savedPc: () -> JSONObject? = { null }): Boolean {
             val active = live.optString(MobileControlsSettings.ACTIVE_PACK)
@@ -149,7 +150,7 @@ internal class ControlLayoutPacks(
         val live = settings.snapshot()
         if (activeId(live) != id) {
             val next = resolvePack(settings, file, live)
-            check(next.textureSource != "pe" || hasPeTextures()) { "PE 纹理（需先导入手机版资源）" }
+            check(next.textureSource != "pe" || hasPeTextures()) { "PE textures (import mobile assets first)" }
             preserveActive(settings, live)
             settings.applyPack(next.profile, id, next.textureSource)
         }
@@ -187,7 +188,7 @@ internal class ControlLayoutPacks(
     }
 
     @Synchronized fun delete(id: String, settings: MobileControlsSettings): JSONObject {
-        require(id !in classic) { "无法删除内置布局" }
+        require(id !in classic) { "Built-in layouts cannot be deleted." }
         Files.delete(archive(id).toPath())
         File(directory, "edits/$id").listFiles()?.forEach { it.delete() }
         File(directory, "edits/$id").delete()
@@ -195,8 +196,8 @@ internal class ControlLayoutPacks(
     }
 
     private fun archive(id: String): File {
-        require(UUID.fromString(id).toString() == id && id !in ClassicLayout.retiredIds) { "布局包编号无效" }
-        return File(directory, "$id.zip").also { require(it.isFile) { "布局包不存在" } }
+        require(UUID.fromString(id).toString() == id && id !in ClassicLayout.retiredIds) { "Invalid layout pack ID." }
+        return File(directory, "$id.zip").also { require(it.isFile) { "Layout pack not found." } }
     }
 
     private fun activeId(live: JSONObject): String? {

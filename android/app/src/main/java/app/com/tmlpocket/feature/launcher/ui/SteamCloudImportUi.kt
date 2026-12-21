@@ -82,7 +82,7 @@ internal fun SteamCloudImportSheet(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                errorMsg = e.message ?: ui.t("读取 Steam Cloud 列表失败")
+                errorMsg = e.message ?: ui.t("Failed to list Steam Cloud files")
             } finally {
                 loading = false
             }
@@ -102,21 +102,21 @@ internal fun SteamCloudImportSheet(
                 Text("Steam Cloud", Modifier.weight(1f).padding(start = 9.dp), fontWeight = FontWeight.SemiBold,
                     color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 IconButton(onClick = ::loadCloud, enabled = !loading && !importing, modifier = Modifier.size(42.dp)) {
-                    StoreIcon("refresh", label = ui.t("刷新"))
+                    StoreIcon("refresh", label = ui.t("Refresh"))
                 }
                 IconButton(onClick = onClose, modifier = Modifier.size(42.dp)) {
-                    StoreIcon("close", Modifier.size(21.dp), ui.t("关闭"))
+                    StoreIcon("close", Modifier.size(21.dp), ui.t("Close"))
                 }
             }
             Row(Modifier.fillMaxWidth().background(Color(0xff192634)).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp)) {
-                CloudTab(ui.t("世界"), worlds.size, activeTab == "worlds") { activeTab = "worlds" }
-                CloudTab(ui.t("角色"), players.size, activeTab == "players") { activeTab = "players" }
-                CloudTab(ui.t("订阅模组"), subscribedMods.size, activeTab == "mods") { activeTab = "mods" }
+                CloudTab(ui.t("Worlds"), worlds.size, activeTab == "worlds") { activeTab = "worlds" }
+                CloudTab(ui.t("Player"), players.size, activeTab == "players") { activeTab = "players" }
+                CloudTab(ui.t("Subscribed Mods"), subscribedMods.size, activeTab == "mods") { activeTab = "mods" }
             }
             Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (activeTab != "mods" && !gameRunning) {
-                    Text(ui.t("单向导入（Steam Cloud → 本机）。覆盖同名文件前将自动创建本地备份。"),
+                    Text(ui.t("One-way import (Steam Cloud → Phone). Automatic local backup created before overwriting any existing file."),
                         fontSize = 11.sp, lineHeight = 15.sp, color = colors.onSurfaceVariant)
                 }
 
@@ -129,7 +129,7 @@ internal fun SteamCloudImportSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            ui.t("游戏正在运行：请先关闭游戏再导入云端世界或角色（订阅模组仍可加入下载队列）。"),
+                            ui.t("Game is running: close the game before importing cloud worlds or players (subscribed mods can still be queued)."),
                             fontSize = 12.sp,
                             color = colors.onErrorContainer,
                         )
@@ -158,14 +158,14 @@ internal fun SteamCloudImportSheet(
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.5.dp)
-                                Text(ui.t("正在读取 Steam Cloud 与订阅列表…"), fontSize = 12.sp, color = colors.onSurfaceVariant)
+                                Text(ui.t("Loading Steam Cloud saves & subscriptions…"), fontSize = 12.sp, color = colors.onSurfaceVariant)
                             }
                         }
                     }
                     activeTab == "mods" -> {
                         if (subscribedMods.isEmpty()) {
                             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                Text(ui.t("未找到已订阅的 tModLoader 创意工坊模组。"), fontSize = 13.sp, color = colors.onSurfaceVariant)
+                                Text(ui.t("No subscribed tModLoader Workshop mods found."), fontSize = 13.sp, color = colors.onSurfaceVariant)
                             }
                         } else {
                             LazyVerticalGrid(
@@ -181,7 +181,7 @@ internal fun SteamCloudImportSheet(
                                     val title = stripTerrariaAndBbCode(mod.optString("title")).ifBlank { name.ifBlank { id } }
                                     val installed = name.isNotBlank() && name.lowercase(Locale.ROOT) in installedModIds
                                     CloudModTile(title, mod.optString("previewUrl").ifBlank { mod.optString("bannerUrl") },
-                                        if (installed) ui.t("已安装") else null, selectedModIds.containsKey(id)) { checked ->
+                                        if (installed) ui.t("Installed") else null, selectedModIds.containsKey(id)) { checked ->
                                         if (checked) selectedModIds[id] = mod else selectedModIds.remove(id)
                                     }
                                 }
@@ -193,7 +193,7 @@ internal fun SteamCloudImportSheet(
                         if (list.isEmpty()) {
                             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 Text(
-                                    ui.t(if (activeTab == "worlds") "Steam Cloud 中未找到世界文件（.wld / .twld）。" else "Steam Cloud 中未找到角色文件（.plr / .tplr）。"),
+                                    ui.t(if (activeTab == "worlds") "No world files (.wld / .twld) found in Steam Cloud." else "No player files (.plr / .tplr) found in Steam Cloud."),
                                     fontSize = 13.sp,
                                     color = colors.onSurfaceVariant,
                                 )
@@ -267,7 +267,7 @@ internal fun SteamCloudImportSheet(
                         },
                         enabled = subscribedMods.isNotEmpty() && !loading,
                     ) {
-                        Text(ui.t(if (allSelected) "取消全选" else "全选模组"), fontSize = 12.sp)
+                        Text(ui.t(if (allSelected) "Deselect All" else "Select All Mods"), fontSize = 12.sp)
                     }
                     CloudAction(
                         onClick = {
@@ -279,16 +279,16 @@ internal fun SteamCloudImportSheet(
                                     "workshop.download",
                                     params("appId" to 1281930, "id" to id, "title" to title),
                                     title,
-                                    "tModLoader 创意工坊",
+                                    "tModLoader Workshop",
                                 )
                             }
                             selectedModIds.clear()
-                            resultMsg = ui.t("已将 {count} 个订阅模组加入下载队列。").replace("{count}", chosen.size.toString())
+                            resultMsg = ui.t("Queued {count} subscribed mod(s) for download.").replace("{count}", chosen.size.toString())
                             ui.notify(resultMsg)
                         },
                         enabled = selectedModIds.isNotEmpty() && !loading,
                     ) {
-                        Text("${ui.t("加入下载队列")} (${selectedModIds.size})", fontSize = 12.sp)
+                        Text("${ui.t("Queue Downloads")} (${selectedModIds.size})", fontSize = 12.sp)
                     }
                 } else {
                     val currentList = if (activeTab == "worlds") worlds else players
@@ -300,7 +300,7 @@ internal fun SteamCloudImportSheet(
                         },
                         enabled = currentList.isNotEmpty() && !importing && !loading,
                     ) {
-                        Text(ui.t("全选当前列表"), fontSize = 12.sp)
+                        Text(ui.t("Select All"), fontSize = 12.sp)
                     }
                     CloudAction(
                         onClick = {
@@ -318,7 +318,7 @@ internal fun SteamCloudImportSheet(
                                     selectedCloudKeys.clear()
                                     if (errs.isNotEmpty()) errorMsg = errs.joinToString("\n")
                                     if (imported > 0 || errs.isEmpty()) {
-                                        resultMsg = ui.t("已导入 {count} 个云存档（自动备份 {backup} 个原有文件）。")
+                                        resultMsg = ui.t("Imported {count} cloud save(s) ({backup} existing file(s) backed up).")
                                             .replace("{count}", imported.toString())
                                             .replace("{backup}", backedUp.toString())
                                         ui.notify(resultMsg)
@@ -326,7 +326,7 @@ internal fun SteamCloudImportSheet(
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
-                                    errorMsg = e.message ?: ui.t("云存档导入失败")
+                                    errorMsg = e.message ?: ui.t("Cloud save import failed")
                                 } finally {
                                     importing = false
                                 }
@@ -335,7 +335,7 @@ internal fun SteamCloudImportSheet(
                         enabled = selectedCloudKeys.isNotEmpty() && !importing && !gameRunning && !loading,
                     ) {
                         Text(
-                            if (importing) ui.t("正在导入…") else "${ui.t("导入所选存档")} (${selectedCloudKeys.size})",
+                            if (importing) ui.t("Importing…") else "${ui.t("Import Selected")} (${selectedCloudKeys.size})",
                             fontSize = 12.sp,
                         )
                     }

@@ -188,7 +188,7 @@ internal fun ModConfigEditorTab(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                errorMsg = e.message ?: ui.t("读取模组配置失败")
+                errorMsg = e.message ?: ui.t("Failed to read mod config schema")
             } finally {
                 loading = false
             }
@@ -213,7 +213,7 @@ internal fun ModConfigEditorTab(
         if (gameRunning || saving) return
         val textToSave = if (rawMode) rawJson else (draftJson?.toString(2) ?: rawJson)
         val parsed = runCatching { JSONObject(textToSave) }.getOrElse { err ->
-            errorMsg = "${ui.t("JSON 格式无效")}：${err.message}"
+            errorMsg = "${ui.t("Invalid JSON")}：${err.message}"
             return
         }
         scope.launch {
@@ -230,11 +230,11 @@ internal fun ModConfigEditorTab(
                     if (i == activeIndex) t.copy(existsOnDisk = true, initialJson = rawJson) else t
                 }
                 dirty = false
-                ui.notify("${ui.t("已保存配置")} (${tab.displayName})")
+                ui.notify("${ui.t("Config saved")} (${tab.displayName})")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                errorMsg = e.message ?: ui.t("保存配置失败")
+                errorMsg = e.message ?: ui.t("Failed to save config")
             } finally {
                 saving = false
             }
@@ -251,7 +251,7 @@ internal fun ModConfigEditorTab(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    ui.t("游戏正在运行：请先关闭游戏再修改模组配置，避免存档或配置冲突。"),
+                    ui.t("Game is running: close the game before editing mod configs to prevent conflicts."),
                     fontSize = 12.sp,
                     color = colors.onErrorContainer,
                 )
@@ -263,22 +263,22 @@ internal fun ModConfigEditorTab(
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.5.dp)
-                        Text(ui.t("正在解析模组配置结构…"), fontSize = 12.sp, color = colors.onSurfaceVariant)
+                        Text(ui.t("Inspecting mod config schema…"), fontSize = 12.sp, color = colors.onSurfaceVariant)
                     }
                 }
             }
             configTabs.isEmpty() || activeTab == null -> {
                 Box(Modifier.weight(1f).fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(ui.t("此模组未提供可编辑的 ModConfig"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(ui.t("This mod does not declare any ModConfig"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         Text(
-                            ui.t("「{mod}」未在程序集或 ModConfigs 目录中声明配置项。")
+                            ui.t("\"{mod}\" has no ModConfig classes in its assembly or saved JSON files.")
                                 .replace("{mod}", modTitle.ifBlank { modId }),
                             fontSize = 12.sp,
                             color = colors.onSurfaceVariant,
                         )
                         if (errorMsg.isNotEmpty()) Text(errorMsg, fontSize = 11.sp, color = colors.error)
-                        TextButton(onClick = { loadSchema() }) { Text(ui.t("重新扫描")) }
+                        TextButton(onClick = { loadSchema() }) { Text(ui.t("Rescan")) }
                     }
                 }
             }
@@ -295,7 +295,7 @@ internal fun ModConfigEditorTab(
                     ) {
                         configTabs.forEachIndexed { idx, tab ->
                             val active = idx == activeIndex
-                            val scopeTag = if (tab.scope.equals("ServerSide", true)) ui.t("服务端") else ui.t("客户端")
+                            val scopeTag = if (tab.scope.equals("ServerSide", true)) ui.t("Server") else ui.t("Client")
                             Row(
                                 Modifier
                                     .clip(btnShape)
@@ -323,7 +323,7 @@ internal fun ModConfigEditorTab(
                                 if (rawMode) {
                                     val parsed = runCatching { JSONObject(rawJson) }.getOrNull()
                                     if (parsed == null) {
-                                        errorMsg = ui.t("当前 Raw JSON 有语法错误，请修正后再切回可视化视图")
+                                        errorMsg = ui.t("Raw JSON has a syntax error. Fix it before switching back to visual view.")
                                     } else {
                                         draftJson = parsed
                                         errorMsg = ""
@@ -336,14 +336,14 @@ internal fun ModConfigEditorTab(
                             },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                         ) {
-                            Text(ui.t(if (rawMode) "可视化" else "Raw JSON"), fontSize = 11.sp)
+                            Text(ui.t(if (rawMode) "Visual" else "Raw JSON"), fontSize = 11.sp)
                         }
                         TextButton(
                             onClick = { confirmReset = true },
                             enabled = !gameRunning && !saving,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                         ) {
-                            Text(ui.t("重置默认"), fontSize = 11.sp, color = colors.error)
+                            Text(ui.t("Reset to default values"), fontSize = 11.sp, color = colors.error)
                         }
                     }
                 }
@@ -355,7 +355,7 @@ internal fun ModConfigEditorTab(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "ModConfigs/${activeTab.fileName}" + if (!activeTab.existsOnDisk) " · ${ui.t("默认配置")}" else "",
+                        "ModConfigs/${activeTab.fileName}" + if (!activeTab.existsOnDisk) " · ${ui.t("Defaults")}" else "",
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
                         color = colors.onSurfaceVariant,
@@ -384,7 +384,7 @@ internal fun ModConfigEditorTab(
                                 cursorBrush = SolidColor(colors.primary),
                                 decorationBox = { inner ->
                                     Box {
-                                        if (fieldFilter.isEmpty()) Text(ui.t("筛选选项…"), fontSize = 11.sp, color = colors.onSurfaceVariant, maxLines = 1)
+                                        if (fieldFilter.isEmpty()) Text(ui.t("Filter options…"), fontSize = 11.sp, color = colors.onSurfaceVariant, maxLines = 1)
                                         inner()
                                     }
                                 },
@@ -427,9 +427,9 @@ internal fun ModConfigEditorTab(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             if (activeTab.fields.isEmpty()) {
-                                Text(ui.t("此配置类没有公开可编辑字段，可切换到 Raw JSON 查看。"), fontSize = 12.sp, color = colors.onSurfaceVariant)
+                                Text(ui.t("No public editable fields found in this config class; switch to Raw JSON to view."), fontSize = 12.sp, color = colors.onSurfaceVariant)
                             } else if (sections.isEmpty()) {
-                                Text(ui.t("没有匹配的配置项。"), fontSize = 12.sp, color = colors.onSurfaceVariant)
+                                Text(ui.t("No matching config options."), fontSize = 12.sp, color = colors.onSurfaceVariant)
                             } else {
                                 sections.forEach { section ->
                                     if (section.header.isNotBlank()) {
@@ -473,7 +473,7 @@ internal fun ModConfigEditorTab(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        ui.t(if (dirty) "有未保存的更改（原子写入 + JSON 校验）" else "配置已是最新状态"),
+                        ui.t(if (dirty) "Unsaved changes (atomic save + JSON validation)" else "Configuration up to date"),
                         fontSize = 11.sp,
                         color = if (dirty) colors.primary else colors.onSurfaceVariant,
                     )
@@ -481,7 +481,7 @@ internal fun ModConfigEditorTab(
                         onClick = ::saveConfig,
                         enabled = (dirty || !activeTab.existsOnDisk) && !gameRunning && !saving,
                     ) {
-                        Text(ui.t(if (saving) "保存中…" else "保存配置"), fontSize = 12.sp)
+                        Text(ui.t(if (saving) "Saving…" else "Save Config"), fontSize = 12.sp)
                     }
                 }
             }
@@ -491,15 +491,15 @@ internal fun ModConfigEditorTab(
     if (confirmReset && activeTab != null) {
         LauncherAlertDialog(
             onDismissRequest = { confirmReset = false },
-            title = { Text(ui.t("重置为默认配置？")) },
+            title = { Text(ui.t("Reset to Defaults?")) },
             text = {
                 Text(
-                    ui.t("将恢复「{file}」的所有选项为默认值。")
+                    ui.t("Reset all options in \"{file}\" back to their defaults?")
                         .replace("{file}", activeTab.displayName),
                     fontSize = 12.sp,
                 )
             },
-            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(ui.t("取消")) } },
+            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(ui.t("Cancel")) } },
             confirmButton = {
                 LauncherButton(onClick = {
                     confirmReset = false
@@ -507,17 +507,17 @@ internal fun ModConfigEditorTab(
                         saving = true
                         try {
                             ui.request("mods.configs.reset", params("file" to activeTab.fileName))
-                            ui.notify(ui.t("已重置为默认配置"))
+                            ui.notify(ui.t("Reset to defaults"))
                             loadSchema()
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            errorMsg = e.message ?: ui.t("重置失败")
+                            errorMsg = e.message ?: ui.t("Reset failed")
                         } finally {
                             saving = false
                         }
                     }
-                }) { Text(ui.t("确认重置")) }
+                }) { Text(ui.t("Confirm Reset")) }
             },
         )
     }
@@ -617,7 +617,7 @@ private fun SchemaConfigFieldRow(
                 )
                 if (field.reloadRequired) {
                     Text(
-                        ui.t("需重载"),
+                        ui.t("Reload"),
                         Modifier.background(colors.primaryContainer, shape).padding(horizontal = 4.dp, vertical = 1.dp),
                         fontSize = 9.sp,
                         color = colors.primary,
@@ -916,7 +916,7 @@ private fun SchemaConfigFieldRow(
                 ) {
                     Box(Modifier.weight(1f).padding(end = 8.dp)) { headerLabel() }
                     Text(
-                        "${field.nestedFields.size} ${ui.t("项")} ${if (expanded) "▴" else "▾"}",
+                        "${field.nestedFields.size} ${ui.t("fields")} ${if (expanded) "▴" else "▾"}",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                         color = colors.primary,

@@ -32,10 +32,10 @@ internal class GamePackageInstaller(filesDir: File, private val zipReader: Packa
                     it is EOFException || it is ZipException
                 } ?: throw failure
             val detail = archiveFailure.message?.takeIf { it.isNotBlank() }
-                ?: "压缩数据意外结束或 ZIP 结构无效"
+                ?: "The ZIP archive is incomplete or invalid."
             throw IOException(
-                "安装包 ZIP 已损坏或下载不完整，请重新下载后导入。\n" +
-                    "详细信息：${archiveFailure.javaClass.simpleName}：$detail",
+                "The ZIP is corrupt or incomplete. Download it again before importing.\n" +
+                    "Details: ${archiveFailure.javaClass.simpleName}: $detail",
                 failure,
             )
         }
@@ -76,7 +76,7 @@ internal class GamePackageInstaller(filesDir: File, private val zipReader: Packa
                 terrariaPackage(state, source) ?: when (source) {
                     TerrariaSource.STEAM -> PackageKind.TERRARIA_STEAM
                     TerrariaSource.GOG -> PackageKind.TERRARIA_GOG
-                    TerrariaSource.ANDROID -> error("安卓资源需通过转换安装")
+                    TerrariaSource.ANDROID -> error("Convert the Android assets to install them.")
                 }
             } else requestedKind
             val oldState = JSONObject(state.toString())
@@ -158,7 +158,7 @@ internal class GamePackageInstaller(filesDir: File, private val zipReader: Packa
             val record = catalog.requireRecord(id)
             val available = runCatching { inventory.versionLayout(id, record) != null }
             if (!available.getOrDefault(false)) {
-                throw IOException("所选 tML 版本文件缺失或已损坏，请重新安装。", available.exceptionOrNull())
+                throw IOException("Files for the selected tML version are missing or damaged. Reinstall that version.", available.exceptionOrNull())
             }
             catalog.activeId = id
             catalog.persist()
@@ -191,7 +191,7 @@ internal class GamePackageInstaller(filesDir: File, private val zipReader: Packa
         synchronized(installLock) {
             checkCancelled(cancelled)
             val state = transactions.readState()
-            val kind = terrariaPackage(state, source) ?: error("未安装此 Terraria 资源")
+            val kind = terrariaPackage(state, source) ?: error("These Terraria assets are not installed.")
             val oldState = JSONObject(state.toString())
             val active = sourceFrom(state)
             state.remove(kind.name)
@@ -217,7 +217,7 @@ internal class GamePackageInstaller(filesDir: File, private val zipReader: Packa
         requireDirectory(staging)
         var journal: JSONObject? = null
         try {
-            progress("正在卸载所选游戏资源…", 95)
+            progress("Removing the selected game assets…", 95)
             val pending =
                 transactions.newTransaction(
                     transaction,
@@ -238,7 +238,7 @@ internal class GamePackageInstaller(filesDir: File, private val zipReader: Packa
             throw failure
         }
         runCatching { transactions.recoverTransaction() }
-        runCatching { progress("所选游戏资源已卸载。", 100) }
+        runCatching { progress("Selected game assets removed.", 100) }
     }
 
     internal fun desktopContentForSteamDownload(): File? = synchronized(installLock) {
@@ -284,7 +284,7 @@ internal class GamePackageInstaller(filesDir: File, private val zipReader: Packa
     internal fun rememberLegacySteamVerification(transaction: String) = synchronized(installLock) {
         val state = transactions.readState()
         check(state.optString("_transaction") == transaction && sourceFrom(state) == TerrariaSource.STEAM) {
-            "验证期间游戏资源已更改，请重新启动"
+            "Game assets changed during verification. Restart the game."
         }
         val kind = requireNotNull(terrariaPackage(state, TerrariaSource.STEAM))
         val record = state.getJSONObject(kind.name)
@@ -348,8 +348,8 @@ internal class GamePackageInstaller(filesDir: File, private val zipReader: Packa
 
     internal fun selectTerraria(source: TerrariaSource) = synchronized(installLock) {
         val state = transactions.readState()
-        val kind = terrariaPackage(state, source) ?: error("所选 Terraria 资源不可用")
-        check(inventory.installedLayout(kind, state) != null) { "所选 Terraria 资源不可用" }
+        val kind = terrariaPackage(state, source) ?: error("The selected Terraria assets are unavailable.")
+        check(inventory.installedLayout(kind, state) != null) { "The selected Terraria assets are unavailable." }
         state.put("_terrariaSource", source.id)
         transactions.writeState(state)
     }

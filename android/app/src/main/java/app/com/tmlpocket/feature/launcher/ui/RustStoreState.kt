@@ -291,7 +291,7 @@ internal class RustStoreState(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                wsError = e.message ?: "工坊目录读取失败，请重试。"
+                wsError = e.message ?: "Could not load the Workshop catalog. Try again."
             } finally {
                 wsLoading = false
             }
@@ -460,14 +460,14 @@ internal class RustStoreState(
                     val auth = ui.request("store.gog.auth", args) as JSONObject
                     val address = Uri.parse(auth.getString("url"))
                     require(address.scheme == "https" && address.encodedAuthority == "auth.gog.com" &&
-                        address.encodedPath == "/auth") { "GOG 授权失败" }
+                        address.encodedPath == "/auth") { "GOG authorization failed" }
                     gogWebLoading = true
                     gogAddress = address
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                gogError = e.message ?: "GOG 授权失败"
+                gogError = e.message ?: "GOG authorization failed"
             } finally {
                 if (isActive) gogLoading = false
             }
@@ -478,7 +478,7 @@ internal class RustStoreState(
         gogAddress = null
         gogWebLoading = false
         gogDomain = ""
-        gogError = "GOG 授权失败"
+        gogError = "GOG authorization failed"
     }
 
     fun exchangeGogCode(ui: LauncherUi, code: String) {
@@ -588,7 +588,7 @@ internal class RustStoreState(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                modProjectsError = e.localizedMessage ?: "无法读取源码项目"
+                modProjectsError = e.localizedMessage ?: "Could not read source project"
             } finally {
                 modProjectsBusy = false
             }
@@ -687,26 +687,26 @@ internal class RustStoreState(
             if (wsIdRegex.matches(term)) term else wsUrlRegex.find(term)?.groupValues?.getOrNull(1)
 
         val workshopSorts = listOf(
-            "popular" to "最热门",
-            "highestRated" to "最受好评（发布至今）",
-            "newest" to "最近发行",
-            "updated" to "最新更新",
-            "subscriptions" to "不重复订阅者总计",
-            "playtimeTrend" to "近期游戏时间",
-            "averagePlaytimeTrend" to "近期平均游戏时间",
-            "totalPlaytime" to "总计游戏时间",
-            "averagePlaytime" to "总计平均游戏时间",
-            "sessionsTrend" to "游戏会话数",
-            "totalSessions" to "总计游戏会话数",
+            "popular" to "Most popular",
+            "highestRated" to "Top rated (all time)",
+            "newest" to "Newest",
+            "updated" to "Recently updated",
+            "subscriptions" to "Total unique subscribers",
+            "playtimeTrend" to "Recent playtime",
+            "averagePlaytimeTrend" to "Recent average playtime",
+            "totalPlaytime" to "Total playtime",
+            "averagePlaytime" to "All-time average playtime",
+            "sessionsTrend" to "Recent play sessions",
+            "totalSessions" to "Total play sessions",
         )
         val workshopDays = listOf(
-            "1" to "今天",
-            "7" to "1 周",
-            "30" to "30 天",
-            "90" to "3 个月",
-            "180" to "6 个月",
-            "365" to "1 年",
-            "0" to "发布至今",
+            "1" to "Today",
+            "7" to "1 week",
+            "30" to "30 days",
+            "90" to "3 months",
+            "180" to "6 months",
+            "365" to "1 year",
+            "0" to "All time",
         )
         val modCategories = listOf(
             "New Content", "Utilities", "Library", "Translation",

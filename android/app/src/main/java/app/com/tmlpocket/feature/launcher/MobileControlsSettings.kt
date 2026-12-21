@@ -35,7 +35,7 @@ internal class MobileControlsSettings(val userData: File) {
     fun snapshot(): JSONObject {
         val file = if (target.isFile) target else legacy
         if (!file.isFile) return JSONObject()
-        require(file.length() <= MAX_BYTES) { "触控配置文件过大" }
+        require(file.length() <= MAX_BYTES) { "The touch configuration file is too large" }
         return JSONObject(file.readText().removePrefix("\uFEFF")).apply {
             remove("SingleTapLeftClick")
         }
@@ -49,9 +49,9 @@ internal class MobileControlsSettings(val userData: File) {
             "controls" -> CONTROL_FIELDS
             "interface" -> INTERFACE_FIELDS
             "layout" -> CONTROL_FIELDS + INTERFACE_FIELDS
-            else -> error("未知的触控设置类别")
+            else -> error("Unknown touch settings category")
         }
-        require(changes.keys().asSequence().all { it in allowed }) { "触控设置字段无效" }
+        require(changes.keys().asSequence().all { it in allowed }) { "Invalid touch settings fields" }
         changes.keys().forEach { key -> current.put(key, changes.get(key)) }
         withoutRemovedControls(current)
         ControlLayoutArchive.validateTextures(current)
@@ -160,7 +160,7 @@ internal class MobileControlsSettings(val userData: File) {
     companion object {
         const val MAX_BYTES = 2 * 1024 * 1024
         fun boundedJson(profile: JSONObject): String = profile.toString().also {
-            require(it.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) { "触控配置文件过大（上限 2 MiB）" }
+            require(it.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) { "The touch profile exceeds 2 MiB." }
         }
         private val SUPPORTED_TYPES = setOf("joystick", "button", "radialmenu", "touchpad")
         private val SUPPORTED_KINDS = SUPPORTED_TYPES + setOf("0", "1", "2", "4")

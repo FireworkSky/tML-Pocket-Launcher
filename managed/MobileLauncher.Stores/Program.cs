@@ -2,7 +2,13 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
-using MobileLauncher.Stores;
+using MobileLauncher.Stores.CloudSaves;
+using MobileLauncher.Stores.Gog;
+using MobileLauncher.Stores.ModConfigs;
+using MobileLauncher.Stores.Resources;
+using MobileLauncher.Stores.Saves;
+using MobileLauncher.Stores.Steam;
+using MobileLauncher.Stores.Workshop;
 
 if (args.Length != 3) return 2;
 var root = Path.GetFullPath(args[0]);
@@ -184,7 +190,7 @@ async Task HandleAsync(Socket socket)
                             var localImport = method == "gog.import";
                             var active = transfers.Values.Count(transfer => transfer.LocalImport == localImport);
                             if (active >= (localImport ? 1 : 5) || !transfers.TryAdd(transferId, (task, localImport)))
-                                throw new InvalidOperationException("下载任务已存在或已达到同时下载上限");
+                                throw new InvalidOperationException("Download already exists or the concurrent download limit was reached");
                         }
                         var last = Environment.TickCount64;
                         void Progress(string text, int percent)
@@ -211,7 +217,7 @@ async Task HandleAsync(Socket socket)
                         finally { lock (transfers) transfers.Remove(transferId); }
                     }
                     break;
-                default: throw new ArgumentException("未知商店操作");
+                default: throw new ArgumentException("Unknown store operation.");
             }
             await ReplyAsync(result);
         }
@@ -219,9 +225,9 @@ async Task HandleAsync(Socket socket)
         {
             var message = error switch
             {
-                OperationCanceledException => "操作已取消或超时",
+                OperationCanceledException => "The operation was canceled or timed out.",
                 IOException or InvalidDataException or InvalidOperationException or ArgumentException => error.Message,
-                _ => "商店请求失败，请检查网络或重新登录"
+                _ => "Store request failed. Check your connection or sign in again."
             };
             // Never log token endpoint URLs, passwords, response bodies or credentials.
             try { await writer.WriteLineAsync(new JsonObject { ["ok"] = false, ["error"] = message }.ToJsonString()); }
@@ -247,20 +253,20 @@ async Task<JsonObject> DownloadWorkshopAsync(JsonObject data, Action<string, int
         {
             if (appId != 1281930 || data["expectedVersion"] == null || data["expectedMod"] is not JsonValue expected ||
                 !ulong.TryParse(data["id"]?.GetValue<string>(), out id) || id == 0)
-                throw new ArgumentException("无效的本地模组更新请求");
+                throw new ArgumentException("Invalid local mod update request");
             var match = await WorkshopService.FindModAsync(connection.Client, expected.GetValue<string>(), token);
-            if (match?.publishedfileid != id) throw new IOException("工坊匹配已更改，请重新检查更新");
+            if (match?.publishedfileid != id) throw new IOException("The Workshop match has changed. Check for updates again.");
         }
         else if (appId == 1281930 && data["id"] == null && data["expectedMod"] is JsonValue dependency)
         {
             var name = dependency.GetValue<string>();
             var item = await WorkshopService.FindModAsync(connection.Client, name, token)
-                ?? throw new IOException($"无法在工坊中唯一匹配依赖模组：{name}");
+                ?? throw new IOException($"Could not find a unique Workshop match for the dependency: {name}");
             id = item.publishedfileid;
         }
         else id = ulong.Parse(data["id"]!.GetValue<string>());
         var taskId = data["taskId"]!.GetValue<long>();
-        if (taskId <= 0) throw new ArgumentException("无效的下载任务编号");
+        if (taskId <= 0) throw new ArgumentException("Invalid download task ID");
         var directory = Path.Combine(Path.GetDirectoryName(endpoint)!, "downloads", $"workshop-{taskId}");
         return await WorkshopService.DownloadAsync(connection.Client, appId, id, directory, progress, token);
     }, ct);

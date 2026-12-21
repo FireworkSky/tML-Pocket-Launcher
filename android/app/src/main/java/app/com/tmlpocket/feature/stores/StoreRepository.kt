@@ -64,7 +64,7 @@ internal class StoreRepository(private val context: Context) {
         val path = (result as JSONObject).getString("archive")
         val root = File(context.cacheDir, "store-downloads").canonicalFile
         val file = File(path).canonicalFile
-        require(file.parentFile == root && file.extension == "zip" && file.isFile) { "商店下载路径无效" }
+        require(file.parentFile == root && file.extension == "zip" && file.isFile) { "Invalid store download path." }
         return file
     }
 

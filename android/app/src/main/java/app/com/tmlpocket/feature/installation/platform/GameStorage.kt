@@ -41,9 +41,9 @@ internal class GameStorage(private val context: Context) {
     }
 
     private fun requireSharedAccess() {
-        check(granted) { "共享游戏目录不可访问，请恢复文件访问权限。" }
+        check(granted) { "Restore file access to use the shared game folder." }
         check(Environment.getExternalStorageState() == Environment.MEDIA_MOUNTED) {
-            "设备存储未就绪或处于只读状态，请恢复可写后重试。"
+            "Device storage is unavailable or read-only. Try again when it is writable."
         }
     }
 
@@ -67,7 +67,7 @@ internal class GameStorage(private val context: Context) {
         instances.ensureModsDirectory(GameInstances.DEFAULT)
         val active = instances.activeId()
         if (active != GameInstances.DEFAULT) instances.ensureModsDirectory(active)
-        check(preferences.edit().putBoolean("shared", true).commit()) { "无法保存游戏存储设置。" }
+        check(preferences.edit().putBoolean("shared", true).commit()) { "Could not save the game storage setting." }
     }
 }
 
@@ -94,18 +94,18 @@ internal object SharedGameMigration {
             val staging = Files.createTempDirectory(target.parent, ".game-package-migration-")
             try {
                 packageInstaller(source).recoverBeforeRelocation()
-                if (packageEntries.any { File(source, it).exists() }) progress("正在迁移游戏资源…", -1)
+                if (packageEntries.any { File(source, it).exists() }) progress("Migrating game assets…", -1)
                 for (name in packageEntries) {
                     copyEntry(source.toPath().resolve(name), staging.resolve(name), cancelled)
                 }
                 Files.write(staging.resolve(CLEANUP), byteArrayOf(if (source == sharedRoot) 1 else 0))
-                if (cancelled()) throw CancellationException("操作已取消")
+                if (cancelled()) throw CancellationException("Operation canceled.")
                 Files.move(staging, target, ATOMIC_MOVE)
             } finally {
                 if (Files.exists(staging, NOFOLLOW_LINKS)) removeTree(staging)
             }
         }
-        check(Files.isDirectory(target, NOFOLLOW_LINKS)) { "游戏资源目录无效。" }
+        check(Files.isDirectory(target, NOFOLLOW_LINKS)) { "Invalid game asset directory." }
         if (!Files.isRegularFile(cleanup, NOFOLLOW_LINKS)) return
         val source = if (Files.readAllBytes(cleanup).single() == 1.toByte()) sharedRoot ?: return else privateRoot
         for (name in packageEntries) {
@@ -121,10 +121,10 @@ internal object SharedGameMigration {
 
     fun openExisting(directory: Path) {
         check(!Files.notExists(directory, NOFOLLOW_LINKS)) {
-            "找不到 tML Pocket Launcher 共享目录。请将原目录放回内部存储，或在游戏目录页重新创建。"
+            "The tML Pocket Launcher folder is missing. Put the original folder back in internal storage, or recreate it from Game directories."
         }
         check(Files.isDirectory(directory, NOFOLLOW_LINKS)) {
-            "无法打开 tML Pocket Launcher 目录，请检查文件访问权限及同名文件。"
+            "Cannot open the tML Pocket Launcher folder. Check file access and whether a file has the same name."
         }
         if (!isManaged(directory)) {
             // File managers and backups can omit dotfiles. Recognize the existing
@@ -134,15 +134,15 @@ internal object SharedGameMigration {
                 listOf("Mods", "Players", "Worlds").any { Files.isDirectory(userData.resolve(it), NOFOLLOW_LINKS) }
             check(hasGameData || Files.isRegularFile(directory.resolve("instances.json"), NOFOLLOW_LINKS) &&
                 Files.isDirectory(directory.resolve("instances"), NOFOLLOW_LINKS)) {
-                "共享游戏目录已存在，但不是启动器创建的目录。"
+                "A folder already occupies the shared game path."
             }
             GameInstances(directory.toFile()).activeId()
             try {
                 Files.createFile(directory.resolve(MARKER))
             } catch (e: FileAlreadyExistsException) {
-                check(isManaged(directory)) { "共享目录标记异常，请检查 .tml-pocket-storage 文件。" }
+                check(isManaged(directory)) { "The shared folder marker is invalid. Check the .tml-pocket-storage file." }
             } catch (e: IOException) {
-                throw IllegalStateException("无法写入共享游戏目录，请检查文件访问权限和目录写入权限。", e)
+                throw IllegalStateException("Cannot write to the shared game folder. Check file access and write permissions for this folder.", e)
             }
         }
         // Android storage providers can reject access(W_OK) even when a
@@ -152,14 +152,14 @@ internal object SharedGameMigration {
                 val probe = Files.createTempFile(directory, ".tml-write-", ".tmp")
                 try { Files.write(probe, byteArrayOf(1)) } finally { Files.delete(probe) }
             } catch (e: IOException) {
-                throw IllegalStateException("无法写入共享游戏目录，请检查文件访问权限和目录写入权限。", e)
+                throw IllegalStateException("Cannot write to the shared game folder. Check file access and write permissions for this folder.", e)
             }
         }
     }
 
     fun prepare(source: File, destination: File, cancelled: () -> Boolean) {
         val target = destination.toPath()
-        if (cancelled()) throw CancellationException("操作已取消")
+        if (cancelled()) throw CancellationException("Operation canceled.")
         if (Files.exists(target, NOFOLLOW_LINKS)) {
             openExisting(target)
             return
@@ -173,10 +173,10 @@ internal object SharedGameMigration {
             instances.ensureModsDirectory(GameInstances.DEFAULT)
             val active = instances.activeId()
             if (active != GameInstances.DEFAULT) instances.ensureModsDirectory(active)
-            if (cancelled()) throw CancellationException("操作已取消")
+            if (cancelled()) throw CancellationException("Operation canceled.")
             Files.createFile(staging.resolve(".nomedia"))
             Files.createFile(staging.resolve(MARKER))
-            check(!Files.exists(target, NOFOLLOW_LINKS)) { "共享游戏目录已存在，请重试。" }
+            check(!Files.exists(target, NOFOLLOW_LINKS)) { "The shared game folder already exists. Try again." }
             Files.move(staging, target, ATOMIC_MOVE)
         } finally {
             if (Files.exists(staging, NOFOLLOW_LINKS)) removeTree(staging)
@@ -187,15 +187,15 @@ internal object SharedGameMigration {
         if (!Files.exists(source, NOFOLLOW_LINKS)) return
         Files.walk(source).use { paths ->
             paths.forEach { path ->
-                if (cancelled()) throw CancellationException("操作已取消")
+                if (cancelled()) throw CancellationException("Operation canceled.")
                 val copy = destination.resolve(source.relativize(path))
                 val attributes = Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
                 if (attributes.isDirectory) {
                     Files.createDirectory(copy)
                 } else {
-                    check(attributes.isRegularFile) { "游戏目录包含不支持的文件。" }
+                    check(attributes.isRegularFile) { "The game folder contains an unsupported file." }
                     Files.copy(path, copy, NOFOLLOW_LINKS)
-                    check(Files.size(copy) == attributes.size()) { "游戏文件复制不完整。" }
+                    check(Files.size(copy) == attributes.size()) { "A game file could not be copied completely." }
                     Files.setLastModifiedTime(copy, attributes.lastModifiedTime())
                 }
             }

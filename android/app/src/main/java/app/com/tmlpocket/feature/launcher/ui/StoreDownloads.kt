@@ -195,7 +195,7 @@ internal class StoreDownloads(
         if (tasks.size >= TASK_HISTORY_LIMIT) {
             val oldest = tasks.indexOfFirst { !it.active && it.status != "paused" }
             if (oldest < 0) {
-                session.ui?.notify("下载任务列表已满，请先完成或取消任务。")
+                session.ui?.notify("The download queue is full. Finish or cancel a task first.")
                 return null
             }
             tasks.removeAt(oldest).takeIf { it.method == "workshop.download" }?.let { discardWorkshop(it.id) }
@@ -228,7 +228,7 @@ internal class StoreDownloads(
                 "workshop.download",
                 JSONObject(args.toString()),
                 title,
-                "tModLoader 创意工坊",
+                "tModLoader Workshop",
                 instance,
             )
         }
@@ -298,7 +298,7 @@ internal class StoreDownloads(
             if (
                 task.instance.isNotEmpty() && session.state.optString("activeInstance") != task.instance
             ) {
-                replace(task.copy(status = "failed", message = "请切回原游戏实例后重试。"))
+                replace(task.copy(status = "failed", message = "Switch back to the original game instance and try again."))
                 continue
             }
             replace(task.copy(status = "running"))
@@ -309,7 +309,7 @@ internal class StoreDownloads(
     private suspend fun runTask(task: StoreTask) = coroutineScope {
         val monitor = if (task.method == "workshop.download") launch {
             snapshotFlow { liveTask(task.id) }.collect { live ->
-                if (live != null && live.optString("message").startsWith("正在下载工坊内容 · ")) {
+                if (live != null && live.optString("message").startsWith("Downloading Workshop content · ")) {
                     val current = tasks.firstOrNull { it.id == task.id } ?: return@collect
                     val percent = live.optInt("progress")
                     if (current.status == "running" && current.savedProgress != percent)
@@ -323,7 +323,7 @@ internal class StoreDownloads(
             val modId = result?.takeUnless { it.isNull("modId") }?.optString("modId").orEmpty()
             replace(task.copy(status = "completed", modId = modId, downloadedBytes = result?.optLong("downloadedBytes") ?: 0))
             if (modId.isNotBlank()) installed.add(task.instance to modId)
-            ui?.notify(ui.t("{name} 已下载、校验并安装。").replace("{name}", task.name), "任务")
+            ui?.notify(ui.t("{name} was downloaded, verified, and installed.").replace("{name}", task.name), "Tasks")
             if (task.method == "download" && ui?.guidedSetupStage == GuidedSetupStage.DownloadingTml && guidedDownloadId == task.id) {
                 if (focused == task.id) focused = null
                 ui.onGuidedTmlReady()
@@ -331,8 +331,8 @@ internal class StoreDownloads(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val error = e.message ?: "下载未完成，请重试。"
-            val cancelled = task.id in cancelling && ("取消" in error || error.contains("cancel", true))
+            val error = e.message ?: "The download did not finish. Try again."
+            val cancelled = task.id in cancelling && ("Cancel" in error || error.contains("cancel", true))
             val status = when {
                 !cancelled -> "failed"
                 task.resumable -> "paused"

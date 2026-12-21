@@ -13,17 +13,17 @@ class WorkshopContentInstaller(
     fun install(appId: Int, id: String, title: String, payload: File, loaderVersion: String? = null,
                 expectedMod: String? = null, expectedVersion: String? = null, minimumVersion: String? = null,
                 localRevision: JSONObject? = null): String? {
-        require(id.matches(Regex("[0-9]{1,20}"))) { "无效的工坊项目编号" }
-        require(payload.isFile && payload.length() in 1..MAX_ARCHIVE_SIZE) { "工坊下载文件为空或超过大小限制" }
+        require(id.matches(Regex("[0-9]{1,20}"))) { "Invalid Workshop item ID." }
+        require(payload.isFile && payload.length() in 1..MAX_ARCHIVE_SIZE) { "The Workshop download is empty or too large." }
         require(localRevision == null || (appId == TML_APP_ID && !expectedMod.isNullOrBlank() &&
-            !expectedVersion.isNullOrBlank() && minimumVersion == null)) { "无效的本地模组更新请求" }
+            !expectedVersion.isNullOrBlank() && minimumVersion == null)) { "Invalid local mod update request" }
         return when (appId) {
             TML_APP_ID -> installMod(id, payload, loaderVersion, expectedMod, expectedVersion, minimumVersion, localRevision)
             TERRARIA_APP_ID -> {
                 installTerraria(id, title, payload)
                 null
             }
-            else -> throw IllegalArgumentException("不支持此 Steam 工坊应用")
+            else -> throw IllegalArgumentException("This Steam Workshop app is unsupported.")
         }
     }
 
@@ -36,14 +36,14 @@ class WorkshopContentInstaller(
             } else payload
             val metadata = TmodReader.read(modFile, verifyHash = true)
             if (expectedMod != null) {
-                require(metadata.name == expectedMod && (expectedVersion == null || metadata.version == expectedVersion)) { "下载的模组与请求不一致" }
-                require(minimumVersion == null || ModRepository.versionAtLeast(metadata.version, minimumVersion)) { "工坊模组版本低于依赖要求" }
+                require(metadata.name == expectedMod && (expectedVersion == null || metadata.version == expectedVersion)) { "The downloaded mod does not match the request." }
+                require(minimumVersion == null || ModRepository.versionAtLeast(metadata.version, minimumVersion)) { "The Workshop mod version is older than the required dependency." }
             }
             require(
                 if (expectedVersion != null) sameLoaderBranch(metadata.loaderVersion, loaderVersion)
                 else loaderVersion == null || versionKey(metadata.loaderVersion) <= versionKey(loaderVersion)
-            ) { "模组与当前 tModLoader 版本不兼容" }
-            require(metadata.name != LegacyTouchMod.ID) { "MobileJoystick 已作为启动器游戏补丁提供" }
+            ) { "The mod is incompatible with the current tModLoader version." }
+            require(metadata.name != LegacyTouchMod.ID) { "MobileJoystick is included as a launcher game patch." }
             val staged = File(userData, ".${metadata.name}-${UUID.randomUUID()}.tmod")
             try {
                 Files.copy(modFile.toPath(), staged.toPath())
@@ -62,23 +62,23 @@ class WorkshopContentInstaller(
             .filter { it.isFile && it.extension.equals("tmod", true) }
             .mapNotNull { file -> runCatching { TmodReader.read(file) to file }.getOrNull() }
             .toList()
-        require(candidates.isNotEmpty()) { "工坊项目中没有可读取的游戏模组" }
-        require(candidates.map { it.first.name }.distinct().size == 1) { "工坊项目包含多个不同的模组" }
+        require(candidates.isNotEmpty()) { "The Workshop item contains no readable mods." }
+        require(candidates.map { it.first.name }.distinct().size == 1) { "The Workshop item contains multiple different mods." }
         val ordered = candidates.sortedByDescending { versionKey(it.first.loaderVersion) }
         val active = loaderVersion?.let(::versionKey)
         if (minimumVersion != null) {
             return ordered.firstOrNull { ModRepository.versionAtLeast(it.first.version, minimumVersion) &&
                 (active == null || versionKey(it.first.loaderVersion) <= active) }?.second
-                ?: error("工坊包中没有满足依赖要求的兼容版本")
+                ?: error("The Workshop package has no compatible version that meets the dependency requirements.")
         }
         if (expectedVersion != null) {
             return ordered.firstOrNull { it.first.version == expectedVersion &&
                 sameLoaderBranch(it.first.loaderVersion, loaderVersion) }?.second
-                ?: error("工坊包中没有本次检查对应的兼容版本，请重新检查更新")
+                ?: error("The Workshop package has no matching version. Check for updates again.")
         }
         if (active == null) return ordered.first().second
         return ordered.firstOrNull { versionKey(it.first.loaderVersion) <= active }?.second
-            ?: error("工坊包中没有适用于当前 tModLoader 的模组版本")
+            ?: error("No Workshop version matches this tModLoader release")
     }
 
     private fun sameLoaderBranch(candidate: String, active: String?): Boolean {
@@ -111,25 +111,25 @@ class WorkshopContentInstaller(
             if (isZip(payload)) {
                 extract(payload, staging)
             } else {
-                check(staging.mkdirs()) { "无法创建工坊暂存目录" }
+                check(staging.mkdirs()) { "Could not create the Workshop staging directory." }
                 val targetName = payload.name.takeIf { it.matches(Regex("[A-Za-z0-9 _.-]{1,180}\\.(wld|twld)", RegexOption.IGNORE_CASE)) }
                     ?: "world.wld"
                 Files.copy(payload.toPath(), File(staging, targetName).toPath())
             }
 
             val manifest = File(staging, "workshop.json")
-            require(manifest.isFile && manifest.length() <= 64 * 1024) { "工坊项目缺少有效的 workshop.json 类型清单" }
+            require(manifest.isFile && manifest.length() <= 64 * 1024) { "The Workshop item is missing a valid workshop.json type manifest." }
             val contentType = JSONObject(manifest.readText(Charsets.UTF_8)).optString("ContentType")
             val (directoryName, destinationName) = when (contentType) {
                 "World" -> "Worlds" to "${safeName(title)} [$id]"
                 "ResourcePack" -> {
-                    require(File(staging, "pack.json").isFile) { "资源包缺少 pack.json" }
+                    require(File(staging, "pack.json").isFile) { "The resource pack is missing pack.json." }
                     "ResourcePacks" to "${safeName(title)} [$id]"
                 }
-                else -> throw IllegalArgumentException("不支持的 Terraria 工坊内容类型：$contentType")
+                else -> throw IllegalArgumentException("Unsupported Terraria Workshop content type: $contentType")
             }
             if (contentType == "World") require(staging.listFiles().orEmpty().any { it.extension.equals("wld", true) }) {
-                "世界项目没有 .wld 文件"
+                "The world item has no .wld file."
             }
             val root = File(userData, directoryName)
             ensureSafeDirectory(root)
@@ -145,32 +145,32 @@ class WorkshopContentInstaller(
     }
 
     private fun extract(archive: File, destination: File) {
-        check(destination.mkdirs()) { "无法创建工坊暂存目录" }
+        check(destination.mkdirs()) { "Could not create the Workshop staging directory." }
         val canonicalRoot = destination.canonicalFile
         var total = 0L
         val seen = mutableSetOf<String>()
         ZipFile(archive).use { zip ->
-            require(zip.size() in 1..MAX_ENTRIES) { "工坊压缩包条目数量无效" }
+            require(zip.size() in 1..MAX_ENTRIES) { "Invalid number of entries in the Workshop archive." }
             val entries = zip.entries()
             while (entries.hasMoreElements()) {
                 val entry = entries.nextElement()
                 val normalized = entry.name.replace('\\', '/')
-                require(!normalized.startsWith('/') && !Regex("^[A-Za-z]:").containsMatchIn(normalized)) { "工坊压缩包包含绝对路径" }
+                require(!normalized.startsWith('/') && !Regex("^[A-Za-z]:").containsMatchIn(normalized)) { "The Workshop archive contains an absolute path." }
                 val pieces = normalized.split('/').filter { it.isNotEmpty() }
                 require(pieces.isNotEmpty() && pieces.none { it == "." || it == ".." || '\u0000' in it }) {
-                    "工坊压缩包包含不安全路径"
+                    "The Workshop archive contains an unsafe path."
                 }
                 val relative = pieces.joinToString("/")
-                require(seen.add(relative.lowercase())) { "工坊压缩包包含重复路径" }
+                require(seen.add(relative.lowercase())) { "The Workshop archive contains a duplicate path." }
                 val target = File(destination, relative).canonicalFile
-                require(target.toPath().startsWith(canonicalRoot.toPath())) { "工坊压缩包路径越界" }
+                require(target.toPath().startsWith(canonicalRoot.toPath())) { "A Workshop archive path is outside the destination folder." }
                 if (entry.isDirectory) {
-                    check(target.isDirectory || target.mkdirs()) { "无法创建工坊目录" }
+                    check(target.isDirectory || target.mkdirs()) { "Could not create the Workshop directory." }
                     continue
                 }
                 val size = entry.size
-                require(size in 0..MAX_ARCHIVE_SIZE && total + size <= MAX_ARCHIVE_SIZE) { "工坊压缩包解压后超过大小限制" }
-                check(target.parentFile?.isDirectory == true || target.parentFile?.mkdirs() == true) { "无法创建工坊目录" }
+                require(size in 0..MAX_ARCHIVE_SIZE && total + size <= MAX_ARCHIVE_SIZE) { "The extracted Workshop archive exceeds the size limit." }
+                check(target.parentFile?.isDirectory == true || target.parentFile?.mkdirs() == true) { "Could not create the Workshop directory." }
                 var written = 0L
                 zip.getInputStream(entry).use { input ->
                     target.outputStream().use { output ->
@@ -180,12 +180,12 @@ class WorkshopContentInstaller(
                             if (count < 0) break
                             written += count
                             total += count
-                            require(total <= MAX_ARCHIVE_SIZE && written <= MAX_ARCHIVE_SIZE) { "工坊压缩包解压后超过大小限制" }
+                            require(total <= MAX_ARCHIVE_SIZE && written <= MAX_ARCHIVE_SIZE) { "The extracted Workshop archive exceeds the size limit." }
                             output.write(buffer, 0, count)
                         }
                     }
                 }
-                require(size < 0 || written == size) { "工坊压缩包文件长度不匹配" }
+                require(size < 0 || written == size) { "Workshop archive file length mismatch." }
             }
         }
         val roots = destination.listFiles().orEmpty()
@@ -199,20 +199,20 @@ class WorkshopContentInstaller(
     }
 
     private fun ensureSafeDirectory(directory: File) {
-        require(!Files.isSymbolicLink(directory.toPath())) { "安装目录不能是符号链接" }
-        check(directory.isDirectory || directory.mkdirs()) { "无法创建安装目录" }
+        require(!Files.isSymbolicLink(directory.toPath())) { "The installation directory cannot be a symbolic link." }
+        check(directory.isDirectory || directory.mkdirs()) { "Could not create the installation directory." }
     }
 
     private fun commit(staging: File, target: File) {
-        require(!Files.isSymbolicLink(target.toPath())) { "安装目标不能是符号链接" }
+        require(!Files.isSymbolicLink(target.toPath())) { "The installation destination cannot be a symbolic link." }
         val incoming = File(target.parentFile, ".${target.name}.incoming-${UUID.randomUUID()}")
         val backup = File(target.parentFile, ".${target.name}.backup-${UUID.randomUUID()}")
         try {
-            check(staging.renameTo(incoming) || copyTree(staging, incoming)) { "无法准备工坊安装文件" }
-            if (target.exists()) check(target.renameTo(backup)) { "无法备份已安装的工坊内容" }
+            check(staging.renameTo(incoming) || copyTree(staging, incoming)) { "Could not prepare the Workshop installation files." }
+            if (target.exists()) check(target.renameTo(backup)) { "Could not back up the installed Workshop content." }
             if (!incoming.renameTo(target)) {
                 if (backup.exists()) backup.renameTo(target)
-                throw IllegalStateException("无法提交工坊内容安装")
+                throw IllegalStateException("Could not finish installing Workshop content.")
             }
             backup.deleteRecursively()
         } finally {
@@ -223,11 +223,11 @@ class WorkshopContentInstaller(
 
     private fun commitWorld(staging: File, root: File, name: String) {
         val world = staging.listFiles().orEmpty().singleOrNull { it.extension.equals("wld", true) }
-            ?: throw IllegalArgumentException("世界项目必须只包含一个 .wld 文件")
+            ?: throw IllegalArgumentException("World items must contain exactly one .wld file.")
         val sidecar = File(staging, world.nameWithoutExtension + ".twld").takeIf { it.isFile }
         val sources = listOf(world, sidecar)
         val targets = listOf(File(root, "$name.wld"), File(root, "$name.twld"))
-        require(targets.none { Files.isSymbolicLink(it.toPath()) }) { "世界安装目标不能是符号链接" }
+        require(targets.none { Files.isSymbolicLink(it.toPath()) }) { "The world destination cannot be a symbolic link." }
         val incoming = targets.map { File(root, ".${it.name}.incoming-${UUID.randomUUID()}") }
         val backups = targets.map { File(root, ".${it.name}.backup-${UUID.randomUUID()}") }
         val backedUp = mutableListOf<Int>()
@@ -237,11 +237,11 @@ class WorkshopContentInstaller(
             sources.indices.forEach { index -> sources[index]?.let { Files.copy(it.toPath(), incoming[index].toPath()) } }
             targets.indices.forEach { index ->
                 if (targets[index].exists()) {
-                    check(targets[index].renameTo(backups[index])) { "无法备份已安装的世界文件" }
+                    check(targets[index].renameTo(backups[index])) { "Could not back up the installed world." }
                     backedUp.add(index)
                 }
                 if (sources[index] != null) {
-                    check(incoming[index].renameTo(targets[index])) { "无法安装世界文件" }
+                    check(incoming[index].renameTo(targets[index])) { "Could not install the world file." }
                     installed.add(index)
                 }
             }

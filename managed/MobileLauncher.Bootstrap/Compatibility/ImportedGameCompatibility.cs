@@ -120,9 +120,9 @@ public sealed class ImportedGameCompatibility : IDisposable
             {
                 var path = args[0] as string;
                 if (path?.Split(Path.DirectorySeparatorChar).Contains("ModSources") == true)
-                    bridge.ShowToast($"请用手机编辑器打开实例中的 {path[path.IndexOf("ModSources", StringComparison.Ordinal)..]}", true);
+                    bridge.ShowToast($"Open {path[path.IndexOf("ModSources", StringComparison.Ordinal)..]} in the mobile editor for this instance.", true);
                 else
-                    bridge.ShowToast("请使用启动器管理游戏文件");
+                    bridge.ShowToast("Use the launcher to manage game files.");
                 return null;
             });
 
@@ -493,7 +493,7 @@ public sealed class ImportedGameCompatibility : IDisposable
         {
             if (!Directory.Exists(directory))
             {
-                _bridge.ShowToast("请先在启动器「设置 → 游戏与运行」下载 模组开发环境", true);
+                _bridge.ShowToast("Download the mod development tools under Settings → Game and runtime first.", true);
                 return null;
             }
             if (!ready)
@@ -513,7 +513,7 @@ public sealed class ImportedGameCompatibility : IDisposable
                 catch (Exception error)
                 {
                     Console.Error.WriteLine($"[ImportedGame] Mod development unavailable: {error}");
-                    _bridge.ShowToast("此 tModLoader 版本无法使用手机模组编译器，请查看游戏日志", true);
+                    _bridge.ShowToast("This tModLoader version cannot use the mobile mod compiler. Check the game log.", true);
                     return null;
                 }
             }

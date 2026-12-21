@@ -9,7 +9,7 @@ Apply the sections relevant to the changed behavior. Check cleanup and test cove
 
 ## Review the change set
 
-1. Read the current diff and the parent implementation before editing.
+1. Read the current diff and the parent implementation before editing. Use [source placement](../project-source-placement/SKILL.md) to locate the owner and matching test package before creating files.
 2. Keep unrelated worktree changes intact. Do not copy a whole source archive over the repository.
 3. For settings, trace the action through persisted preferences, Kotlin effective values, native environment variables and Rust consumers.
 4. When a change replaces or removes behavior, follow [legacy code and test cleanup](../legacy-code-cleanup/SKILL.md). Check for abandoned implementations, obsolete tests and stale build or CI references. Preserve coverage for surviving behavior and supported upgrades.
@@ -38,11 +38,13 @@ Avoid using the raw `performanceProfile` value in a function that needs an indiv
 
 ## Multilingual quality gate
 
+Use English for source code, comments, diagnostics and default UI text. Keep Chinese in localization resources and language-specific fixture data, including for tests, scripts and native code. Preserve explicit language selections and the opt-in system setting. Never hide source text with Unicode escapes. Run `python scripts/checks/check_source_language.py` for both checkouts.
+
 The Android launcher supports `zh-CN`, `en`, `ru`, `es`, and `pt`. Require a nonblank entry for every supported locale. Follow the [multilingual checks](../multilingual-ui-assets/SKILL.md) for both the compressed catalog and XML resources.
 
 - Route Android UI labels, descriptions, warnings, search text, and accessibility text through `ui.t(...)`.
 - Keep translation keys stable. Do not use a localized value as a preference key, action prefix, environment value, or test identifier.
-- When adding strings to `launcher-strings.xz`, keep the `k`, `en`, `ru`, `es`, and `pt` arrays the same length.
+- When adding strings to `launcher-strings.xz`, keep the `k`, `en`, `zh`, `ru`, `es`, and `pt` arrays the same length.
 - Check that new feature keys exist in every locale and that translated placeholder names match the source placeholders.
 - Preserve technical tokens such as `CPU`, `ADPF`, `.NET`, `Gen0`, `MAILBOX`, percentages, and `nice=-6` while translating surrounding text naturally.
 - Test at least one settings screen in each supported locale. A Chinese fallback appearing in English, Russian, Spanish, or Portuguese is a quality failure.

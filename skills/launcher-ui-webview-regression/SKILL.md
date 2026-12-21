@@ -16,7 +16,7 @@ The Android launcher uses Compose and Rust. Check embedded WebViews such as GOG 
 
 ## Workflow
 
-1. Trace Android actions from Compose or the Rust UI through Kotlin dispatch, controller state and the next render. For Rust settings, check the action strings in `RustSettingsPacker.kt` against `MainActivity.kt`.
+1. Trace Android actions from Compose or the Rust UI through Kotlin dispatch, controller state and the next render. Trace Rust settings from `RustSettingsPacker.kt` to `feature/launcher/actions/` and the matching request in `feature/launcher/requests/`. Check host-only effects in `MainActivity.kt`. For protocol changes compare `LauncherStateWriter.kt` with `state/protocol.rs` and run both fixture tests.
 2. Check request validation, cancellation and repeated actions. For embedded WebViews, verify allowed origins, bridge isolation and lifecycle cleanup.
 3. Test narrow and wide launcher layouts, keyboard or IME focus, back navigation, modal dismissal, loading, error, and empty states.
 4. Use an Android device for touch, native rendering and WebView behavior. Check that rotation or returning from login restores the correct screen.

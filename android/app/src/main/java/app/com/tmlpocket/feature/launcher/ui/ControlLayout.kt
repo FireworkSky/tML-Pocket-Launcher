@@ -17,7 +17,7 @@ internal val gameActions =
     """Jump Grapple Heal Mana Buff Mount SmartInteract SmartCursor AimModeToggle TargetLockToggle Interact UseItem Inventory Map MapStyle Settings Chat ZoomIn ZoomOut QuickPotions Zoom RadialMenu Unbound SwapUseInteract CycleUseProfile QuickMount AutoSelect Loadout1 Loadout2 Loadout3 SwitchLoadout ModKeybind LauncherControl KeyboardKey ToggleGameControls MapAlphaCycle TogglePointerMode PerformanceDisplay ShowKeyboard PreviousHotbarSlot NextHotbarSlot MouseMiddle MouseLeftAndRight MapAlphaDown MapAlphaUp Dash KeyboardPanel MousePanel EditCurrentPage"""
         .split(" ")
 internal val actionLabels =
-    "跳跃|钩爪|治疗|魔力|增益|坐骑|智能互动|智能光标|瞄准模式|锁定|互动|使用物品|背包|地图|地图样式|设置|聊天|放大|缩小|药水|缩放|轮盘|无绑定|使用／互动|切换使用模式|快速坐骑|自动选择|装备配置 1|装备配置 2|装备配置 3|切换装备配置|模组按键|扩展控件|键盘按键|隐藏／显示游戏控制|循环地图透明度|切换触屏和鼠标|性能显示|弹出输入法|鼠标滚轮向上|鼠标滚轮向下|鼠标中键|鼠标左右键同按|降低地图透明度|提高地图透明度|冲刺|键盘面板|鼠标面板|编辑当前页面"
+    "Jump|Grapple|Heal|Mana|Buff|Mount|Smart interact|Smart cursor|Aim mode|Lock on|Interact|Use item|Inventory|Map|Map style|Settings|Chat|Zoom in|Zoom out|Potion|Zoom|Radial menu|Unbound|Use / interact|Toggle use mode|Quick mount|Automatic|Loadout 1|Loadout 2|Loadout 3|Switch loadout|Mod keybind|Extended control|Keyboard key|Hide / show game controls|Cycle map opacity|Switch between touch and mouse|Performance display|Show keyboard|Scroll wheel up|Scroll wheel down|Middle mouse button|Both mouse buttons|Decrease map opacity|Increase map opacity|Dash|Keyboard panel|Mouse panel|Edit current page"
         .split('|')
 private val controlKinds = mapOf("Joystick" to 0, "Button" to 1, "RadialMenu" to 2, "Touchpad" to 4)
 internal val stickRoles = listOf("Move", "Aim", "Grapple", "Unbound")
@@ -58,9 +58,9 @@ internal fun JSONObject.controlName(ui: ControlUi): String =
         ?: optString("Name").takeUnless { isNull("Name") || it.isBlank() }
         ?: ui.t(
             when (kind) {
-                0 -> listOf("移动", "瞄准", "钩爪摇杆", "未绑定摇杆")[index("JoystickRole", stickRoles)]
-                2 -> "轮盘"
-                4 -> "触控板"
+                0 -> listOf("Move", "Aim", "Grapple joystick", "Unbound joystick")[index("JoystickRole", stickRoles)]
+                2 -> "Radial menu"
+                4 -> "Touchpad"
                 else -> actionLabels[index("Action", gameActions)]
             }
         )

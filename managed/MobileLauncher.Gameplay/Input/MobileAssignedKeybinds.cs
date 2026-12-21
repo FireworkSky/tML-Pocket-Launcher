@@ -9,9 +9,6 @@ namespace MobileJoystick;
 
 internal sealed class MobileAssignedKeybinds : MobileSystem
 {
-    // These are display names for a touch control, outside the physical keyboard/gamepad names.
-    private const string EnglishTouch = "Touch";
-    private const string ChineseTouch = "触摸";
     private readonly HashSet<string> assigned = new(StringComparer.Ordinal);
     private readonly HashSet<List<string>> published = new();
     private IDisposable preferencesHook;
@@ -38,7 +35,7 @@ internal sealed class MobileAssignedKeybinds : MobileSystem
         preferencesHook?.Dispose();
     }
 
-    private static bool IsTouch(string name) => name is EnglishTouch or ChineseTouch;
+    private static bool IsTouch(string name) => MobileControlsText.IsTouchName(name);
     private static bool IsPhysical(string name) => !string.IsNullOrWhiteSpace(name) && !IsTouch(name)
         && !string.Equals(name, "None", StringComparison.OrdinalIgnoreCase);
 
@@ -83,7 +80,7 @@ internal sealed class MobileAssignedKeybinds : MobileSystem
             if (dash != null) assigned.Add(dash);
             if (state.BuiltinWheel) assigned.UnionWith(MobileModKeybinds.WheelSlots);
             if (controls != null) foreach (var control in controls) Collect(control);
-            touchLabel = culture == "zh-Hans" ? ChineseTouch : EnglishTouch;
+            touchLabel = MobileControlsText.Format(culture, "Touch");
             // Profile copies made by the native controls screen may contain a previous layout's label.
             foreach (var mode in profile.InputModes.Values)
                 foreach (var (name, keys) in mode.KeyStatus)

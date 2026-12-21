@@ -12,9 +12,7 @@
         } catch {
             // Some browsers disable storage in private windows.
         }
-        const languages = navigator.languages?.length ? navigator.languages : [navigator.language];
-        const supported = languages.find(language => /^(zh|en)(-|$)/i.test(language));
-        if ((preference ?? supported)?.toLowerCase().startsWith('en')) {
+        if (preference?.toLowerCase().startsWith('zh')) {
             destination.search = location.search;
             destination.hash = location.hash;
             location.replace(destination);

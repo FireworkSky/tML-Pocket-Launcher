@@ -200,7 +200,7 @@ internal class RustSettingsState(
         when (page) {
             "settings" -> {
                 when (ui.settingSection) {
-                    "性能与运行", "游戏渲染" -> {
+                    "Performance and runtime", "Game Rendering" -> {
                         refreshLiveMemory()
                         refreshChildProcessLimit(ui)
                         if (!rendererCatalogRequested) {
@@ -208,12 +208,12 @@ internal class RustSettingsState(
                             scope.launch { runCatching { ui.request("renderers.catalog", params("force" to false)) } }
                         }
                     }
-                    "控制", "触控与输入", "游戏补丁" -> {
+                    "Controls", "Touch & Input", "Game patches" -> {
                         if (loadedControlsInstance != instance || controlsProfile == null) {
                             loadInputProfile(ui)
                         }
                     }
-                    "存储" -> {
+                    "Storage" -> {
                         val skey = "$instance:${ui.state.optBoolean("storageGranted")}"
                         if (loadedStorageKey != skey) loadStorageInfo(ui)
                     }
@@ -288,7 +288,7 @@ internal class RustSettingsState(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                ui.notify(e.localizedMessage ?: "Android 操作失败")
+                ui.notify(e.localizedMessage ?: "Android operation failed")
             } finally {
                 controlsSaving = false
             }
@@ -322,7 +322,7 @@ internal class RustSettingsState(
                 val changed = ui.request("gameConfig.reset", params("instance" to instance, "includeSettings" to includeSettings)) as Boolean
                 // Control previews read UIScale from config.json. Rebuild on the next visit.
                 if (changed && includeSettings) loadedControlPackInstance = ""
-                ui.notify(if (changed) "已备份并重置配置，下次启动游戏时生效。" else "当前实例没有需要重置的配置。")
+                ui.notify(if (changed) "Settings backed up and reset. Changes take effect the next time you start the game." else "There are no matching settings to reset in this instance.")
             }
         }
     }
@@ -331,7 +331,7 @@ internal class RustSettingsState(
         scope.launch {
             ui.libraryCall {
                 storageInfo = ui.request("cache.clear") as JSONObject
-                ui.notify("缓存已清理")
+                ui.notify("Cache cleared")
             }
         }
     }
@@ -378,15 +378,15 @@ internal class RustSettingsState(
                 val res = ui.request("controls.packs.$action", args) as JSONObject
                 if (res.has("packs")) applyControlListing(res, ui)
                 when (action) {
-                    "apply" -> ui.notify("布局已应用，下次启动游戏时生效。")
-                    "export" -> ui.notify("布局包已导出")
-                    "copy" -> ui.notify("布局包文件已复制")
+                    "apply" -> ui.notify("Layout applied. Changes take effect on the next game launch.")
+                    "export" -> ui.notify("Layout pack exported")
+                    "copy" -> ui.notify("Layout pack file copied")
                 }
                 if (!res.has("packs")) loadControlPacks(ui)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                ui.notify(e.localizedMessage ?: "操作失败，请刷新后重试。")
+                ui.notify(e.localizedMessage ?: "Operation failed. Refresh and try again.")
             } finally {
                 controlBusy = false
             }
@@ -522,7 +522,7 @@ internal class RustSettingsState(
                     val apkName = info.optString("apkName")
                     val apkSize = info.optLong("apkSize", -1L)
                     val title = info.optString("title", tag).ifBlank { tag }
-                    val notes = info.libraryString("notes").trim().ifEmpty { ui.t("此版本未提供更新说明。") }
+                    val notes = info.libraryString("notes").trim().ifEmpty { ui.t("No release notes were provided.") }
                     pendingUpdate = LauncherUpdateInfo(
                         tag = tag,
                         title = title,
@@ -536,7 +536,7 @@ internal class RustSettingsState(
                     if (silent && (updateDownloadActive || ui.rustLocalModal != null || ui.showRuntimeSetupDialog || ui.runtimeDownloadScreenVisible)) {
                         return@launch
                     }
-                    val header = ui.t("当前版本：{current}  →  最新版本：{latest}")
+                    val header = ui.t("Current: {current}  →  Latest: {latest}")
                         .replace("{current}", current)
                         .replace("{latest}", tag)
                     val assetLine = if (apkName.isNotBlank() && apkSize > 0L) {
@@ -564,7 +564,7 @@ internal class RustSettingsState(
         val info = pendingUpdate ?: return
         if (updateDownloadActive) return
         if (info.apkUrl.isBlank()) {
-            ui.notify("未在 GitHub Release 中找到适配当前架构的 APK，请前往网页下载。")
+            ui.notify("No matching APK found in this GitHub release. Open the release page to download manually.")
             ui.open(info.htmlUrl.ifBlank { LauncherRelease.RELEASES_PAGE })
             return
         }
@@ -576,8 +576,8 @@ internal class RustSettingsState(
 
         updateDownloadActive = true
         updateDownloadProgress = -1
-        updateDownloadStatus = "${ui.t("正在下载更新")} · ${info.tag}"
-        updateDownloadDetail = ui.t("正在连接 GitHub 下载安装包…")
+        updateDownloadStatus = "${ui.t("Downloading Update")} · ${info.tag}"
+        updateDownloadDetail = ui.t("Connecting to GitHub to download APK…")
 
         updateDownloadJob?.cancel()
         updateDownloadJob = scope.launch {
@@ -614,14 +614,14 @@ internal class RustSettingsState(
                 onApkReady(downloaded)
             } catch (e: CancellationException) {
                 updateDownloadActive = false
-                ui.notify("已取消更新下载")
+                ui.notify("Update download cancelled")
                 throw e
             } catch (_: InterruptedIOException) {
                 updateDownloadActive = false
-                ui.notify("已取消更新下载")
+                ui.notify("Update download cancelled")
             } catch (e: Exception) {
                 updateDownloadActive = false
-                ui.rustLocalModal = "updateDownloadError:${e.localizedMessage ?: ui.t("下载失败，请重试")}"
+                ui.rustLocalModal = "updateDownloadError:${e.localizedMessage ?: ui.t("Download failed, please retry")}"
             } finally {
                 updateDownloadJob = null
             }

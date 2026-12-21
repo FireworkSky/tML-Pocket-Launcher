@@ -73,7 +73,7 @@ internal class SaveBackupRepository(
         this.directory(folder)
         val excluded = (TREES + TRANSACTION).map(data::resolve).filter(::exists)
         checkBackup(generateSequence(folder) { it.parent }.none { parent -> excluded.any { Files.isSameFile(parent, it) } }) {
-            "不能将备份导出到 Players、Worlds 或恢复工作目录内。"
+            "Cannot export to Players, Worlds or the restore folder."
         }
         val staged = folder.resolve(".backup-${UUID.randomUUID()}.tmp")
         try {
@@ -106,7 +106,7 @@ internal class SaveBackupRepository(
      */
     fun importSelection(files: List<File>, cancelled: () -> Boolean = { false }): Int = locked { data, backups ->
         recoverLocked(data, backups)
-        checkBackup(files.size <= MAX_DIRECTORY_ENTRIES) { "所选文件和目录过多。" }
+        checkBackup(files.size <= MAX_DIRECTORY_ENTRIES) { "Too many files or folders selected." }
         restoreTransaction(data, "", null, cancelled, merge = true) { incoming ->
             val batch = ImportBatch()
             var count = 0
@@ -121,7 +121,7 @@ internal class SaveBackupRepository(
                         count += stageDirectory(tree, incoming, batch, cancelled)
                     }
                 } else if (file.extension.equals("zip", ignoreCase = true) || hasZipHeader(source)) {
-                    checkBackup(attrs.size() in 22..(MAX_BYTES - batch.archiveBytes)) { "所选 ZIP 总大小超过 16 GiB 或不完整。" }
+                    checkBackup(attrs.size() in 22..(MAX_BYTES - batch.archiveBytes)) { "Selected ZIP files exceed 16 GiB in total or are incomplete." }
                     batch.archiveBytes += attrs.size()
                     // ZipFile reopens its argument. Validate and inflate the same immutable copy.
                     val staged = backups.resolve(".backup-${UUID.randomUUID()}.tmp")
@@ -133,7 +133,7 @@ internal class SaveBackupRepository(
                     }
                 }
             }
-            checkBackup(count > 0) { "所选内容中没有 Players 或 Worlds 存档文件。" }
+            checkBackup(count > 0) { "No saves found under Players or Worlds." }
             count
         }.getInt("files")
     }
@@ -150,14 +150,14 @@ internal class SaveBackupRepository(
     }
 
     private fun stageDirectory(tree: Path, incoming: Path, batch: ImportBatch, cancelled: () -> Boolean): Int {
-        checkBackup(!incoming.startsWith(tree) && !tree.startsWith(incoming)) { "所选目录与导入工作目录重叠。" }
+        checkBackup(!incoming.startsWith(tree) && !tree.startsWith(incoming)) { "The selected folder overlaps the import staging folder." }
         var files = 0
         walk(tree, tree.fileName.toString(), 1, cancelled) { source, relative, attrs ->
             val target = incoming.resolve(batch.names.add(relative + if (attrs.isDirectory) "/" else "", allowExisting = attrs.isDirectory))
             if (attrs.isDirectory) {
                 directory(Files.createDirectories(target))
             } else {
-                checkBackup(attrs.size() <= MAX_BYTES - batch.bytes) { "导入存档的总大小超过 16 GiB。" }
+                checkBackup(attrs.size() <= MAX_BYTES - batch.bytes) { "Imported saves exceed 16 GiB." }
                 copyFile(source, attrs, target, cancelled)
                 Files.setLastModifiedTime(target, attrs.lastModifiedTime())
                 batch.bytes += attrs.size()
@@ -185,17 +185,17 @@ internal class SaveBackupRepository(
     fun importArchive(source: File, cancelled: () -> Boolean = { false }): JSONObject = locked { data, backups ->
         recoverLocked(data, backups)
         checkCancelled(cancelled)
-        checkBackup(archives(backups).size < MAX_BACKUPS) { "存档备份数量已达上限，请先将部分备份移到其他目录。" }
+        checkBackup(archives(backups).size < MAX_BACKUPS) { "Backup limit reached. Move some backups to another folder first." }
         val requested = source.absoluteFile.toPath().normalize()
         val input = requested.parent?.toFile()?.canonicalFile?.toPath()?.resolve(requested.fileName) ?: requested
         val before = regular(input)
-        checkBackup(before.size() in 22..MAX_BYTES) { "备份文件超过 16 GiB 或不完整。" }
+        checkBackup(before.size() in 22..MAX_BYTES) { "The backup is incomplete or exceeds 16 GiB." }
         Files.newInputStream(input, READ, NOFOLLOW_LINKS).use { stream ->
             importLocked(backups, stream, cancelled, slotArchive = false) { copied ->
                 val after = regular(input)
                 checkBackup(copied == before.size() && copied == after.size() &&
                     before.lastModifiedTime() == after.lastModifiedTime() && before.fileKey() == after.fileKey()) {
-                    "导入时备份文件发生变化，请重试。"
+                    "The backup changed during import. Try again."
                 }
             }
         }
@@ -226,7 +226,7 @@ internal class SaveBackupRepository(
     /** Fully validates the private archive. Callers must copy it, never move or modify it. */
     fun archive(id: String): File = locked { data, backups ->
         recoverLocked(data, backups)
-        checkBackup(ID.matches(id)) { "存档备份编号无效。" }
+        checkBackup(ID.matches(id)) { "Invalid save backup ID." }
         val file = backups.resolve("$id.zip")
         processArchive(file, null, { false })
         file.toFile()
@@ -234,7 +234,7 @@ internal class SaveBackupRepository(
 
     fun delete(id: String) = locked { data, backups ->
         recoverLocked(data, backups)
-        checkBackup(ID.matches(id)) { "存档备份编号无效。" }
+        checkBackup(ID.matches(id)) { "Invalid save backup ID." }
         val archive = backups.resolve("$id.zip")
         regular(archive)
         Files.delete(archive)
@@ -244,7 +244,7 @@ internal class SaveBackupRepository(
     /** Returns {id, restored:true, backup:<pre-restore backup entry or null>}. */
     fun restore(id: String, cancelled: () -> Boolean = { false }): JSONObject = locked { data, backups ->
         recoverLocked(data, backups)
-        checkBackup(ID.matches(id)) { "存档备份编号无效。" }
+        checkBackup(ID.matches(id)) { "Invalid save backup ID." }
         restoreLocked(data, backups.resolve("$id.zip"), id, backups, cancelled)
     }
 
@@ -339,7 +339,7 @@ internal class SaveBackupRepository(
         }
 
         private fun folder(slot: String): Path {
-            checkBackup(slot in SLOT_NAMES) { "存档槽名称无效。" }
+            checkBackup(slot in SLOT_NAMES) { "Invalid save slot name." }
             val path = backups.resolve(slot)
             if (!exists(path)) Files.createDirectory(path)
             directory(path)
@@ -347,7 +347,7 @@ internal class SaveBackupRepository(
         }
 
         private fun filename(id: String): String {
-            checkBackup(ID.matches(id)) { "存档槽编号无效。" }
+            checkBackup(ID.matches(id)) { "Invalid save slot ID." }
             return "slot-$id.zip"
         }
 
@@ -385,7 +385,7 @@ internal class SaveBackupRepository(
         // ZIPs are immutable. Either side of an interrupted switch can safely be collected.
         fun commit(indexState: JSONObject) {
             val content = indexState.toString()
-            checkBackup(content.toByteArray(Charsets.UTF_8).size <= MAX_INDEX_BYTES) { "存档槽索引超过大小限制。" }
+            checkBackup(content.toByteArray(Charsets.UTF_8).size <= MAX_INDEX_BYTES) { "Save slot index exceeds the size limit." }
             writeSynced(temporary, content)
             Files.move(temporary, index, ATOMIC_MOVE, REPLACE_EXISTING)
         }
@@ -408,7 +408,7 @@ internal class SaveBackupRepository(
                 var scanned = 0
                 Files.newDirectoryStream(dir).use { files ->
                     for (file in files) {
-                        checkBackup(++scanned <= MAX_DIRECTORY_ENTRIES) { "存档槽目录内容过多。" }
+                        checkBackup(++scanned <= MAX_DIRECTORY_ENTRIES) { "Too many files in the save slot folder." }
                         val name = file.fileName.toString()
                         if (name != retained && (SLOT_ARCHIVE.matches(name) || STAGING.matches(name))) {
                             regular(file)
@@ -426,7 +426,7 @@ internal class SaveBackupRepository(
                 val data = root(userData)
                 val backups = root(backupRoot)
                 checkBackup(TREES.none { backups.startsWith(data.resolve(it)) } &&
-                    !backups.startsWith(data.resolve(TRANSACTION))) { "备份目录不能放在存档或恢复工作目录内。" }
+                    !backups.startsWith(data.resolve(TRANSACTION))) { "Choose a backup folder outside the save and restore folders." }
                 val lock = data.resolve(".save-backup.lock")
                 if (exists(lock)) regular(lock)
                 FileChannel.open(lock, CREATE, WRITE, NOFOLLOW_LINKS).use { channel ->
@@ -441,12 +441,12 @@ internal class SaveBackupRepository(
                 }
             }
         } catch (failure: CancellationException) {
-            if (failure.message == "存档操作已取消。") throw failure
-            throw CancellationException("存档操作已取消。").also { it.initCause(failure) }
+            if (failure.message == "Save operation canceled.") throw failure
+            throw CancellationException("Save operation canceled.").also { it.initCause(failure) }
         } catch (failure: SaveBackupException) {
             throw failure
         } catch (failure: Exception) {
-            throw SaveBackupException("存档操作失败，请检查备份文件、存储空间和文件访问权限。", failure)
+            throw SaveBackupException("Save operation failed. Check the backup, available space and file permissions.", failure)
         }
     }
 
@@ -467,7 +467,7 @@ internal class SaveBackupRepository(
         var scanned = 0
         Files.newDirectoryStream(backups).use { entries ->
             for (entry in entries) {
-                checkBackup(++scanned <= MAX_DIRECTORY_ENTRIES) { "备份目录中的文件过多，请整理后重试。" }
+                checkBackup(++scanned <= MAX_DIRECTORY_ENTRIES) { "The backup folder contains too many files. Move some files out and try again." }
                 if (STAGING.matches(entry.fileName.toString())) {
                     regular(entry)
                     Files.delete(entry)
@@ -484,19 +484,19 @@ internal class SaveBackupRepository(
         val journalPath = transaction.resolve("journal")
         val committed = transaction.resolve("committed")
         if (exists(committed)) {
-            checkBackup(readMarker(committed) == "1") { "存档恢复完成记录已损坏，请保留恢复工作目录。" }
+            checkBackup(readMarker(committed) == "1") { "The restore completion record is damaged. Keep the restore working folder." }
         } else if (exists(journalPath)) {
             val journal = JSONObject(readMarker(journalPath))
-            checkBackup(journal.length() == 3 && journal.getInt("version") == 1) { "存档恢复记录已损坏，请保留恢复工作目录。" }
+            checkBackup(journal.length() == 3 && journal.getInt("version") == 1) { "The restore record is damaged. Keep the restore working folder." }
             // Validate the whole journal before modifying either tree.
-            TREES.forEach { checkBackup(journal.get(it) is Boolean) { "存档恢复记录已损坏，请保留恢复工作目录。" } }
+            TREES.forEach { checkBackup(journal.get(it) is Boolean) { "The restore record is damaged. Keep the restore working folder." } }
             val previous = transaction.resolve("previous")
             directory(previous)
             for (name in TREES) {
                 val old = previous.resolve(name)
                 val live = data.resolve(name)
                 if (exists(old)) {
-                    checkBackup(journal.getBoolean(name)) { "存档恢复记录与原存档不一致，请保留恢复工作目录。" }
+                    checkBackup(journal.getBoolean(name)) { "The restore record does not match the original save. Keep the restore working folder." }
                     directory(old)
                     removeTree(live)
                     move(old, live)
@@ -537,7 +537,7 @@ internal class SaveBackupRepository(
     private fun createLocked(data: Path, backups: Path, cancelled: () -> Boolean, slotArchive: Boolean = false): JSONObject {
         checkCancelled(cancelled)
         if (!slotArchive) {
-            checkBackup(archives(backups).size < MAX_BACKUPS) { "存档备份数量已达上限，请先将部分备份移到其他目录。" }
+            checkBackup(archives(backups).size < MAX_BACKUPS) { "Backup limit reached. Move some backups to another folder first." }
         }
         val id = UUID.randomUUID().toString()
         val staged = backups.resolve(".backup-$id.tmp")
@@ -568,7 +568,7 @@ internal class SaveBackupRepository(
                         entry.time = attributes.lastModifiedTime().toMillis()
                         zip.putNextEntry(entry)
                         if (!attributes.isDirectory) {
-                            checkBackup(attributes.size() <= MAX_BYTES - bytes) { "存档总大小超过 16 GiB。" }
+                            checkBackup(attributes.size() <= MAX_BYTES - bytes) { "The save data exceeds 16 GiB." }
                             val crc = CRC32()
                             val copied = Files.newInputStream(path, READ, NOFOLLOW_LINKS).use {
                                 copy(it, zip, MAX_BYTES - bytes, cancelled, crc)
@@ -576,14 +576,14 @@ internal class SaveBackupRepository(
                             val after = regular(path)
                             checkBackup(copied == attributes.size() && copied == after.size() &&
                                 attributes.lastModifiedTime() == after.lastModifiedTime() &&
-                                attributes.fileKey() == after.fileKey()) { "备份时存档发生变化，请关闭游戏后重试。" }
+                                attributes.fileKey() == after.fileKey()) { "Save files changed during backup. Close the game and try again." }
                             bytes += copied
                             files++
                         }
                         zip.closeEntry()
                     }
                 }
-                checkBackup(files > 0) { "没有可备份的存档文件。" }
+                checkBackup(files > 0) { "There are no save files to back up." }
                 checkCancelled(cancelled)
                 zip.finish()
                 zip.flush()
@@ -617,9 +617,9 @@ internal class SaveBackupRepository(
         visit: (Path, String, BasicFileAttributes) -> Unit
     ) {
         checkCancelled(cancelled)
-        checkBackup(depth <= MAX_DEPTH) { "存档目录层级超过限制。" }
+        checkBackup(depth <= MAX_DEPTH) { "The save folder contains too many nested folders." }
         val attributes = safeAttributes(path)
-        if (depth == 1) checkBackup(attributes.isDirectory) { "Players 和 Worlds 必须是目录。" }
+        if (depth == 1) checkBackup(attributes.isDirectory) { "Players and Worlds must be directories." }
         visit(path, relative, attributes)
         if (attributes.isDirectory) {
             Files.newDirectoryStream(path).use { entries ->
@@ -646,11 +646,11 @@ internal class SaveBackupRepository(
                 names.add(path + if (attrs.isDirectory) "/" else "", allowExisting = true)
                 val target = incoming.resolve(path)
                 if (exists(target)) {
-                    checkBackup(safeAttributes(target).isDirectory == attrs.isDirectory) { "导入存档与现有文件的目录类型冲突。" }
+                    checkBackup(safeAttributes(target).isDirectory == attrs.isDirectory) { "A file conflicts with an existing directory during import." }
                 } else if (attrs.isDirectory) {
                     Files.createDirectory(target)
                 } else {
-                    checkBackup(attrs.size() <= MAX_BYTES - total) { "合并后的存档超过 16 GiB。" }
+                    checkBackup(attrs.size() <= MAX_BYTES - total) { "Merged saves exceed 16 GiB." }
                     copyFile(source, attrs, target, cancelled)
                     total += attrs.size()
                     Files.setLastModifiedTime(target, attrs.lastModifiedTime())
@@ -667,7 +667,7 @@ internal class SaveBackupRepository(
             val after = regular(source)
             checkBackup(count == attrs.size() && count == after.size() &&
                 attrs.lastModifiedTime() == after.lastModifiedTime() && attrs.fileKey() == after.fileKey()) {
-                "复制时源文件发生变化，请重试。"
+                "Source changed during copy. Try again."
             }
             channel.force(true)
         }
@@ -678,7 +678,7 @@ internal class SaveBackupRepository(
         val parts = raw.split('/').dropWhile { it == "." }
         checkBackup(!raw.startsWith('/') && '\\' !in raw && ':' !in raw &&
             raw.none { it.code < 32 || it.code == 127 } && parts.size <= MAX_DEPTH &&
-            parts.none { it.isEmpty() || it == "." || it == ".." }) { "ZIP 包含不安全的路径。" }
+            parts.none { it.isEmpty() || it == "." || it == ".." }) { "Unsafe path in ZIP." }
         return parts
     }
 
@@ -703,7 +703,7 @@ internal class SaveBackupRepository(
                 ambiguous = true
             }
         }
-        checkBackup(prefix != null && !ambiguous) { "ZIP 中没有可识别的存档目录，或存在多个同级游戏存档目录。" }
+        checkBackup(prefix != null && !ambiguous) { "ZIP must contain a single recognizable save folder." }
         return checkNotNull(prefix)
     }
 
@@ -713,7 +713,7 @@ internal class SaveBackupRepository(
         val expectedEntries = inspectDirectory(archive, cancelled)
         if (batch != null) {
             batch.archiveEntries += expectedEntries
-            checkBackup(batch.archiveEntries <= MAX_ENTRIES) { "所选 ZIP 的条目总数超过限制。" }
+            checkBackup(batch.archiveEntries <= MAX_ENTRIES) { "Selected ZIP files contain too many entries." }
         }
         val names = Names()
         var seen = 0
@@ -735,15 +735,15 @@ internal class SaveBackupRepository(
                 } else entry.name
                 val relative = names.add(name)
                 batch?.names?.add(name, allowExisting = entry.isDirectory)
-                checkBackup(entry.method == ZipEntry.STORED || entry.method == ZipEntry.DEFLATED) { "备份使用了不支持的 ZIP 压缩方式。" }
-                checkBackup(entry.size in 0..MAX_BYTES && entry.compressedSize in 0..MAX_BYTES) { "备份中的文件大小无效。" }
+                checkBackup(entry.method == ZipEntry.STORED || entry.method == ZipEntry.DEFLATED) { "Unsupported ZIP compression method in the backup." }
+                checkBackup(entry.size in 0..MAX_BYTES && entry.compressedSize in 0..MAX_BYTES) { "Invalid file size in the backup." }
                 val target = destination?.resolve(relative)
-                checkBackup(target == null || target.normalize().startsWith(destination)) { "备份包含不安全的文件路径。" }
+                checkBackup(target == null || target.normalize().startsWith(destination)) { "The backup contains an unsafe path." }
                 if (entry.isDirectory) {
-                    checkBackup(entry.size == 0L) { "备份中的目录条目包含文件数据。" }
+                    checkBackup(entry.size == 0L) { "A directory entry in the backup contains file data." }
                     if (target != null) directory(Files.createDirectories(target))
                 } else {
-                    checkBackup(entry.size <= MAX_BYTES - total) { "备份解压后的总大小超过 16 GiB。" }
+                    checkBackup(entry.size <= MAX_BYTES - total) { "The extracted backup exceeds 16 GiB." }
                     val crc = CRC32()
                     val copied = zip.getInputStream(entry).use { input ->
                         val limit = minOf(entry.size, MAX_BYTES - total)
@@ -758,13 +758,13 @@ internal class SaveBackupRepository(
                             }
                         }
                     }
-                    checkBackup(copied == entry.size && crc.value == entry.crc) { "存档备份已损坏或不完整。" }
+                    checkBackup(copied == entry.size && crc.value == entry.crc) { "The save backup is damaged or incomplete." }
                     total += copied
                     files++
                 }
             }
         }
-        checkBackup(seen == expectedEntries && files > 0) { "ZIP 中没有 Players 或 Worlds 存档文件，或目录记录不一致。" }
+        checkBackup(seen == expectedEntries && files > 0) { "Missing Players or Worlds saves or inconsistent ZIP directories." }
         batch?.bytes = total
         return files
     }
@@ -777,10 +777,10 @@ internal class SaveBackupRepository(
         var scanned = 0
         Files.newDirectoryStream(backups).use { entries ->
             for (entry in entries) {
-                checkBackup(++scanned <= MAX_DIRECTORY_ENTRIES) { "备份目录中的文件过多，请整理后重试。" }
+                checkBackup(++scanned <= MAX_DIRECTORY_ENTRIES) { "The backup folder contains too many files. Move some files out and try again." }
                 if (!ARCHIVE.matches(entry.fileName.toString())) continue
-                checkBackup(regular(entry).size() in 22..MAX_BYTES) { "存档备份文件大小无效或超过 16 GiB。" }
-                checkBackup(result.size < MAX_BACKUPS) { "存档备份数量超过限制。" }
+                checkBackup(regular(entry).size() in 22..MAX_BYTES) { "The backup size is invalid or exceeds 16 GiB." }
+                checkBackup(result.size < MAX_BACKUPS) { "There are too many save backups." }
                 result.add(entry)
             }
         }
@@ -789,7 +789,7 @@ internal class SaveBackupRepository(
 
     private fun metadata(path: Path, id: String = path.fileName.toString().removeSuffix(".zip")): JSONObject {
         val attributes = regular(path)
-        return JSONObject().put("id", id).put("name", "存档备份 $id")
+        return JSONObject().put("id", id).put("name", "Save backup $id")
             .put("created", attributes.lastModifiedTime().toMillis()).put("size", attributes.size())
     }
 
@@ -808,7 +808,7 @@ internal class SaveBackupRepository(
     }
 
     private fun readMarker(path: Path, maxBytes: Int = MAX_MARKER_BYTES): String {
-        checkBackup(regular(path).size() in 1..maxBytes.toLong()) { "存档恢复记录大小无效。" }
+        checkBackup(regular(path).size() in 1..maxBytes.toLong()) { "Invalid restore record size." }
         return Files.newInputStream(path, READ, NOFOLLOW_LINKS).use { input ->
             val bytes = ByteArray(maxBytes + 1)
             var size = 0
@@ -817,13 +817,13 @@ internal class SaveBackupRepository(
                 if (count < 0) break
                 size += count
             }
-            checkBackup(size in 1..maxBytes) { "存档恢复记录大小无效。" }
+            checkBackup(size in 1..maxBytes) { "Invalid restore record size." }
             String(bytes, 0, size, Charsets.UTF_8)
         }
     }
 
     private fun move(source: Path, target: Path) {
-        checkBackup(!exists(target)) { "存档目标已存在，请恢复未完成的操作后重试。" }
+        checkBackup(!exists(target)) { "The destination already exists. Resume the unfinished operation and try again." }
         Files.move(source, target, ATOMIC_MOVE)
         syncDirectory(target.parent)
         if (source.parent != target.parent) syncDirectory(source.parent)
@@ -847,7 +847,7 @@ internal class SaveBackupRepository(
         var remaining = MAX_ENTRIES * 3 + 32
         fun remove(current: Path, depth: Int) {
             if (!exists(current)) return
-            checkBackup(--remaining >= 0 && depth <= MAX_DEPTH + 4) { "恢复工作目录超过清理限制，请保留目录并检查。" }
+            checkBackup(--remaining >= 0 && depth <= MAX_DEPTH + 4) { "The restore folder exceeds the cleanup limit. Keep the folder for inspection." }
             val attributes = Files.readAttributes(current, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
             if (attributes.isDirectory && !attributes.isSymbolicLink &&
                 current.toRealPath() == current.toAbsolutePath().normalize()) {
@@ -863,22 +863,22 @@ internal class SaveBackupRepository(
     private fun safeAttributes(path: Path): BasicFileAttributes {
         val attributes = Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
         checkBackup(!attributes.isSymbolicLink && (attributes.isRegularFile || attributes.isDirectory) &&
-            path.toRealPath() == path.toAbsolutePath().normalize()) { "存档存储中包含链接或特殊文件。" }
+            path.toRealPath() == path.toAbsolutePath().normalize()) { "Save storage contains a link or special file." }
         return attributes
     }
 
     private fun regular(path: Path): BasicFileAttributes = safeAttributes(path).also {
-        checkBackup(it.isRegularFile) { "存档备份文件不存在或不是普通文件。" }
+        checkBackup(it.isRegularFile) { "The backup is missing or is not a regular file." }
     }
 
     private fun directory(path: Path) {
-        checkBackup(safeAttributes(path).isDirectory) { "存档存储目录不存在或无效。" }
+        checkBackup(safeAttributes(path).isDirectory) { "The save directory is missing or invalid." }
     }
 
     private fun exists(path: Path): Boolean = Files.exists(path, NOFOLLOW_LINKS)
 
     private fun checkCancelled(cancelled: () -> Boolean) {
-        if (cancelled() || Thread.currentThread().isInterrupted) throw CancellationException("存档操作已取消。")
+        if (cancelled() || Thread.currentThread().isInterrupted) throw CancellationException("Save operation canceled.")
     }
 
     private fun copy(input: InputStream, output: OutputStream, limit: Long, cancelled: () -> Boolean, crc: CRC32): Long {
@@ -888,7 +888,7 @@ internal class SaveBackupRepository(
             checkCancelled(cancelled)
             val count = input.read(buffer)
             if (count < 0) return total
-            checkBackup(count.toLong() <= limit - total) { "存档备份中的数据超过大小限制。" }
+            checkBackup(count.toLong() <= limit - total) { "Backup data exceeds the size limit." }
             output.write(buffer, 0, count)
             crc.update(buffer, 0, count)
             total += count
@@ -898,12 +898,12 @@ internal class SaveBackupRepository(
     private class ArchiveOutput(output: OutputStream) : FilterOutputStream(output) {
         private var size = 0L
         override fun write(value: Int) {
-            checkBackup(size < MAX_BYTES) { "备份文件超过 16 GiB。" }
+            checkBackup(size < MAX_BYTES) { "The backup exceeds 16 GiB." }
             out.write(value)
             size++
         }
         override fun write(bytes: ByteArray, offset: Int, length: Int) {
-            checkBackup(length.toLong() <= MAX_BYTES - size) { "备份文件超过 16 GiB。" }
+            checkBackup(length.toLong() <= MAX_BYTES - size) { "The backup exceeds 16 GiB." }
             out.write(bytes, offset, length)
             size += length
         }
@@ -922,7 +922,7 @@ internal class SaveBackupRepository(
             val nameBytes = name.toByteArray(Charsets.UTF_8).size
             checkBackup(nameBytes <= MAX_PATH_BYTES &&
                 name.isNotEmpty() && !name.startsWith('/') && '\\' !in name && ':' !in name &&
-                name.none { it.code < 32 || it.code == 127 || it in "<>\"|?*" }) { "存档路径不安全或数量、长度超过限制。" }
+                name.none { it.code < 32 || it.code == 127 || it in "<>\"|?*" }) { "The save contains unsafe paths, too many paths or overly long paths." }
             val isDirectory = name.endsWith('/')
             val relative = if (isDirectory) name.dropLast(1) else name
             val parts = relative.split('/')
@@ -931,22 +931,22 @@ internal class SaveBackupRepository(
                     it.isNotEmpty() && it != "." && it != ".." && !it.endsWith('.') && !it.endsWith(' ') &&
                         it.toByteArray(Charsets.UTF_8).size <= 255 &&
                         it.substringBefore('.').uppercase(Locale.ROOT) !in RESERVED_NAMES
-                }) { "存档路径不安全。" }
+                }) { "Unsafe save path." }
             var original = ""
             for ((index, part) in parts.withIndex()) {
                 original = if (original.isEmpty()) part else "$original/$part"
                 val key = Normalizer.normalize(original, Normalizer.Form.NFC).lowercase(Locale.ROOT)
                 val directory = index < parts.lastIndex || isDirectory
                 val oldSpelling = spellings.putIfAbsent(key, original)
-                checkBackup(oldSpelling == null || oldSpelling == original) { "存档包含大小写或文字规范化后重名的路径。" }
+                checkBackup(oldSpelling == null || oldSpelling == original) { "Save paths collide after case folding or Unicode normalization." }
                 val oldType = types.putIfAbsent(key, directory)
-                checkBackup(types.size <= MAX_ENTRIES) { "存档文件和目录数量超过限制。" }
-                checkBackup(oldType == null || oldType == directory) { "存档备份中的文件与目录路径冲突。" }
+                checkBackup(types.size <= MAX_ENTRIES) { "The save contains too many files and directories." }
+                checkBackup(oldType == null || oldType == directory) { "File and directory paths conflict in the backup." }
                 if (index == parts.lastIndex) {
                     if (explicit.add(key)) {
                         metadataBytes += 128 + nameBytes
-                        checkBackup(++count <= MAX_ENTRIES && metadataBytes <= MAX_METADATA) { "存档路径数量或长度超过限制。" }
-                    } else checkBackup(allowExisting) { "存档备份中存在重复路径。" }
+                        checkBackup(++count <= MAX_ENTRIES && metadataBytes <= MAX_METADATA) { "Too many save paths or path too long." }
+                    } else checkBackup(allowExisting) { "The backup contains duplicate paths." }
                 }
             }
             return relative

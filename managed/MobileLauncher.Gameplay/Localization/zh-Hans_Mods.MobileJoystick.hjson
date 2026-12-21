@@ -573,6 +573,24 @@ Configs: {
 }
 
 UI: {
+	TextureEmptyManifest: "纹理包清单为空或过大"
+	TextureUnsupportedVersion: "不支持纹理包格式版本：{0}"
+	TextureInvalidId: "纹理包 ID 无效"
+	TextureLongAuthor: "作者名称过长"
+	TextureInvalidImages: "纹理包图片清单无效"
+	TextureInvalidName: "逻辑纹理名称无效：{0}"
+	TextureRelativePng: "纹理路径必须为相对 PNG 路径：{0}"
+	TextureInvalidPath: "纹理路径无效：{0}"
+	TextureOutsidePack: "纹理路径越界：{0}"
+	TextureMissingFile: "纹理文件不存在：{0}"
+	TextureInvalidOffset: "纹理偏移无效：{0}"
+	TextureInvalidScale: "纹理偏移或缩放超出范围：{0}"
+	TextureInvalidCrop: "纹理裁切区域无效：{0}"
+	TextureInvalidMapping: "纹理名称映射无效：{0}"
+	TextureDuplicateMapping: "纹理名称映射重复：{0}"
+	TextureInvalidField: "纹理包字段无效：{0}"
+	TextureMissingField: "纹理包缺少字段：{0}"
+	LegacyDashAliases: "冲刺|冲刺键|衝刺|衝刺鍵"
 	FargoMode: 模式切换
 	FargoAttributes: 属性
 	FargoSkillMenu: 主动技能

@@ -573,6 +573,23 @@ Configs: {
 }
 
 UI: {
+	TextureEmptyManifest: "Texture pack manifest is empty or too large"
+	TextureUnsupportedVersion: "Unsupported texture pack version: {0}"
+	TextureInvalidId: "Invalid texture pack ID"
+	TextureLongAuthor: "Author name is too long"
+	TextureInvalidImages: "Invalid texture image list"
+	TextureInvalidName: "Invalid texture name: {0}"
+	TextureRelativePng: "Expected a relative PNG path: {0}"
+	TextureInvalidPath: "Invalid texture path: {0}"
+	TextureOutsidePack: "Texture path outside the pack: {0}"
+	TextureMissingFile: "Texture file not found: {0}"
+	TextureInvalidOffset: "Invalid texture offset: {0}"
+	TextureInvalidScale: "Texture offset or scale out of range: {0}"
+	TextureInvalidCrop: "Invalid texture crop: {0}"
+	TextureInvalidMapping: "Invalid texture mapping: {0}"
+	TextureDuplicateMapping: "Duplicate texture mapping: {0}"
+	TextureInvalidField: "Invalid texture pack field: {0}"
+	TextureMissingField: "Missing texture pack field: {0}"
 	FargoMode: Mode
 	FargoAttributes: Effects
 	FargoSkillMenu: Active Skills

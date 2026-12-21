@@ -93,7 +93,7 @@ internal fun StoreDialog(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 IconButton(onClick = close, modifier = Modifier.size(36.dp)) {
-                    StoreIcon("close", label = ui.t("关闭"))
+                    StoreIcon("close", label = ui.t("Close"))
                 }
             }
             Column(
@@ -218,11 +218,11 @@ internal fun StoreLoginFrame(ui: LauncherUi, gog: Boolean = false, content: @Com
                 Text("GOG", fontSize = 18.sp, letterSpacing = 2.sp, fontWeight = FontWeight.SemiBold)
             } else SteamBrand()
             if (!portrait) Spacer(Modifier.weight(1f))
-            Text(ui.t("你的游戏，随时继续"), fontSize = 10.sp, color = if (gog) MaterialTheme.colorScheme.primary else steamBlue, letterSpacing = 1.2.sp)
-            Text(if (gog) ui.t("登录") + " GOG" else ui.t("登录 Steam"), fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+            Text(ui.t("Your games, ready when you are"), fontSize = 10.sp, color = if (gog) MaterialTheme.colorScheme.primary else steamBlue, letterSpacing = 1.2.sp)
+            Text(if (gog) ui.t("Sign in to") + " GOG" else ui.t("Sign in to Steam"), fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                ui.t("连接你的游戏库，") +
-                    if (portrait) ui.t("把 Terraria 带到这里。") else "\n" + ui.t("把 Terraria 带到这里。"),
+                ui.t("Connect your library") +
+                    if (portrait) ui.t("and bring Terraria here.") else "\n" + ui.t("and bring Terraria here."),
                 color = if (gog) MaterialTheme.colorScheme.onSurfaceVariant else steamMuted,
                 fontSize = 13.sp,
                 lineHeight = 21.sp,
@@ -242,7 +242,7 @@ internal fun StoreLoginFrame(ui: LauncherUi, gog: Boolean = false, content: @Com
                     )
                     Column {
                         Text("Terraria", fontSize = 13.sp)
-                        Text(ui.t("已购游戏资源"), fontSize = 10.sp, color = if (gog) MaterialTheme.colorScheme.onSurfaceVariant else steamMuted)
+                        Text(ui.t("Purchased game assets"), fontSize = 10.sp, color = if (gog) MaterialTheme.colorScheme.onSurfaceVariant else steamMuted)
                     }
                 }
             }

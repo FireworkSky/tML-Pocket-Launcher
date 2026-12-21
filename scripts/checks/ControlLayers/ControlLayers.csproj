@@ -10,4 +10,7 @@
     <Reference Include="../../../build/game-references/*.dll" />
     <Reference Include="../../../external/monomod/*.dll" />
   </ItemGroup>
+  <ItemGroup>
+    <None Update="Fixtures/zh-CN.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

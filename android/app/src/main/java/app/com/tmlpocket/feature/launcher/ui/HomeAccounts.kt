@@ -37,10 +37,10 @@ internal data class HomeAccount(
     val label get() = if (platform == "steam") "Steam" else "GOG"
     val ready get() = phase == "ready"
     val status get() = when (phase) {
-        "ready" -> "已登录"
-        "signedOut", "disconnected", "error" -> "尚未登录"
-        "unknown" -> "未知"
-        else -> "正在检查"
+        "ready" -> "Signed in"
+        "signedOut", "disconnected", "error" -> "Signed out"
+        "unknown" -> "Unknown"
+        else -> "Checking"
     }
 }
 
@@ -72,7 +72,7 @@ internal fun HomeAccounts(ui: LauncherUi, compact: Boolean) {
                 // Sign-ins and persona callbacks are asynchronous. Guests need no polling.
                 if (accounts.all { it.phase == "signedOut" }) break
                 delay(when {
-                    accounts.any { it.status == "正在检查" } -> 1_800L
+                    accounts.any { it.status == "Checking" } -> 1_800L
                     expanded -> 5_000L
                     else -> 15_000L
                 })
@@ -80,9 +80,9 @@ internal fun HomeAccounts(ui: LauncherUi, compact: Boolean) {
         }
     }
     val primary = accounts.primaryAccount(ui.state.libraryString("terrariaSource"))
-    val status = ui.t(accounts.firstOrNull { it.status != "尚未登录" }?.status ?: "尚未登录")
+    val status = ui.t(accounts.firstOrNull { it.status != "Signed out" }?.status ?: "Signed out")
     val both = accounts.all { it.ready }
-    val description = ui.t("商店账户") + ", " + accounts.joinToString(", ") {
+    val description = ui.t("Store accounts") + ", " + accounts.joinToString(", ") {
         "${it.label} ${ui.t(it.status)} ${it.id}"
     }
     Row(
@@ -97,7 +97,7 @@ internal fun HomeAccounts(ui: LauncherUi, compact: Boolean) {
                 Text(if (primary == null) status else primary.label + if (both) " +1" else "",
                     fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 15.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (primary != null) Text(primary.id.ifBlank { primary.name.ifBlank { ui.t("已登录") } },
+                if (primary != null) Text(primary.id.ifBlank { primary.name.ifBlank { ui.t("Signed in") } },
                     color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 13.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -105,7 +105,7 @@ internal fun HomeAccounts(ui: LauncherUi, compact: Boolean) {
     }
     if (expanded) LauncherAlertDialog(
         onDismissRequest = { expanded = false },
-        title = { Text(ui.t("商店账户")) },
+        title = { Text(ui.t("Store accounts")) },
         text = {
             Column {
                 accounts.forEach { account ->
@@ -125,7 +125,7 @@ internal fun HomeAccounts(ui: LauncherUi, compact: Boolean) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { expanded = false }) { Text(ui.t("关闭")) } },
+        confirmButton = { TextButton(onClick = { expanded = false }) { Text(ui.t("Close")) } },
     )
 }
 

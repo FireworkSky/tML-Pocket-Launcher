@@ -194,7 +194,7 @@ internal fun ModDetailSheet(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                commentsError = e.message ?: ui.t("读取评论失败")
+                commentsError = e.message ?: ui.t("Failed to load comments")
             } finally {
                 commentsLoading = false
             }
@@ -218,12 +218,12 @@ internal fun ModDetailSheet(
     val author = localMod?.optString("author")?.takeIf { it.isNotBlank() }
         ?: detail?.optString("author")?.takeIf { it.isNotBlank() }
         ?: detail?.optString("creator")?.takeIf { it.isNotBlank() && it != "0" }
-        ?: ui.t("未知作者")
+        ?: ui.t("Unknown author")
     val versionStr = localMod?.optString("version")?.takeIf { it.isNotBlank() }?.let {
         if (!it.startsWith("v", ignoreCase = true)) "v$it" else it
     } ?: ""
     val sizeBytes = localMod?.optLong("size")?.takeIf { it > 0 } ?: detail?.optLong("fileSize") ?: 0L
-    val updatedStr = detail?.optLong("timeUpdated")?.takeIf { it > 0L }?.let { "${ui.t("更新于")} ${formatEpochDate(it)}" } ?: ""
+    val updatedStr = detail?.optLong("timeUpdated")?.takeIf { it > 0L }?.let { "${ui.t("Updated")} ${formatEpochDate(it)}" } ?: ""
     val subtitle = listOf(author, versionStr, if (sizeBytes > 0) librarySize(sizeBytes) else "", updatedStr)
         .filter(String::isNotBlank)
         .joinToString(" · ")
@@ -248,14 +248,14 @@ internal fun ModDetailSheet(
 
     val tabs = remember(hasWorkshop, isInstalled, commentsTotal, changesTotal) {
         buildList {
-            add("overview" to ui.t("概览"))
+            add("overview" to ui.t("Overview"))
             if (hasWorkshop) {
                 val cmSuffix = if (commentsTotal > 0) " (${formatCompactCount(commentsTotal.toLong())})" else ""
-                add("comments" to "${ui.t("评论")}$cmSuffix")
+                add("comments" to "${ui.t("Comments")}$cmSuffix")
                 val chSuffix = if (changesTotal > 0) " ($changesTotal)" else ""
-                add("changes" to "${ui.t("更新日志")}$chSuffix")
+                add("changes" to "${ui.t("Change Notes")}$chSuffix")
             }
-            if (isInstalled) add("config" to ui.t("配置"))
+            if (isInstalled) add("config" to ui.t("Setup"))
         }
     }
 
@@ -336,7 +336,7 @@ internal fun ModDetailSheet(
                                     }
                                 }
                             }
-                            PackButton("×", accessibility = ui.t("关闭"), click = onClose)
+                            PackButton("×", accessibility = ui.t("Close"), click = onClose)
                         }
                     }
                     if (portrait) {
@@ -369,7 +369,7 @@ internal fun ModDetailSheet(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Text(
-                                        "${ui.t("更新日志")} ($changesTotal)",
+                                        "${ui.t("Change Notes")} ($changesTotal)",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     )
@@ -380,7 +380,7 @@ internal fun ModDetailSheet(
                                     changesLoading -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                                         CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp)
                                     }
-                                    changes.isEmpty() -> Text(ui.t("暂无工坊更新日志。"), fontSize = 12.sp, color = colors.onSurfaceVariant)
+                                    changes.isEmpty() -> Text(ui.t("No Workshop change notes available."), fontSize = 12.sp, color = colors.onSurfaceVariant)
                                     else -> changes.forEach { ch ->
                                         Column(
                                             Modifier
@@ -408,7 +408,7 @@ internal fun ModDetailSheet(
                                                 )
                                             } else {
                                                 Text(
-                                                    ui.t("无文字说明"),
+                                                    ui.t("No description"),
                                                     fontSize = 12.sp,
                                                     color = colors.onSurfaceVariant,
                                                     lineHeight = 18.sp,
@@ -429,12 +429,12 @@ internal fun ModDetailSheet(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        "${ui.t("评论")} · $commentsTotal",
+                                        "${ui.t("Comments")} · $commentsTotal",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                     Text(
-                                        ui.t(if (steamSignedIn) "已登录：$steamAccount" else "公开只读"),
+                                        ui.t(if (steamSignedIn) "Signed in: $steamAccount" else "Public read-only"),
                                         Modifier
                                             .background(colors.primaryContainer, shape)
                                             .padding(horizontal = 7.dp, vertical = 2.dp),
@@ -455,7 +455,7 @@ internal fun ModDetailSheet(
                                             CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp)
                                         }
                                     } else if (comments.isEmpty()) {
-                                        Text(ui.t("暂无评论。"), fontSize = 12.sp, color = colors.onSurfaceVariant)
+                                        Text(ui.t("No comments yet."), fontSize = 12.sp, color = colors.onSurfaceVariant)
                                     } else {
                                         comments.forEach { cm ->
                                             val isCreator = cm.optBoolean("isCreator")
@@ -486,7 +486,7 @@ internal fun ModDetailSheet(
                                                     ) {
                                                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                                                             Text(cm.optString("author"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                                            if (isCreator) SettingsBadge(ui.t("作者"))
+                                                            if (isCreator) SettingsBadge(ui.t("Creator"))
                                                         }
                                                         Text(cm.optString("timestamp"), fontSize = 10.sp, color = colors.onSurfaceVariant)
                                                     }
@@ -503,7 +503,7 @@ internal fun ModDetailSheet(
                                                     onClick = { loadComments(comments.size, append = true) },
                                                     enabled = !commentsLoading,
                                                 ) {
-                                                    Text(ui.t(if (commentsLoading) "正在加载…" else "加载更多评论"), fontSize = 12.sp)
+                                                    Text(ui.t(if (commentsLoading) "Loading…" else "Load more comments"), fontSize = 12.sp)
                                                 }
                                             }
                                         }
@@ -524,12 +524,12 @@ internal fun ModDetailSheet(
                                         ) {
                                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                                 Icon(Icons.Rounded.Lock, null, Modifier.size(15.dp), tint = colors.onSurfaceVariant)
-                                                Text(ui.t("登录 Steam 账户后即可发表评论"), fontSize = 12.sp, color = colors.onSurfaceVariant)
+                                                Text(ui.t("Sign in with Steam to post a comment"), fontSize = 12.sp, color = colors.onSurfaceVariant)
                                             }
                                             LauncherButton(onClick = {
                                                 onClose()
                                                 ui.navigate("steam")
-                                            }) { Text(ui.t("登录 Steam"), fontSize = 11.sp) }
+                                            }) { Text(ui.t("Sign in to Steam"), fontSize = 11.sp) }
                                         }
                                     } else {
                                         fun submitComment() {
@@ -549,11 +549,11 @@ internal fun ModDetailSheet(
                                                     val refreshed = res.optJSONArray("comments").objects()
                                                     if (refreshed.isNotEmpty()) comments = refreshed
                                                     else loadComments(0, append = false)
-                                                    ui.notify(ui.t("评论已发布"))
+                                                    ui.notify(ui.t("Comment posted"))
                                                 } catch (e: CancellationException) {
                                                     throw e
                                                 } catch (e: Exception) {
-                                                    commentsError = e.message ?: ui.t("发表评论失败")
+                                                    commentsError = e.message ?: ui.t("Failed to post comment")
                                                 } finally {
                                                     postingComment = false
                                                 }
@@ -569,7 +569,7 @@ internal fun ModDetailSheet(
                                                 onValueChange = { commentDraft = it.take(1000) },
                                                 modifier = Modifier.weight(1f),
                                                 singleLine = true,
-                                                placeholder = { Text(ui.t("添加 Steam 创意工坊评论…"), fontSize = 12.sp) },
+                                                placeholder = { Text(ui.t("Add a Steam Workshop comment…"), fontSize = 12.sp) },
                                                 textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
                                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                                                 keyboardActions = KeyboardActions(onSend = { submitComment() }),
@@ -578,7 +578,7 @@ internal fun ModDetailSheet(
                                                 onClick = ::submitComment,
                                                 enabled = commentDraft.isNotBlank() && !postingComment,
                                             ) {
-                                                Text(ui.t(if (postingComment) "发送中" else "发布"), fontSize = 12.sp)
+                                                Text(ui.t(if (postingComment) "Posting" else "Post"), fontSize = 12.sp)
                                             }
                                         }
                                     }
@@ -711,7 +711,7 @@ internal fun ModDetailSheet(
                                         ) {
                                             fun submitVote(up: Boolean) {
                                                 if (!steamSignedIn) {
-                                                    socialToast = ui.t("请先登录 Steam 再进行投票")
+                                                    socialToast = ui.t("Sign in with Steam to vote")
                                                     return
                                                 }
                                                 if (voteBusy) return
@@ -721,11 +721,11 @@ internal fun ModDetailSheet(
                                                     try {
                                                         ui.request("workshop.vote", params("id" to workshopId, "voteUp" to up))
                                                         myVote = up
-                                                        socialToast = ui.t(if (up) "已点赞" else "已点踩")
+                                                        socialToast = ui.t(if (up) "Upvoted" else "Downvoted")
                                                     } catch (e: CancellationException) {
                                                         throw e
                                                     } catch (e: Exception) {
-                                                        socialToast = e.message ?: ui.t("投票失败")
+                                                        socialToast = e.message ?: ui.t("Vote failed")
                                                     } finally {
                                                         voteBusy = false
                                                     }
@@ -733,13 +733,13 @@ internal fun ModDetailSheet(
                                             }
                                             DetailTabButton("👍 ${formatCompactCount(votesUp)}", myVote == true, btnShape) { submitVote(true) }
                                             DetailTabButton("👎 ${formatCompactCount(votesDown)}", myVote == false, btnShape) { submitVote(false) }
-                                            DetailTabButton(ui.t("分享"), false, btnShape) {
+                                            DetailTabButton(ui.t("Share"), false, btnShape) {
                                                 val shareUrl = "https://steamcommunity.com/sharedfiles/filedetails/?id=$workshopId"
                                                 val share = Intent(Intent.ACTION_SEND)
                                                     .setType("text/plain")
                                                     .putExtra(Intent.EXTRA_SUBJECT, title)
                                                     .putExtra(Intent.EXTRA_TEXT, "$title\n$shareUrl")
-                                                runCatching { context.startActivity(Intent.createChooser(share, ui.t("分享创意工坊链接"))) }
+                                                runCatching { context.startActivity(Intent.createChooser(share, ui.t("Share Workshop Link"))) }
                                             }
                                             if (socialToast.isNotEmpty()) {
                                                 Text(socialToast, fontSize = 11.sp, color = colors.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -768,7 +768,7 @@ internal fun ModDetailSheet(
                                     }
                                     Text(
                                         formattedDesc.takeIf { it.text.isNotBlank() }
-                                            ?: androidx.compose.ui.text.AnnotatedString(ui.t("暂无模组简介。")),
+                                            ?: androidx.compose.ui.text.AnnotatedString(ui.t("No mod description available.")),
                                         fontSize = 12.sp,
                                         color = colors.onSurface,
                                         lineHeight = 18.sp,
@@ -814,25 +814,25 @@ internal fun ModDetailSheet(
                                     ) {
                                         if (hasWorkshop && detail != null) {
                                             val info = detail!!
-                                            MetaRow(ui.t("订阅数"), formatCompactCount(info.optLong("subscriptions")))
+                                            MetaRow(ui.t("Subscribers"), formatCompactCount(info.optLong("subscriptions")))
                                             val modSide = info.optString("modSide").ifBlank { "—" }
-                                            MetaRow(ui.t("模组端"), modSide)
+                                            MetaRow(ui.t("Mod Side"), modSide)
                                             val tmlVers = info.optJSONArray("tmlVersions").storeStrings()
                                             if (tmlVers.isNotEmpty()) MetaRow("tModLoader", tmlVers.joinToString(", "))
                                             val langs = info.optJSONArray("languages").storeStrings()
                                             if (langs.isNotEmpty()) {
                                                 val shown = langs.take(4).joinToString(", ") + if (langs.size > 4) " +${langs.size - 4}" else ""
-                                                MetaRow(ui.t("语言"), shown)
+                                                MetaRow(ui.t("Languages"), shown)
                                             }
-                                            MetaRow(ui.t("发布于"), formatEpochDate(info.optLong("timeCreated")))
-                                            MetaRow(ui.t("更新于"), formatEpochDate(info.optLong("timeUpdated")))
+                                            MetaRow(ui.t("Posted"), formatEpochDate(info.optLong("timeCreated")))
+                                            MetaRow(ui.t("Updated"), formatEpochDate(info.optLong("timeUpdated")))
                                             HorizontalDivider(color = colors.outline)
                                             Row(
                                                 Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                             ) {
                                                 Text(
-                                                    ui.t("查看更新日志 →"),
+                                                    ui.t("Change Notes →"),
                                                     Modifier.clickable { activeTab = "changes" },
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.SemiBold,
@@ -848,10 +848,10 @@ internal fun ModDetailSheet(
                                                 )
                                             }
                                         } else if (localMod != null) {
-                                            MetaRow(ui.t("模组标识"), localId)
-                                            if (versionStr.isNotBlank()) MetaRow(ui.t("版本"), versionStr)
-                                            if (sizeBytes > 0) MetaRow(ui.t("大小"), librarySize(sizeBytes))
-                                            MetaRow(ui.t("来源"), ui.t(if (isBuiltin) "内置组件" else "本地 .tmod 文件"))
+                                            MetaRow(ui.t("Mod ID"), localId)
+                                            if (versionStr.isNotBlank()) MetaRow(ui.t("Version"), versionStr)
+                                            if (sizeBytes > 0) MetaRow(ui.t("Size"), librarySize(sizeBytes))
+                                            MetaRow(ui.t("Source"), ui.t(if (isBuiltin) "Built-in components" else "Local .tmod file"))
                                         }
 
                                         // Dependencies / Required Mods
@@ -861,7 +861,7 @@ internal fun ModDetailSheet(
                                         val wsDepIds = detail?.optJSONArray("dependencyIds").storeStrings()
                                         if (localDeps.isNotEmpty() || wsDepNames.isNotEmpty() || wsDepIds.isNotEmpty()) {
                                             HorizontalDivider(color = colors.outline)
-                                            Text(ui.t("依赖模组"), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(ui.t("Required Mods"), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                             localDeps.forEach { dep ->
                                                 val depTitle = stripTerrariaAndBbCode(dep.optString("title", dep.optString("name"))).ifBlank { dep.optString("name") }
                                                 Text(
@@ -888,8 +888,8 @@ internal fun ModDetailSheet(
 
                                     if (deleteArmed && enabledDependents.isNotEmpty()) {
                                         Text(
-                                            ui.t("警告：以下已启用模组依赖此模组，删除后将一并停用：") +
-                                                enabledDependents.joinToString("、"),
+                                            ui.t("Warning: enabled mod(s) depend on this mod and will be disabled: ") +
+                                                enabledDependents.joinToString(ui.t(", ")),
                                             fontSize = 11.sp,
                                             color = colors.error,
                                         )
@@ -944,7 +944,7 @@ internal fun ModDetailSheet(
                                                     ),
                                                 ) {
                                                     Text(
-                                                        ui.t(if (deleteArmed) "再次点击确认删除" else "删除"),
+                                                        ui.t(if (deleteArmed) "Tap again to delete" else "Delete"),
                                                         fontSize = 11.sp,
                                                         fontWeight = if (deleteArmed) FontWeight.Bold else FontWeight.Medium,
                                                     )
@@ -961,7 +961,7 @@ internal fun ModDetailSheet(
                                                     }
                                                 }
                                                 if (dep != null && dep.satisfiedBy(installed?.optString("version"))) {
-                                                    Text("✓ ${ui.t("已安装")}", color = colors.primary)
+                                                    Text("✓ ${ui.t("Installed")}", color = colors.primary)
                                                 } else {
                                                     StoreWorkshopDownload(ui, dep?.args() ?: params("appId" to target.appId, "id" to workshopId), title)
                                                 }
@@ -970,11 +970,11 @@ internal fun ModDetailSheet(
                                                 LauncherButton(
                                                     onClick = { onToggleEnabled(localId, !enabledNow) },
                                                 ) {
-                                                    Text(ui.t(if (enabledNow) "停用此模组" else "启用此模组"), fontSize = 12.sp)
+                                                    Text(ui.t(if (enabledNow) "Disable this mod" else "Enable Mod"), fontSize = 12.sp)
                                                 }
                                             } else if (isInstalled) {
                                                 Text(
-                                                    "✓ ${ui.t("已安装")}",
+                                                    "✓ ${ui.t("Installed")}",
                                                     Modifier
                                                         .clip(btnShape)
                                                         .background(colors.primaryContainer)

@@ -1,5 +1,6 @@
 package app.com.tmlpocket.feature.launcher
 
+import app.com.tmlpocket.core.localization.localeFixture
 import app.com.tmlpocket.feature.installation.platform.GameInstances
 import java.io.File
 import java.util.zip.ZipFile
@@ -28,7 +29,7 @@ class ControlPackStyleTest {
         }
         assertEquals(3, ClassicLayout.entries.map { it.id }.distinct().size)
         assertEquals(GameInstances.CONTROL_TEXTURE_SOURCES, ClassicLayout.entries.map { it.pack().textureSource }.toSet())
-        assertEquals("灾厄布局", ClassicLayout.CALAMITY.title)
+        assertEquals("Calamity layout", ClassicLayout.CALAMITY.title)
         assertEquals("calamity", ClassicLayout.CALAMITY.pack().textureSource)
         for (theme in ClassicLayout.entries) {
             val archive = folder.newFile(theme.filename)
@@ -147,7 +148,7 @@ class ControlPackStyleTest {
     }
 
     @Test fun legacyDefaultMigratesOnceWithoutReplacingBindingsOrUserNames() {
-        for (name in listOf("默认布局", "我的布局")) {
+        for (name in listOf(localeFixture("defaultName"), localeFixture("customName"))) {
             val settings = MobileControlsSettings(folder.newFolder(name))
             val live = JSONObject("""{"ControlLayout":2,"ControlScale":2.32,"CustomPresets":[
                 {"Name":"$name","Controls":[{"Id":"button-Jump","X":0.71}]}]}""")
@@ -158,7 +159,7 @@ class ControlPackStyleTest {
             assertEquals("drawn", GameInstances.controlTextureSourceFile(settings.userData).readText())
             assertEquals(2.32, migrated.getDouble("ControlScale"), 0.0001)
             val preset = migrated.getJSONArray("CustomPresets").getJSONObject(0)
-            assertEquals(if (name == "默认布局") "PC 布局" else name, preset.getString("Name"))
+            assertEquals(if (name == localeFixture("defaultName")) "PC layout" else name, preset.getString("Name"))
             assertEquals(.71, preset.getJSONArray("Controls").getJSONObject(0).getDouble("X"), 0.0001)
             assertFalse(ClassicLayout.initializePc(settings, migrated))
         }

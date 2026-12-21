@@ -257,7 +257,7 @@ pub fn build_settings(
         }
     }
 
-    // Embedded Game Patches view when "游戏补丁" category is active
+    // Embedded Game Patches view for the active patch category
     if let Some(patches) = &settings.embedded_patches {
         if split_landscape {
             let prev_clip = ctrl.hit_clip;
