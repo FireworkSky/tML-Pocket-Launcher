@@ -10,7 +10,7 @@ namespace MobileJoystick;
 internal static class MobileModPopupTouch
 {
     internal enum Phase { Hover, Down, Hold, Up }
-    internal readonly record struct Route(string Layer, string Mod, Terraria.UI.UIElement Root)
+    internal readonly record struct Route(string Layer, string Mod, Terraria.UI.UIElement Root, string HandleId = null)
     {
         internal LegacyUiButton Button { get; init; }
     }

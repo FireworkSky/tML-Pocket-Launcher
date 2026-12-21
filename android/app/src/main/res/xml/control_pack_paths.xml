@@ -4,5 +4,6 @@
     <files-path name="crashes" path="userdata/Logs/game-crashes/" />
     <cache-path name="launcher-diagnostics" path="launcher-diagnostics/" />
     <cache-path name="game-diagnostics" path="game-diagnostics/" />
+    <cache-path name="apk-updates" path="apk-updates/" />
     <cache-path name="launcher-updates" path="launcher-updates/" />
 </paths>

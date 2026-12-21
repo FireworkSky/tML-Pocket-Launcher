@@ -129,6 +129,7 @@ public partial class MobileInventorySystem : MobileSystem
 	{
 		if (!Main.dedServ) On_Main.DoDraw_UpdateCameraPosition += UpdateInventoryCamera;
 		if (!Main.dedServ) On_Main.DrawInventory += DrawInventory;
+		if (!Main.dedServ) On_Recipe.FindRecipes += TrackRecipeRefresh;
 		if (!Main.dedServ) On_Main.InputTextChest += InputTextChest;
 		if (!Main.dedServ) IL_Main.DrawInterface_38_MouseCarriedObject += FilterTouchCarriedIcon;
 		if (!Main.dedServ) On_Main.CanPauseGame += CanPauseInventoryUse;
@@ -145,6 +146,7 @@ public partial class MobileInventorySystem : MobileSystem
 		FinishChestRename(false);
 		if (!Main.dedServ) On_Main.InputTextChest -= InputTextChest;
 		if (!Main.dedServ) On_Main.DrawInventory -= DrawInventory;
+		if (!Main.dedServ) On_Recipe.FindRecipes -= TrackRecipeRefresh;
 		if (!Main.dedServ) IL_Main.DrawInterface_38_MouseCarriedObject -= FilterTouchCarriedIcon;
 		if (!Main.dedServ) On_Main.CanPauseGame -= CanPauseInventoryUse;
 		textures.Clear();
@@ -180,6 +182,7 @@ public partial class MobileInventorySystem : MobileSystem
 		craftingSearch = "";
 		craftingRecipes.Clear();
 		cachedCraftNumAvailable = -1;
+		cachedCraftSource = null;
 		craftingExpanded = true;
 	}
 	public override void ModifyInterfaceLayers(List<GameInterfaceLayer> layers)

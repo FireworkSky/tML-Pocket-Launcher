@@ -28,6 +28,7 @@ try {
     if ($LASTEXITCODE -ne 0) { $formatFailed = $true }
     foreach ($suite in @('scripts/checks/StoreCatalog', 'scripts/checks/SteamCloudRoutes', 'scripts/checks/SaveCore',
             'scripts/checks/ControlLayers', 'scripts/checks/InventoryEquipment', 'scripts/checks/ExternalUiTransform',
+            'scripts/checks/GameplayInput', 'scripts/checks/PeTextures', 'scripts/checks/ModCompatibility',
             'external/tML-Pocket-Patches/Tests')) {
         dotnet run --project $suite -c Release
         if ($LASTEXITCODE -ne 0) { throw "Managed regression failed in $suite" }

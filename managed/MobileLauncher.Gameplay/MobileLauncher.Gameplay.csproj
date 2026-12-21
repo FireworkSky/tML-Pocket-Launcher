@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="MobileLauncher.ControlLayerChecks" />
+    <InternalsVisibleTo Include="ModCompatibility" />
     <Compile Include="../../external/tML-Pocket-Patches/Runtime/BuiltinPatchSettings.cs" Link="Patches/BuiltinPatchSettings.cs" />
     <Compile Include="../../external/tML-Pocket-Patches/Mods/*/Gameplay/**/*.cs" LinkBase="Mods" />
     <Reference Include="../../build/game-references/*.dll" Private="false" />

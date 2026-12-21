@@ -10,6 +10,7 @@ public enum MobileControlLayoutMode { Simple, Advanced, Custom }
 public enum MobileHotbarOrientation { Vertical, Horizontal }
 public enum MobileHotbarStyle { FollowLayout, Vertical, Horizontal }
 public enum MobileTargetLockPriority { Nearest, NearCursor }
+public enum MobileBossBarMode { Adaptive, Compact, Default }
 public enum MobileAimMode { ByCategory = 0, AimAndUse = 1 }
 public enum MobileCursorStyle {
 	Vanilla = 0,
@@ -119,7 +120,7 @@ public class MobileJoystickConfig
 		set {
 			showMouseCursor = value;
 			// The bundled FNA patch also guards cursor draws that bypass MobileJoystickSystem.
-			AppContext.SetSwitch("MobileLauncher.ShowMouseCursor", value || MobileTouchInput.UsingKeyboardMouse);
+			MobileTouchInput.SyncCursorSwitch();
 		}
 	}
 
@@ -146,6 +147,11 @@ public class MobileJoystickConfig
 	public MobileHotbarStyle HotbarStyle { get; set; }
 
 	public bool InventoryCameraShift { get; set; } = true;
+	public bool FitBossBars { get; set; } = true;
+	public float BossBarWidth { get; set; } = .22f;
+	public float BossBarLift { get; set; }
+	public MobileBossBarMode BossBarMode { get; set; } = MobileBossBarMode.Adaptive;
+	public bool CompactPocketBossBar { get; set; }
 	public int PerformanceHudDetail { get; set; } = 1;
 
 	public MobileControlLayoutMode ControlLayout { get; set; } = DefaultControlLayout;
@@ -292,9 +298,20 @@ public class MobileJoystickConfig
 	public float StatusTextOffsetY { get; set; }
 	public float StatusTextScale { get; set; } = 1f;
 
+	internal void NormalizeBossBar()
+	{
+		BossBarWidth = MobileBossBarLayout.Width(BossBarWidth);
+		BossBarLift = MobileBossBarLayout.Lift(BossBarLift);
+		if (!Enum.IsDefined(BossBarMode)) BossBarMode = MobileBossBarMode.Adaptive;
+		if (CompactPocketBossBar) {
+			if (BossBarMode == MobileBossBarMode.Adaptive) BossBarMode = MobileBossBarMode.Compact;
+			CompactPocketBossBar = false;
+		}
+	}
+
 	internal void Apply()
 	{
-		AppContext.SetSwitch("MobileLauncher.ShowMouseCursor", ShowMouseCursor || MobileTouchInput.UsingKeyboardMouse);
+		MobileTouchInput.SyncCursorSwitch();
 		if (!Enum.IsDefined(TargetLockPriority)) TargetLockPriority = MobileTargetLockPriority.Nearest;
 		if (!Enum.IsDefined(AimMode)) AimMode = MobileAimMode.AimAndUse;
 		if (!Enum.IsDefined(CursorStyle)) CursorStyle = MobileCursorStyle.Vanilla;
@@ -313,6 +330,7 @@ public class MobileJoystickConfig
 		UseMobileInventory = true;
 		UseMobileMinimap = true;
 		ControlScale = Math.Clamp(ControlScale, MinControlScale, MaxControlScale);
+		NormalizeBossBar();
 
 		UIFontScale = Math.Clamp(UIFontScale, 0.9f, 1.4f);
 
