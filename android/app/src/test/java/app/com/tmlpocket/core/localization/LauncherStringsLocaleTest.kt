@@ -28,7 +28,7 @@ class LauncherStringsLocaleTest {
         assertTrue(keys.isNotEmpty() && keys.none(String::isBlank))
         assertEquals(keys, (0 until keys.size).map(catalog.getJSONArray("en")::getString))
         assertEquals("Duplicate launcher keys", keys.size, keys.toSet().size)
-        val fields = Regex("""\{[A-Za-z0-9_]+}""")
+        val fields = Regex("""\{[A-Za-z0-9_]+\}""")
         fun placeholders(text: String) = fields.findAll(text).map { it.value }.sorted().toList()
         for (locale in listOf("en", "zh", "ru", "es", "pt")) {
             val translations = catalog.getJSONArray(locale)

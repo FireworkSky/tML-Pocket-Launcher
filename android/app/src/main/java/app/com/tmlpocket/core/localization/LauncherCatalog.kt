@@ -12,7 +12,7 @@ internal class LauncherCatalog(root: JSONObject) {
             put(sourceKeys.getString(i), i)
         }
     }
-    private val fields = Regex("""\{\w+}""")
+    private val fields = Regex("""\{\w+\}""")
     private val dynamic = root.getJSONArray("templates")
     private val templates by lazy {
         buildList {
