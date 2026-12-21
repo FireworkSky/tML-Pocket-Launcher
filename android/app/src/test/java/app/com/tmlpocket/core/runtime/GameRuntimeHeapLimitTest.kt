@@ -5,6 +5,7 @@ import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -28,9 +29,65 @@ class GameRuntimeHeapLimitTest {
         val limit6Gb = GameRuntime.autoManagedHeapLimitMiB(5717L * mib, 1940L * mib)
         assertTrue("Expected >= 3328 MiB on 6 GB phone, got $limit6Gb", limit6Gb >= 3328)
 
-        // 4 GB phone (3600 MiB total) stays safe within total - 2 GiB floor.
-        val limit4Gb = GameRuntime.autoManagedHeapLimitMiB(3600L * mib, 1200L * mib)
-        assertEquals(1536, limit4Gb)
+        // 4 GB phones (3328-4096 MiB total) stay capped at 1024-1280 MiB for LMKD headroom.
+        assertEquals(1024, GameRuntime.autoManagedHeapLimitMiB(3328L * mib, 1100L * mib))
+        assertEquals(1280, GameRuntime.autoManagedHeapLimitMiB(3600L * mib, 1200L * mib))
+        assertEquals(1280, GameRuntime.autoManagedHeapLimitMiB(4096L * mib, 1400L * mib))
+
+        // 3 GB phone (2800-3072 MiB total) caps at 1024 MiB; 2 GB phone caps at 768 MiB.
+        assertEquals(1024, GameRuntime.autoManagedHeapLimitMiB(2800L * mib, 900L * mib))
+        assertEquals(1024, GameRuntime.autoManagedHeapLimitMiB(3072L * mib, 900L * mib))
+        assertEquals(768, GameRuntime.autoManagedHeapLimitMiB(2048L * mib, 600L * mib))
+    }
+
+    @Test
+    fun gen0SizeFloorProtectsSub3328MiBDevicesAcrossProfiles() {
+        val ram3Gb = 2800L * mib
+        for (profile in listOf("balanced", "high", "max")) {
+            val gen0 = GameRuntime.resolveGcGen0SizeHex(ram3Gb, "0", profile)
+            assertNotNull("Expected non-null Gen0 floor on 3 GB device ($profile)", gen0)
+            assertEquals("400000", gen0)
+        }
+        assertEquals("200000", GameRuntime.resolveGcGen0SizeHex(ram3Gb, "5", "balanced"))
+        assertEquals("200000", GameRuntime.resolveGcGen0SizeHex(ram3Gb, "7", "balanced"))
+        assertEquals("200000", GameRuntime.resolveGcGen0SizeHex(3600L * mib, "7", "power-saving"))
+        assertEquals("400000", GameRuntime.resolveGcGen0SizeHex(5717L * mib, "7", "power-saving"))
+        assertEquals("400000", GameRuntime.resolveGcGen0SizeHex(11139L * mib, "7", "power-saving"))
+
+        // Existing higher-RAM tiers keep their tuned Gen0 floors.
+        assertEquals("600000", GameRuntime.resolveGcGen0SizeHex(3600L * mib, "0", "high"))
+        assertEquals("c00000", GameRuntime.resolveGcGen0SizeHex(5717L * mib, "0", "high"))
+        assertEquals("1400000", GameRuntime.resolveGcGen0SizeHex(11139L * mib, "0", "high"))
+    }
+
+    @Test
+    fun resolveTextureMemorySavingKeepsUiAndRuntimeInSync() {
+        // 3 GB, 4 GB, and 6 GB 64-bit devices auto-enable ASTC when unset.
+        for (ramMiB in listOf(2800L, 3600L, 5717L, 6144L)) {
+            val res = GameRuntime.resolveTextureMemorySaving(null, true, "mid", ramMiB, true)
+            assertTrue("Expected auto-ASTC ON for ${ramMiB}MiB", res.enabled)
+            assertTrue("Expected autoEnabled=true for ${ramMiB}MiB", res.autoEnabled)
+        }
+
+        // 8 GB and 12 GB mid/high 64-bit devices default ASTC OFF when unset.
+        for (ramMiB in listOf(7072L, 8192L, 11139L)) {
+            val res = GameRuntime.resolveTextureMemorySaving(null, true, "high", ramMiB, true)
+            assertFalse("Expected auto-ASTC OFF for ${ramMiB}MiB", res.enabled)
+            assertFalse(res.autoEnabled)
+        }
+
+        // Low-tier or 32-bit devices still auto-enable ASTC.
+        assertTrue(GameRuntime.resolveTextureMemorySaving(null, true, "low", 7072L, true).enabled)
+        assertTrue(GameRuntime.resolveTextureMemorySaving(null, true, "mid", 7072L, false).enabled)
+
+        // Explicit user preference always overrides auto policy.
+        assertFalse(GameRuntime.resolveTextureMemorySaving(false, true, "low", 2800L, true).enabled)
+        val onRes = GameRuntime.resolveTextureMemorySaving(true, true, "flagship", 11139L, true)
+        assertTrue(onRes.enabled)
+        assertFalse(onRes.autoEnabled)
+
+        // Unsupported renderer always resolves OFF.
+        assertFalse(GameRuntime.resolveTextureMemorySaving(true, false, "low", 2800L, true).enabled)
     }
 
     @Test
@@ -59,10 +116,60 @@ class GameRuntimeHeapLimitTest {
 
     @Test
     fun backbufferCasSkipsNative1To1Backbuffer() {
-        assertFalse(GameRuntime.shouldEnableBackbufferCas("cas", 100, false, false))
-        assertTrue(GameRuntime.shouldEnableBackbufferCas("cas", 75, false, false))
-        assertTrue(GameRuntime.shouldEnableBackbufferCas("cas", 100, true, false))
-        assertTrue(GameRuntime.shouldEnableBackbufferCas("cas", 100, false, true))
-        assertFalse(GameRuntime.shouldEnableBackbufferCas("smooth", 75, false, false))
+        // Decoupled + 100% UI keeps BackBuffer 1:1 with the display; skip native CAS pass.
+        assertFalse(GameRuntime.shouldEnableBackbufferCas("cas", true, 100, 50, false, false))
+        assertTrue(GameRuntime.shouldEnableBackbufferCas("cas", true, 75, 50, false, false))
+        // Non-decoupled enables CAS only when the BackBuffer itself is scaled.
+        assertFalse(GameRuntime.shouldEnableBackbufferCas("cas", false, 100, 100, false, false))
+        assertTrue(GameRuntime.shouldEnableBackbufferCas("cas", false, 100, 75, false, false))
+        assertTrue(GameRuntime.shouldEnableBackbufferCas("cas", false, 100, 100, true, false))
+        assertTrue(GameRuntime.shouldEnableBackbufferCas("cas", false, 100, 100, false, true))
+        assertFalse(GameRuntime.shouldEnableBackbufferCas("smooth", false, 100, 75, false, false))
+    }
+
+    @Test
+    fun vulkanMailboxVsyncPolicyMatchesSwappyAndDriverState() {
+        // System Vulkan + 60 FPS + Swappy ON keeps SwappyVk FIFO pacing (spiral breaker guards 30 FPS lock).
+        assertFalse(GameRuntime.shouldForceVulkanMailboxVsync(60, swappyEnabled = true, hyperOs = false, customVulkanDriver = false))
+        // Swappy OFF, Unlimited FPS, HyperOS, or custom Turnip driver force triple-buffered MAILBOX.
+        assertTrue(GameRuntime.shouldForceVulkanMailboxVsync(60, swappyEnabled = false, hyperOs = false, customVulkanDriver = false))
+        assertTrue(GameRuntime.shouldForceVulkanMailboxVsync(0, swappyEnabled = true, hyperOs = false, customVulkanDriver = false))
+        assertTrue(GameRuntime.shouldForceVulkanMailboxVsync(60, swappyEnabled = true, hyperOs = true, customVulkanDriver = false))
+        assertTrue(GameRuntime.shouldForceVulkanMailboxVsync(60, swappyEnabled = true, hyperOs = false, customVulkanDriver = true))
+    }
+
+    @Test
+    fun turnipUbwcPolicyKeepsVulkanUbwcWhileGuardingDxvkAndAdreno740Hint() {
+        // DXVK always disables UBWC regardless of SoC.
+        assertEquals(
+            GameRuntime.TurnipUbwcPolicy(disableUbwc = true, enableTpUbwcFlagHint = false),
+            GameRuntime.resolveTurnipUbwcPolicy(dxvk = true, sdkInt = 36, socModel = "SM8550", gpuRenderer = "Adreno (TM) 740"),
+        )
+        // Android 15+ SM8550 (Adreno 740) keeps full UBWC with the flag hint on Vulkan/ANGLE.
+        assertEquals(
+            GameRuntime.TurnipUbwcPolicy(disableUbwc = false, enableTpUbwcFlagHint = true),
+            GameRuntime.resolveTurnipUbwcPolicy(dxvk = false, sdkInt = 35, socModel = "SM8550", gpuRenderer = "Adreno (TM) 740"),
+        )
+        // Adreno 830 (SM8750/SM8750P) & Adreno 810 keep UBWC enabled on Vulkan (noubwc+sysmem regressed FPS ~34%).
+        assertEquals(
+            GameRuntime.TurnipUbwcPolicy(disableUbwc = false, enableTpUbwcFlagHint = false),
+            GameRuntime.resolveTurnipUbwcPolicy(dxvk = false, sdkInt = 36, socModel = "SM8750", gpuRenderer = "Adreno (TM) 830"),
+        )
+        assertEquals(
+            GameRuntime.TurnipUbwcPolicy(disableUbwc = false, enableTpUbwcFlagHint = false),
+            GameRuntime.resolveTurnipUbwcPolicy(dxvk = false, sdkInt = 37, socModel = "UNKNOWN", gpuRenderer = "Adreno (TM) 810"),
+        )
+        // Older Adreno 6xx/7xx keep UBWC enabled.
+        assertEquals(
+            GameRuntime.TurnipUbwcPolicy(disableUbwc = false, enableTpUbwcFlagHint = false),
+            GameRuntime.resolveTurnipUbwcPolicy(dxvk = false, sdkInt = 34, socModel = "SM8475", gpuRenderer = "Adreno (TM) 730"),
+        )
+    }
+
+    @Test
+    fun systemDxvkRequiresVulkan13WhileTurnipSuppliesItsOwnVulkan14() {
+        assertTrue(GameRuntime.shouldBlockSystemDxvk("system", hasSystemVulkan13 = false))
+        assertFalse(GameRuntime.shouldBlockSystemDxvk("system", hasSystemVulkan13 = true))
+        assertFalse(GameRuntime.shouldBlockSystemDxvk("turnip", hasSystemVulkan13 = false))
     }
 }
