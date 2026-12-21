@@ -21,7 +21,7 @@ object EngineEffectsConfig {
     private const val DEVICE_CACHE_PREFS = "launcher-device-cache"
     private const val GPU_RENDERER_KEY = "gpu_renderer"
 
-    val TIERS = listOf("low", "mid", "high", "flagship")
+    val TIERS = listOf("low", "mid", "high", "flagship", "ultra")
     val THERMAL_MODES = setOf("on", "light", "off")
 
     @Volatile
@@ -167,6 +167,7 @@ object EngineEffectsConfig {
         "mid" -> 1
         "high" -> 2
         "flagship" -> 3
+        "ultra" -> 4
         else -> -1
     }
 
@@ -278,6 +279,42 @@ object EngineEffectsConfig {
             .put("SmoothOtherPlayers", true)
             .put("WeakPcMode", false)
             .put("HideOtherPlayersAttacks", false)
+
+        "ultra" -> JSONObject()
+            .put("GcSustainedLowLatency", true)
+            .put("OffscreenDustCulling", true)
+            .put("OffscreenGoreCulling", true)
+            .put("MaxActiveDustBudget", 250)
+            .put("LightingUpdateBudget", 3)
+            .put("RenderTargetCadence", 4)
+            .put("TileBatching", true)
+            .put("SpriteBatchFastPath", false)
+            .put("HotLoopPooling", true)
+            .put("SimdLightBlur", true)
+            .put("BigLittleParallelTuning", true)
+            .put("AssetLookupCache", true)
+            .put("OffscreenVisualDrawCulling", true)
+            .put("LowEndCullMargins", true)
+            .put("ThermalAutoStepDown", false)
+            .put("ThermalStepDownMode", "off")
+            .put("CompactMemory", true)
+            .put("PoolAssetBuffers", true)
+            .put("LazyMusic", true)
+            .put("TrimHookMemory", true)
+            .put("LazyTextures", true)
+            .put("BackgroundXnbPreload", true)
+            .put("InterfaceListPerTick", true)
+            .put("PreframeSections", true)
+            .put("ModPackFixes", true)
+            .put("SpreadWorldUpdate", true)
+            .put("BlurLightInBackground", true)
+            .put("ReplayEntityDraws", true)
+            .put("SplitTicks", true)
+            .put("BlockClientTileSpawns", true)
+            .put("TileStreaming", true)
+            .put("SmoothOtherPlayers", true)
+            .put("WeakPcMode", true)
+            .put("HideOtherPlayersAttacks", true)
 
         else -> JSONObject() // "mid" (recommended)
             .put("GcSustainedLowLatency", true)
