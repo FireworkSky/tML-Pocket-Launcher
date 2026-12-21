@@ -1,7 +1,6 @@
 package app.com.tmlpocket.feature.settings
 
 import app.com.tmlpocket.core.config.EngineEffectsConfig
-
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -51,6 +50,34 @@ class SettingsTransferTest {
         .put("textureOriginalsOnDisk", true)
         .put("shaderLowPrecision", true)
         .put("glesDiscardTargets", true)
+
+    @Test
+    fun ultraEffectsRoundTripWithSeparateWorldScaleAndIndependentCpuSettings() {
+        val prefs = samplePreferences()
+            .put("performanceProfile", "custom")
+            .put("perfCustomCpu", "ultra")
+            .put("perfCustomAdpf", "off")
+            .put("perfCustomThermal", "balanced")
+            .put("perfCustomGc", "high")
+            .put("decoupledWorldScale", true)
+            .put("dynamicResolutionScale", true)
+            .put("uiResolutionPercent", 75)
+        val effects = EngineEffectsConfig.preset("ultra")
+        val exported = SettingsTransfer.exportPreset(prefs, effects, mobilePerfEnabled = true)
+        val plan = SettingsTransfer.parseImport(exported.json, sampleDevice)
+        assertEquals("ultra", plan.tier)
+        for (key in listOf("performanceProfile", "perfCustomCpu", "perfCustomAdpf", "perfCustomThermal",
+            "perfCustomGc", "decoupledWorldScale", "dynamicResolutionScale", "uiResolutionPercent")) {
+            assertEquals(key, prefs.get(key), plan.preferencesPatch.get(key))
+        }
+        assertFalse(plan.cpuUsageApplied)
+        val modified = JSONObject(exported.json)
+        modified.getJSONObject("performance").put("perfCustomCpu", "invalid")
+        modified.getJSONObject("rendering").put("uiResolutionPercent", 125)
+        val imported = SettingsTransfer.parseImport(modified.toString(), sampleDevice).preferencesPatch
+        assertFalse(imported.has("perfCustomCpu"))
+        assertEquals(100, imported.getInt("uiResolutionPercent"))
+    }
 
     @Test
     fun recreatedExportUsesOriginalPresetOnce() {
@@ -181,7 +208,7 @@ class SettingsTransferTest {
         assertEquals(4, plan.engineEffectsPatch?.optInt("RenderTargetCadence"))
         assertEquals(false, plan.engineEffectsPatch?.optBoolean("LazyTextures"))
         assertFalse(plan.engineEffectsPatch!!.has("TileBatching"))
-        assertFalse(plan.engineEffectsPatch!!.has("LightingUpdateBudget"))
+        assertFalse(plan.engineEffectsPatch.has("LightingUpdateBudget"))
     }
 
     @Test

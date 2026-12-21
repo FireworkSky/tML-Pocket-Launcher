@@ -1,8 +1,8 @@
 package app.com.tmlpocket.feature.settings
 
-import app.com.tmlpocket.core.config.EngineEffectsConfig
-
 import app.com.tmlpocket.core.config.DotnetRuntime
+import app.com.tmlpocket.core.config.EngineEffectsConfig
+import app.com.tmlpocket.core.config.PerfCustomConfig
 import app.com.tmlpocket.feature.patches.PatchRepository
 import app.com.tmlpocket.feature.renderers.Fna3dVersion
 import app.com.tmlpocket.feature.renderers.RendererSelection
@@ -32,6 +32,9 @@ internal object SettingsTransfer {
         "steadyCores",
     )
 
+    private val customProfiles = listOf(
+        PerfCustomConfig.KEY_CPU, PerfCustomConfig.KEY_ADPF, PerfCustomConfig.KEY_THERMAL, PerfCustomConfig.KEY_GC,
+    )
     private val FRAME_RATE_CAPS = setOf(60, 120, 0)
     private val UPSCALE_FILTERS = setOf("smooth", "crisp", "cas")
     private val MEMORY_MODES = setOf("default", "balanced", "aggressive")
@@ -124,6 +127,12 @@ internal object SettingsTransfer {
                 "launchArguments",
                 preferences.optJSONArray("launchArguments")?.let { JSONArray(it.toString()) } ?: JSONArray(),
             )
+        if (performance.optString("performanceProfile") == PerfCustomConfig.PROFILE_CUSTOM) {
+            for (key in customProfiles) {
+                val value = preferences.opt(key)
+                if (PerfCustomConfig.isValidPref(key, value)) performance.put(key, value)
+            }
+        }
         if (preferences.has("dotnetRuntime")) {
             performance.put("dotnetRuntime", preferences.optString("dotnetRuntime"))
         }
@@ -150,6 +159,9 @@ internal object SettingsTransfer {
                 preferences.optInt("customResolutionHeight", LauncherSettings.DEFAULT_CUSTOM_RESOLUTION_HEIGHT),
             )
             .put("worldUpscaleFilter", preferences.optString("worldUpscaleFilter", "smooth"))
+            .put("decoupledWorldScale", preferences.optBoolean("decoupledWorldScale", false))
+            .put("dynamicResolutionScale", preferences.optBoolean("dynamicResolutionScale", false))
+            .put("uiResolutionPercent", preferences.optInt("uiResolutionPercent", 100))
             .put("gameFrameRateCap", preferences.optInt("gameFrameRateCap", 60))
             .put("highRefreshRate", preferences.optBoolean("highRefreshRate", true))
             .put("rendererPlugin", preferences.optString("rendererPlugin", "native"))
@@ -350,6 +362,12 @@ internal object SettingsTransfer {
         val profile = perfIn.optString("performanceProfile")
         if (profile in LauncherSettings.PERFORMANCE_PROFILES) {
             prefPatch.put("performanceProfile", profile)
+            if (profile == PerfCustomConfig.PROFILE_CUSTOM) {
+                for (key in customProfiles) {
+                    val value = perfIn.opt(key)
+                    if (PerfCustomConfig.isValidPref(key, value)) prefPatch.put(key, value)
+                }
+            }
         } else {
             val sched = perfIn.optString("cpuScheduling")
             if (sched == "system" || sched == "performance") {
@@ -516,6 +534,11 @@ internal object SettingsTransfer {
             }
         }
 
+        (renderIn.opt("uiResolutionPercent") as? Number)?.let { value ->
+            prefPatch.put("uiResolutionPercent", value.toInt().coerceIn(
+                LauncherSettings.MIN_UI_RESOLUTION_PERCENT, LauncherSettings.MAX_UI_RESOLUTION_PERCENT,
+            ))
+        }
         val filter = renderIn.optString("worldUpscaleFilter")
         if (filter in UPSCALE_FILTERS) prefPatch.put("worldUpscaleFilter", filter)
 
@@ -557,6 +580,8 @@ internal object SettingsTransfer {
 
         for (key in listOf(
             "highRefreshRate",
+            "decoupledWorldScale",
+            "dynamicResolutionScale",
             "turnipSysmem",
             "vulkanDiagnostics",
             "textureMemorySaving",

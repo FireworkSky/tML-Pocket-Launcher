@@ -254,7 +254,7 @@ class LauncherSettings(private val context: Context) {
             }
             val normalized = when (key) {
                 "fna3dSdl" -> "sdl3"
-                "renderResolutionPercent", "customResolutionWidth", "customResolutionHeight", "managedHeapLimitMiB" -> (value as Number).toInt()
+                "renderResolutionPercent", "uiResolutionPercent", "customResolutionWidth", "customResolutionHeight", "managedHeapLimitMiB" -> (value as Number).toInt()
                 else -> value
             }
             result.put(key, normalized)
