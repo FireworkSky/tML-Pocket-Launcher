@@ -605,6 +605,7 @@ internal fun EngineEffectsSettings(ui: LauncherUi) {
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             listOf(
+                                250 to "250",
                                 600 to "${ui.t("低")} · 600",
                                 1500 to "1500",
                                 2000 to "${ui.t("中")} · 2000",
