@@ -35,6 +35,8 @@ if ($entries -match '^lib/[^/]+/lib(SDL2_native|FNA3D_sdl2|FAudio_sdl2)\.so$') {
 
 foreach ($required in @(
     'lib/arm64-v8a/libmain.so',
+    'lib/arm64-v8a/libtml_ui.so',
+    'assets/launcher-strings.xz',
     'lib/arm64-v8a/libtheorafile.so',
     'lib/arm64-v8a/libSDL3.so',
     'lib/arm64-v8a/libSDL2_compat.so',
@@ -55,7 +57,11 @@ foreach ($required in @(
     'assets/launcher/payload.tar.xz',
     'assets/patches/Game/manifest.json',
     'assets/patches/Mods/NoxusBoss/manifest.json',
-    'assets/licenses/steamkit-license.txt'
+    'assets/licenses/steamkit-license.txt',
+    'assets/licenses/pixelarticons-license.txt',
+    'assets/licenses/uigenerator-license.txt',
+    'assets/licenses/liquidglass/LICENSE',
+    'assets/licenses/liquidglass/NOTICE'
 )) {
     if (-not ($entries -contains $required)) { throw "APK is missing $required" }
     Write-Output "Found $required"

@@ -85,7 +85,7 @@ iPhone 和 iPad 版仍处于实验阶段。[查看 iOS 设备要求与安装指�
 | Android SDK | Platform 37                                                    |
 | Android NDK | `30.0.14904198 rc1`，见 Gradle 配置                            |
 | CMake       | `3.22.1`                                                       |
-| Node.js     | 22+，仅用于旧版网页预览，配合 npm                                                  |
+| Node.js     | 22+，用于生成内置 PC 和 Calamity 触控图形                      |
 | Python      | 3.10+，用于编译触控界面的几何绘图指令                       |
 | Git         | 支持子模块；首次克隆需要 `--recurse-submodules`                |
 | 编译参考    | 已安装的预编译 Terraria `1.4.4.9` / tML `2026.09.3.1` 发行目录 |
@@ -101,19 +101,9 @@ Set-Location tML-Pocket-Launcher
 .\scripts\checks\verify.ps1 -Android -Assemble
 ```
 
-首次构建需要下载 Gradle、Maven、NuGet 和 npm 依赖。详见 [开发指南](docs/development.md)，不要把本机 SDK 路径、账号凭据或游戏资源加入仓库。
+首次构建需要下载 Gradle、Maven 和 NuGet 依赖。详见 [开发指南](docs/development.md)，不要把本机 SDK 路径、账号凭据或游戏资源加入仓库。
 
 调试 APK 输出到 `android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk`。
-
-### 单独预览界面
-
-```powershell
-Set-Location ui/launcher
-npm ci
-npm run dev
-```
-
-打开 `http://127.0.0.1:8769/preview.html` 可查看横竖屏手机预览。该预览对应旧版网页界面。生产 APK 的启动器及 Android 游戏工具使用 Jetpack Compose，游戏渲染在独立 SDL/CoreCLR 进程中运行。
 
 ### 验证
 
@@ -121,12 +111,8 @@ npm run dev
 # 布局、命名规范与托管构建
 .\scripts\checks\verify.ps1
 
-# 旧版浏览器预览的类型检查、构建与格式检查
-Push-Location ui/launcher
-npm run check
-npm run build
-npm run format:check
-Pop-Location
+# Android 启动器单元测试
+.\android\gradlew.bat -p android :app:testDebugUnitTest
 
 # APK 的必要文件与游戏本体排除检查
 .\scripts\checks\check-apk.ps1 -ApkPath android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
@@ -141,11 +127,12 @@ Android Studio 和命令行的 Debug、Release 构建默认包含 Terraria PE �
 ```text
 tML-Pocket-Launcher/
 ├── android/                  Android 应用、Gradle、JNI 与原生运行宿主
-│   └── app/src/              Android Kotlin/Java 源码
+│   ├── app/src/              Android Kotlin/Java 源码与 Compose 界面
+│   └── native/               Rust 界面、JNI 桥接与原生库
 ├── managed/                  C# 宿主、平台兼容与 Steam/GOG 服务
 │   ├── MobileLauncher.Bootstrap/、Host/Stores/ 启动器托管组件
 │   ├── MobileLauncher.Gameplay/ 游戏内输入、原版界面与模组适配
-├── ui/launcher/              旧版 React + TypeScript 浏览器预览
+├── website/                  中英文官网与公告
 ├── scripts/
 │   ├── build/                启动器构建准备脚本
 │   ├── checks/               结构、运行时与 APK 校验
@@ -156,7 +143,7 @@ tML-Pocket-Launcher/
 └── MobileLauncher.slnx       C# 解决方案入口
 ```
 
-Android、C# 与 Web UI 源码分别归位；`build/`、`bin/`、`obj/` 和缓存不上传。架构与数据目录见 [架构说明](docs/architecture.md)。
+`build/`、`bin/`、`obj/` 和缓存不上传。架构与数据目录见 [架构说明](docs/architecture.md)。
 
 </details>
 
@@ -169,7 +156,7 @@ Terraria 资源和第三方标志归各自权利人所有。[第三方声明](TH
 <details>
 <summary>致谢与第三方组件授权</summary>
 
-感谢 [tModLoader](https://github.com/tModLoader/tModLoader)、[FNA](https://github.com/FNA-XNA/FNA)、Re-Logic、[RotatingArtDev](https://github.com/RotatingArtDev)、SteamKit、SDL、FNA3D、FAudio、MonoMod，以及 React、Animate UI、Inspira UI、Lucide 等依赖的贡献者。
+感谢 [tModLoader](https://github.com/tModLoader/tModLoader)、[FNA](https://github.com/FNA-XNA/FNA)、Re-Logic、[RotatingArtDev](https://github.com/RotatingArtDev)、SteamKit、SDL、FNA3D、FAudio、MonoMod 和 AndroidX 等项目的贡献者。
 
 启动器和 README 使用用户选定的像素齿轮与树木图标。当前图标原图、各尺寸导出和 Android 裁切预览见 [`docs/branding/tml-pocket-launcher/current`](docs/branding/tml-pocket-launcher/current)；其他方案保留为历史设计。
 
@@ -193,11 +180,7 @@ Terraria 资源和第三方标志归各自权利人所有。[第三方声明](TH
 
 | 库或素材 | 版权署名 | 许可证 | 官方链接 |
 | --- | --- | --- | --- |
-| React / React DOM | Meta Platforms, Inc. and affiliates | MIT | [facebook/react](https://github.com/facebook/react) |
-| Motion | Motion B.V. | MIT | [Motion](https://motion.dev/) |
-| Radix UI | WorkOS | MIT | [Radix UI](https://www.radix-ui.com/) |
-| Animate UI 2.4.5 | Elliot Sutton | MIT + Commons Clause | [Animate UI](https://animate-ui.com/docs) |
-| Inspira UI · LiquidGlass | rahulv.dev | MIT | [unovue/inspira-ui](https://github.com/unovue/inspira-ui) |
-| core-js | Denis Pushkarev, CoreJS Company | MIT | [zloirock/core-js](https://github.com/zloirock/core-js) |
+| Jetpack Compose 与 AndroidX | Google / Android Open Source Project | Apache-2.0 | [AndroidX](https://developer.android.com/jetpack/androidx) |
+| LiquidGlass | shayann07 | Apache-2.0 | [shayann07/liquidglass](https://github.com/shayann07/liquidglass) |
 
 </details>

@@ -1,4 +1,10 @@
 <resources>
+    <string name="background_mod_loading">Cargando mods del juego en segundo plano</string>
+    <string name="background_download">Descargando e instalando contenido</string>
+    <string name="game_document_picker_busy">Ya hay un selector de archivos abierto</string>
+    <string name="game_document_picker_failed">No se pudo abrir el explorador de archivos</string>
+    <string name="game_document_picker_no_uri">El selector de archivos no devolvió ninguna ubicación</string>
+    <string name="app_name_infer">tML Pocket Launcher Infer</string>
     <string name="app_name_antutu">tML Pocket Launcher (AnTuTu)</string>
     <string name="runtime_switch_game">En Ajustes → Rendimiento y ejecución, cambia el entorno de ejecución .NET a .NET 11. Instálalo y reinicia el juego.</string>
     <string name="runtime_coreclr_failure">No se pudo iniciar CoreCLR (código de salida %1$d): %2$s</string>

@@ -5,10 +5,9 @@ import android.system.Os
 import android.system.OsConstants
 import app.com.tmlpocket.R
 import app.com.tmlpocket.feature.launcher.LauncherSettings
-import app.com.tmlpocket.feature.installation.GamePackageInstaller
-import app.com.tmlpocket.feature.installation.MobileTerrariaPackage
-import app.com.tmlpocket.feature.installation.MobileTerrariaConverter
-import app.com.tmlpocket.feature.installation.GameStorage
+import app.com.tmlpocket.feature.installation.platform.MobileTerrariaPackage
+import app.com.tmlpocket.feature.installation.conversion.MobileTerrariaConversion
+import app.com.tmlpocket.feature.installation.platform.GameStorage
 import app.com.tmlpocket.feature.mods.LegacyTouchMod
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -275,7 +274,7 @@ object AssetBootstrap {
     fun prepare(context: Context, arguments: Array<String>, runtime: DotnetRuntime,
                 textureProgress: (String, Int, Int) -> Boolean = { _, _, _ -> true }): PreparedGame {
         val storage = GameStorage(context)
-        val installer = GamePackageInstaller(storage.packageRoot)
+        val installer = storage.installer()
         val installed =
             installer.installation(storage.instances().versionId())
                 ?: error("请先导入 Terraria 资源包和 tModLoader 发行包")
@@ -283,7 +282,7 @@ object AssetBootstrap {
             context, installed, installer
         )
         val textureCache = controlArt?.let {
-            MobileTerrariaConverter.prepareTextureCache(context, installed.terrariaRoot, textureProgress)
+            MobileTerrariaConversion.prepareTextureCache(context, installed.terrariaRoot, textureProgress)
         }
         val (runtimeRoot, launcherRoot) = prepareLauncher(context, runtime)
         val assembly = File(launcherRoot, "MobileLauncher.Host.dll")

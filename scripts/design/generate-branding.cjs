@@ -1,7 +1,7 @@
 // Original pixel artwork for tML Pocket Launcher. Run from any working directory.
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { chromium } = require("../../ui/launcher/node_modules/playwright");
+const { chromium } = require("playwright-core");
 
 const output = path.resolve(
     __dirname,

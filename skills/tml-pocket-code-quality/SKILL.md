@@ -1,18 +1,25 @@
 ---
 name: tml-pocket-code-quality
-description: Review and improve tML Pocket Launcher changes with a release-oriented quality gate. Use this whenever a task changes Android Kotlin runtime settings, performance profiles, Rust native scheduling or ADPF code, launcher settings UI, or asks for a code review, refactor, commit readiness check, or quality guarantee in this repository.
+description: Review and improve tML Pocket Launcher changes for release readiness, obsolete code and tests, and multilingual quality. Use for Android or Rust runtime changes, performance profiles, launcher UI, translations, refactors, feature removal, code review and pre-commit checks. Check Chinese, English, Russian, Spanish and Portuguese when Android strings change.
 ---
 
 # tML Pocket Launcher code quality
 
-Use this workflow for changes that cross the Android launcher, Kotlin runtime, Rust native layer, and settings UI. The goal is to catch mismatched configuration paths before a build reaches a device.
+Apply the sections relevant to the changed behavior. Check cleanup and test coverage during every change review.
 
 ## Review the change set
 
 1. Read the current diff and the parent implementation before editing.
 2. Keep unrelated worktree changes intact. Do not copy a whole source archive over the repository.
-3. Identify the data path from the settings action to persisted preferences, Kotlin effective values, native environment variables, and Rust consumers.
-4. Report findings with severity, file and line, a reproducible input, the observed result, and the smallest safe fix.
+3. For settings, trace the action through persisted preferences, Kotlin effective values, native environment variables and Rust consumers.
+4. When a change replaces or removes behavior, follow [legacy code and test cleanup](../legacy-code-cleanup/SKILL.md). Check for abandoned implementations, obsolete tests and stale build or CI references. Preserve coverage for surviving behavior and supported upgrades.
+5. Report findings with severity, file and line, a reproducible input, the observed result, and the smallest safe fix.
+
+## Installation and updates
+
+Keep `installation/domain` and `releases` free of Android and JNI dependencies. Pass ABI lists and package metadata in from Android. Keep platform storage operations in `installation/platform` and PE rendering in `installation/conversion`. Preserve the JNI class path, progress callback signature and matching R8 rules.
+
+Run `scripts/checks/check-layout.ps1` and the installation and release tests when changing these boundaries. Run `python scripts/checks/test_feature_boundaries.py` when changing the checker. Inspect the packaged converter export with `scripts/checks/check-apk.ps1` for ARM64 builds. Report formatting failures even if later checks succeed.
 
 ## Performance profile invariants
 
@@ -29,11 +36,24 @@ When a change touches performance profiles, check all of these paths together.
 
 Avoid using the raw `performanceProfile` value in a function that needs an individual effective dimension. Pass a value named for the dimension, such as `cpuProfile` or `gcProfile`.
 
+## Multilingual quality gate
+
+The Android launcher supports `zh-CN`, `en`, `ru`, `es`, and `pt`. Require a nonblank entry for every supported locale. Follow the [multilingual checks](../multilingual-ui-assets/SKILL.md) for both the compressed catalog and XML resources.
+
+- Route Android UI labels, descriptions, warnings, search text, and accessibility text through `ui.t(...)`.
+- Keep translation keys stable. Do not use a localized value as a preference key, action prefix, environment value, or test identifier.
+- When adding strings to `launcher-strings.xz`, keep the `k`, `en`, `ru`, `es`, and `pt` arrays the same length.
+- Check that new feature keys exist in every locale and that translated placeholder names match the source placeholders.
+- Preserve technical tokens such as `CPU`, `ADPF`, `.NET`, `Gen0`, `MAILBOX`, percentages, and `nice=-6` while translating surrounding text naturally.
+- Test at least one settings screen in each supported locale. A Chinese fallback appearing in English, Russian, Spanish, or Portuguese is a quality failure.
+
+Add newly required feature keys to the locale test. Preserve names that have the same spelling across languages explicitly in each locale. Keep runtime fallback for compatibility and reject missing translations in the shipped assets.
+
 ## Required tests
 
 Add or update tests with the feature. Pure resolver logic belongs in JVM unit tests. Native mapping and fallback logic belongs in Rust tests.
 
-At minimum, cover these cases.
+For performance profile changes, cover the applicable cases below.
 
 - Custom CPU `high` with ADPF `balanced` still requests performance CPU scheduling.
 - Custom ADPF `off` disables ADPF.
@@ -42,13 +62,15 @@ At minimum, cover these cases.
 - Custom thermal and GC values are independent of CPU and ADPF.
 - Base profiles keep their expected environment values.
 - A new game thread clears stale steady-FPS state.
+- Performance settings render translated labels and warnings in `en`, `ru`, `es`, and `pt`.
 
 ## Verification gate
 
-Run the checks that the local environment supports.
+Check both staged and unstaged changes. Run the applicable suites for the affected layers and report any blockers.
 
 ```powershell
 git diff --check
+git diff --cached --check
 git status --short
 Push-Location android
 try {
@@ -64,6 +86,8 @@ try {
     Pop-Location
 }
 ```
+
+Run `LauncherStringsLocaleTest` for all catalog entries, placeholders, XML keys, format arguments and required performance keys. When adding a language, update the supported locale list, both resource formats and the tests in the same change.
 
 For an Android build, prefer the project's configured Android target. A Windows host build can fail on Android-only layout assertions even when the touched Rust code is valid. A Gradle loopback or JDK failure is an environment blocker and must be reported as such. Never describe a blocked build as passing.
 
@@ -81,6 +105,7 @@ Findings
 - Severity. File:line. Reproduction, impact, and fix.
 
 Verification
+- Obsolete code and tests removed, coverage migrated and compatibility checks retained, when applicable.
 - Commands that passed.
 - Commands blocked by the environment and the exact reason.
 

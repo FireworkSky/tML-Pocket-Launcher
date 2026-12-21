@@ -5,7 +5,7 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import java.io.ByteArrayOutputStream
 
-/** Send a bounded raster image to the local WebView; remote HTML never loads there. */
+/** Decode Steam artwork into a bounded raster image for the launcher. */
 internal object SteamArtwork {
     fun encode(bytes: ByteArray): String {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

@@ -1,6 +1,5 @@
 package app.com.tmlpocket.feature.releases
 
-import android.os.Build
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InterruptedIOException
@@ -13,7 +12,7 @@ internal object LauncherRelease {
     const val REPOSITORY = "FireworkSky/tML-Pocket-Launcher"
     const val RELEASES_PAGE = "https://github.com/$REPOSITORY/releases/latest"
 
-    fun latest(packageName: String = ""): JSONObject {
+    fun latest(packageName: String, supportedAbis: List<String>): JSONObject {
         val url = URL("https://api.github.com/repos/$REPOSITORY/releases/latest")
         val connection = url.openConnection() as HttpURLConnection
         connection.connectTimeout = 8000
@@ -27,9 +26,8 @@ internal object LauncherRelease {
             check(!release.optBoolean("draft") && !release.optBoolean("prerelease"))
             val tag = release.getString("tag_name")
             val htmlUrl = release.optString("html_url").ifBlank { "https://github.com/$REPOSITORY/releases/tag/$tag" }
-            val abis = runCatching { Build.SUPPORTED_ABIS?.toList().orEmpty() }.getOrDefault(emptyList())
             val isInferFlavor = packageName.endsWith(".infer")
-            val asset = selectApkAsset(release.optJSONArray("assets"), abis, isInferFlavor)
+            val asset = selectApkAsset(release.optJSONArray("assets"), supportedAbis, isInferFlavor)
             return JSONObject()
                 .put("tag", tag)
                 .put("title", release.optString("name", tag))

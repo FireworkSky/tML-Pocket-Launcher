@@ -3,7 +3,7 @@ package dev.tmod.studio
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
-import app.com.tmlpocket.feature.installation.GameStorage
+import app.com.tmlpocket.feature.installation.platform.GameStorage
 import java.io.File
 import java.nio.file.Files
 

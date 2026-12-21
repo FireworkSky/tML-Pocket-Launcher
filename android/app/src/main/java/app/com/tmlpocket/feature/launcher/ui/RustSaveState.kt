@@ -5,7 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.core.content.ContextCompat
 import app.com.tmlpocket.R
-import app.com.tmlpocket.feature.installation.LauncherSpriteSource
+import app.com.tmlpocket.feature.installation.conversion.LauncherSpriteSource
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.provider.DocumentsContract

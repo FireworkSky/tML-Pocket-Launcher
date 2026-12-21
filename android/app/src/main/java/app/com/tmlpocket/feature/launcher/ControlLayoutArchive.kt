@@ -3,7 +3,7 @@ package app.com.tmlpocket.feature.launcher
 import android.graphics.BitmapFactory
 import android.util.JsonReader
 import android.util.JsonToken
-import app.com.tmlpocket.feature.installation.GameInstances
+import app.com.tmlpocket.feature.installation.platform.GameInstances
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream

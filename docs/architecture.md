@@ -8,8 +8,12 @@ tML Pocket Launcher installs precompiled game packages and hosts them on Android
 android/                         Android Gradle project
   app/src/main/java/
     app/com/tmlpocket/
-      feature/launcher/          Offline WebView host, restricted bridge and operation state
-      feature/installation/      ZIP validation, transactional installation
+      feature/launcher/          Android launcher, Compose UI and operation state
+      feature/installation/
+        domain/                  Package validation, ZIP extraction, transactions and save recovery
+        platform/                Installed apps, Android storage, permissions and directory sync
+        conversion/              PE conversion, texture preparation and previews
+        MobileTerrariaConverter.kt  Stable JNI entry point
       feature/files/             Restricted external file browser, export and image decoding
       feature/releases/          Official release metadata and downloads
       feature/mods/              TMOD metadata, enabled.json, packs and public Workshop
@@ -21,6 +25,8 @@ android/                         Android Gradle project
     org/libsdl/app/               SDL Java bindings
     net/dot/android/crypto/       CoreCLR Android crypto bindings
   native/                        JNI bridge and hostfxr integration
+    launcher-ui/                 JNI entry points for the Rust UI
+    perf-rs/crates/launcher-ui/   Rust launcher rendering and input
 managed/
   Directory.Build.props         Shared C# build settings
   MobileLauncher.Host/           Managed process entry point
@@ -37,12 +43,7 @@ external/
   FAudio/                        Native audio backend source
   monomod/                       Prebuilt Android MonoMod dependencies
 docs/                            Current architecture and contributor reference
-ui/launcher/                     Offline React/TypeScript launcher UI (Animate UI)
-  src/native/                    Typed Android request/response transport and models
-  src/components/                Shared animated controls and modal adapter
-  src/features/                  Launcher pages and workflows
-  src/domain/                    Typed mod metadata, dependencies and pack validation
-  src/state/                     Session state and versioned visual preferences
+website/                         Bilingual project site and announcements
 build/                           Ignored generated artifacts and diagnostics
 ```
 
@@ -50,16 +51,22 @@ build/                           Ignored generated artifacts and diagnostics
 
 Android source sets stay under `android/app/src/`. C# projects and shared build settings live under `managed/`. The root solution provides a single entry point for managed builds.
 
-The UI sources live under `ui/launcher`; its Web `src/` directory remains separate
-from Android source sets and C# projects. Gradle builds and bundles the approved
-React/Animate UI interface as offline assets, hosted by the launcher WebView.
-`src/native` owns the typed bridge; production panels use real device snapshots.
-The normal browser mode keeps its sample catalog/workflows for design testing.
-External pages cannot access the origin-scoped native bridge.
+`MainActivity` hosts the [native launcher UI](ui-framework.md). When `libtml_ui.so`
+is available, `RustLauncherView` renders supported pages. Compose handles other
+screens and provides a fallback. `RustUiBridge` packs Kotlin state for Rust over JNI.
+The GOG authorization WebView is separate from the launcher renderer.
 
-`feature/launcher` coordinates `feature/installation` and `feature/releases`. These two features use JVM file and network APIs and do not depend on Activities, JNI, or each other. `feature/game` invokes `core/runtime`, which reads verified installation state, prepares launcher/runtime files, and enters the native host. The native host starts `MobileLauncher.Host`; `MobileLauncher.Bootstrap` loads the imported game and applies Android adapters.
+`feature/launcher` coordinates `feature/installation` and `feature/releases`. Android supplies the supported ABIs to the release client. The release client and installation domain use JVM APIs and remain independent of each other. `feature/game` invokes `core/runtime`, which reads verified installation state, prepares launcher/runtime files, and enters the native host. The native host starts `MobileLauncher.Host`; `MobileLauncher.Bootstrap` loads the imported game and applies Android adapters.
 
 UI classes render state and forward actions. Controllers own background operation lifetime. Archive parsing, HTTP, manifest validation, and filesystem transactions belong outside UI classes. Introduce an interface only when there are multiple implementations or a useful testing boundary.
+
+## Installation boundaries
+
+- `GameStorage` selects the ZIP reader for the device. Both readers enforce the same entry, path, size and checksum checks. API 25 also inspects the central directory before opening the archive.
+- `GamePackageInstaller` serializes changes with a shared lock. `PackageInventory` reads installed layouts and builds launcher status from plain `MobilePackage` values. `PackageTransactions` journals changes before the first rename and treats the atomic manifest update as the commit point.
+- Android supplies the PE profile check and the directory sync operation. The save repository checks the directory first. The Android adapter opens it with `O_NOFOLLOW` and preserves the existing filesystem-specific error handling.
+- Conversion uses the platform and domain packages. Keep `MobileTerrariaConverter.convertNative` in its original package. The callback is `platform.MobileTerrariaPackage.Progress`. Update JNI, R8 and bridge tests together when changing either signature.
+- `scripts/checks/check-layout.ps1` checks Kotlin source locations, direct layer dependencies and the converter keep rules. Run `python scripts/checks/test_feature_boundaries.py` to test the dependency checker itself.
 
 ## On-device data
 

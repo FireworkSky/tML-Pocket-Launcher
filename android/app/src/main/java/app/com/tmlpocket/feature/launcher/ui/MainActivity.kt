@@ -34,8 +34,8 @@ import app.com.tmlpocket.feature.game.GameActivity
 import app.com.tmlpocket.feature.game.GameHostActivity
 import app.com.tmlpocket.feature.game.GameLayoutEditor
 import app.com.tmlpocket.feature.game.GameCrashReports
-import app.com.tmlpocket.feature.installation.GameStorage
-import app.com.tmlpocket.feature.installation.MobileTerrariaChannel
+import app.com.tmlpocket.feature.installation.platform.GameStorage
+import app.com.tmlpocket.feature.installation.domain.MobileTerrariaChannel
 import app.com.tmlpocket.feature.launcher.LauncherController
 import app.com.tmlpocket.feature.launcher.LauncherDiagnostics
 import app.com.tmlpocket.feature.launcher.LauncherSettings
@@ -2436,7 +2436,8 @@ class MainActivity : ComponentActivity() {
                 respond(id, Result.success(true))
             }
             "launcher.update" -> updateWorker.execute {
-                val result = runCatching { LauncherRelease.latest(packageName) }
+                val abis = runCatching { Build.SUPPORTED_ABIS?.toList().orEmpty() }.getOrDefault(emptyList())
+                val result = runCatching { LauncherRelease.latest(packageName, abis) }
                 runOnUiThread { if (!isDestroyed && !isFinishing) respond(id, result) }
             }
             "openExternal" -> {

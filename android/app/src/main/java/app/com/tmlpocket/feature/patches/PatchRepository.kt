@@ -7,7 +7,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import org.json.JSONArray
 import org.json.JSONObject
-import app.com.tmlpocket.feature.installation.GameStorage
+import app.com.tmlpocket.feature.installation.platform.GameStorage
 
 class PatchRepository(private val context: android.content.Context) {
     private val directory = File(context.filesDir, "patches")

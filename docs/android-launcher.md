@@ -1,6 +1,6 @@
 # Android launcher
 
-MainActivity renders the launcher with Jetpack Compose. Android overlays share the launcher theme and run in the SDL game process. The `ui/launcher` tree contains the historical browser preview.
+`MainActivity` hosts the [Rust and Compose launcher](ui-framework.md). Android overlays share the launcher theme and run in the SDL game process.
 
 ## Functional paths
 
@@ -115,7 +115,7 @@ Terraria's detail page reads the public Steam Store app-details endpoint for
 app 105600: localized summary, developers, publishers, genres, release date and
 header art. Metadata uses a 24-hour native cache and retains cached content when
 offline. Artwork is restricted to official Terraria CDN paths and decoded to a
-bounded raster before entering the offline WebView. Detail requests do not need
+bounded raster before display in the launcher. Detail requests do not need
 Steam login and do not count as ownership verification.
 
 GOG uses a separate unprivileged Activity for the official authorization pages,
@@ -161,6 +161,8 @@ the game menu; that requires a real-device run with owned resources.
 
 ## Verification record (2026-11-16, 0.1.0)
 
+The versioned records below describe the builds tested at the time. For current UI checks, see [Launcher UI](ui-framework.md).
+
 The arm64 debug APK (`0.1.0`, version code `1040410`) was built and upgraded
 in place on a Xiaomi 23113RKC6C with WebView 143. Device checks covered the
 offline interface, actual GitHub release metadata, closing the release drawer
@@ -201,7 +203,7 @@ in that pass claim. No real account credentials were used during this run.
 
 Implementation boundaries: `managed/MobileLauncher.Stores` owns store protocols,
 `feature/stores` owns encrypted tokens, host transport and the official GOG
-Activity, and `ui/launcher/src/features/native/steam` / `gog.tsx` own account controls.
+Activity. The launcher UI presents account controls.
 The host listens on a Unix domain socket in the app's private files directory
 with a random per-process secret. It runs on a dedicated thread in the launcher
 process, independently of the `:game` CoreCLR instance. Store download archives
@@ -255,16 +257,15 @@ successful session navigates automatically to the resource library. Starting a
 download navigates immediately to the dedicated download route; completion keeps
 the verification/installation result there with a link to installed resources.
 
-`steam/state.tsx` owns the session view and current download request above page
-content, so progress, cancellation, error/retry and the last result survive
-navigation. This is in-memory state for the current app session. The page does
+In 0.1.3, session state and download requests survived page navigation, including
+progress, cancellation, error/retry and the last result. This is in-memory state for the current app session. The page does
 not claim persistent download history, transfer speed, pause/resume or a total
 size the native transport has not supplied. GOG retains its official-page flow.
 Steam account and password are still submitted through the existing SteamKit
 bridge; this UI does not use a browser OAuth login or expose unsupported QR login.
 
-Native routes reuse Animate UI PageTransition, support Android Back/Escape and
-retain per-page scroll positions. Browser native fixtures cover email Guard,
+Routes supported Android Back/Escape and retained per-page scroll positions.
+Browser fixtures covered email Guard,
 login/library/download navigation, six phone sizes, the keyboard viewport,
 navigation during download, failure, cancellation, retry and completion.
 
@@ -310,8 +311,7 @@ currently has neither Terraria nor tML installed.
 
 Production import, background selection and mod-pack JSON export use a reusable
 full-screen launcher file browser. Native OPEN_DOCUMENT, CREATE_DOCUMENT and
-WebView file chooser paths have been removed. Browser preview uploads retain
-normal browser behavior. Android's system permission screen remains necessary
+WebView file chooser paths have been removed. Android's system permission screen remains necessary
 when granting shared-storage access; it does not select files.
 
 The browser supports storage locations, Download/Documents shortcuts, parent/
@@ -423,10 +423,10 @@ release version (including its `v` prefix if present).
 Data-directory overrides are prohibited. Built-in Android compatibility hooks
 remain part of the launcher and cannot be disabled as optional patches.
 
-## Compose UI and lifecycle
+## Native launcher UI and lifecycle
 
 The launcher screens live in `android/app/src/main/java/app/com/tmlpocket/feature/launcher/ui`.
-Compose observes immutable controller snapshots and calls the existing Kotlin repositories through MainActivity.
+`MainActivity` dispatches actions and coordinates the Rust renderer and Compose fallback. The Rust UI lives in `android/native/perf-rs/crates/launcher-ui`.
 The controller retains workers across configuration changes. Android document pickers, external links,
 OAuth and game launches use system activities. The game process installs lifecycle and saved-state owners
 for Compose overlays alongside the SDL surface.

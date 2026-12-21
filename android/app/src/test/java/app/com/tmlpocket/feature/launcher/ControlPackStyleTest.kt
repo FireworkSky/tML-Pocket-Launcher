@@ -1,6 +1,6 @@
 package app.com.tmlpocket.feature.launcher
 
-import app.com.tmlpocket.feature.installation.GameInstances
+import app.com.tmlpocket.feature.installation.platform.GameInstances
 import java.io.File
 import java.util.zip.ZipFile
 import org.json.JSONObject

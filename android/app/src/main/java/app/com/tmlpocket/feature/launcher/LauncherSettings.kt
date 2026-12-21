@@ -5,7 +5,7 @@ import android.content.Context
 import app.com.tmlpocket.core.runtime.DotnetRuntime
 import android.content.res.Configuration
 import app.com.tmlpocket.feature.mods.ModRepository.Companion.strings
-import app.com.tmlpocket.feature.installation.GameStorage
+import app.com.tmlpocket.feature.installation.platform.GameStorage
 import app.com.tmlpocket.feature.patches.PatchRepository
 import app.com.tmlpocket.feature.renderers.RendererSelection
 import app.com.tmlpocket.feature.renderers.Fna3dVersion
@@ -14,7 +14,7 @@ import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption
-import app.com.tmlpocket.feature.installation.GameInstances
+import app.com.tmlpocket.feature.installation.platform.GameInstances
 import java.util.Locale
 
 internal fun resolveLauncherThemeStyle(style: String?): String = when (style) {

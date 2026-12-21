@@ -1,4 +1,4 @@
-package app.com.tmlpocket.feature.installation
+package app.com.tmlpocket.feature.installation.domain
 
 import java.io.File
 import java.nio.file.Files

@@ -268,7 +268,7 @@ internal object ModLoadIconLoader {
     fun resolveModsDir(context: android.content.Context, explicitPath: String): String {
         if (explicitPath.isNotBlank() && File(explicitPath).isDirectory) return explicitPath
         return runCatching {
-            File(app.com.tmlpocket.feature.installation.GameStorage(context).userData(), "Mods").absolutePath
+            File(app.com.tmlpocket.feature.installation.platform.GameStorage(context).userData(), "Mods").absolutePath
         }.getOrDefault("")
     }
 

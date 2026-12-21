@@ -6,7 +6,7 @@ import android.content.ClipData
 import android.content.Intent
 import android.content.Context
 import android.net.Uri
-import app.com.tmlpocket.feature.installation.GameStorage
+import app.com.tmlpocket.feature.installation.platform.GameStorage
 import app.com.tmlpocket.feature.launcher.EngineEffectsConfig
 import app.com.tmlpocket.feature.launcher.LauncherSettings
 import app.com.tmlpocket.feature.patches.PatchRepository

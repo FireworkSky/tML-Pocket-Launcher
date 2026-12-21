@@ -15,8 +15,7 @@ import app.com.tmlpocket.core.platform.NativeCoreClr
 import app.com.tmlpocket.core.platform.loadNativeLibrary
 import app.com.tmlpocket.core.runtime.AssetBootstrap
 import app.com.tmlpocket.core.runtime.GameRuntime
-import app.com.tmlpocket.feature.installation.GamePackageInstaller
-import app.com.tmlpocket.feature.installation.GameStorage
+import app.com.tmlpocket.feature.installation.platform.GameStorage
 import app.com.tmlpocket.feature.mods.ModDevelopmentPack
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -57,7 +56,7 @@ class ModBuildService : Service() {
 
     private fun compile(source: File, log: File) {
         val storage = GameStorage(this)
-        val root = GamePackageInstaller(storage.packageRoot).compilerRoot(storage.instances().versionId())
+        val root = storage.installer().compilerRoot(storage.instances().versionId())
             ?: error("当前实例缺少 tModLoader，请先在启动器安装。")
         val save = storage.userData()
         val pack = ModDevelopmentPack(filesDir)

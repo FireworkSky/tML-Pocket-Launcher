@@ -18,17 +18,17 @@ import app.com.tmlpocket.core.runtime.AssetBootstrap
 import app.com.tmlpocket.core.runtime.GameRuntime
 import app.com.tmlpocket.feature.game.GameCrashReports
 import app.com.tmlpocket.feature.files.FileBrowserAccess
-import app.com.tmlpocket.feature.installation.GamePackageInstaller
-import app.com.tmlpocket.feature.installation.GameInstances
-import app.com.tmlpocket.feature.installation.GameStorage
-import app.com.tmlpocket.feature.installation.SaveBackupRepository
-import app.com.tmlpocket.feature.installation.LegacyFavoriteMigration
-import app.com.tmlpocket.feature.installation.SaveKind
-import app.com.tmlpocket.feature.installation.MobileTerrariaPackage
-import app.com.tmlpocket.feature.installation.MobileTerrariaConverter
-import app.com.tmlpocket.feature.installation.MobileControlArtPreview
-import app.com.tmlpocket.feature.installation.PackageKind
-import app.com.tmlpocket.feature.installation.TerrariaSource
+import app.com.tmlpocket.feature.installation.conversion.MobileControlArtPreview
+import app.com.tmlpocket.feature.installation.conversion.MobileTerrariaConversion
+import app.com.tmlpocket.feature.installation.domain.PackageKind
+import app.com.tmlpocket.feature.installation.domain.SaveKind
+import app.com.tmlpocket.feature.installation.domain.TerrariaSource
+import app.com.tmlpocket.feature.installation.platform.GameInstances
+import app.com.tmlpocket.feature.installation.platform.GameStorage
+import app.com.tmlpocket.feature.installation.platform.LegacyFavoriteMigration
+import app.com.tmlpocket.feature.installation.platform.MobileConversionProfile
+import app.com.tmlpocket.feature.installation.platform.MobileTerrariaPackage
+import app.com.tmlpocket.feature.installation.platform.androidSaveBackups
 import app.com.tmlpocket.feature.mods.ModRepository
 import app.com.tmlpocket.feature.mods.ModDevelopmentPack
 import app.com.tmlpocket.feature.mods.ModRepository.Companion.strings
@@ -65,7 +65,7 @@ internal class LauncherController(private val context: Context) {
     private val worker = Executors.newSingleThreadExecutor()
     private val gameStorage = GameStorage(context)
     private val modDevelopment = ModDevelopmentPack(context.filesDir)
-    private val installer get() = GamePackageInstaller(gameStorage.packageRoot)
+    private val installer get() = gameStorage.installer()
     private var activeModRepository: ModRepository? = null
     private val mods: ModRepository
         @Synchronized get() {
@@ -82,7 +82,7 @@ internal class LauncherController(private val context: Context) {
         hasPeTextures = { installer.layoutControlArt("pe") != null },
     )
     private val instances get() = gameStorage.instances()
-    private val backups get() = SaveBackupRepository(gameStorage.userData(), File(gameStorage.root(), "backups/${instances.activeId()}"))
+    private val backups get() = androidSaveBackups(gameStorage.userData(), File(gameStorage.root(), "backups/${instances.activeId()}"))
     private fun currentInstallation() = installer.installation(instances.versionId())
     private var migratedTouchMod: File? = null
     private val patches = PatchRepository(context)
@@ -1153,7 +1153,7 @@ internal class LauncherController(private val context: Context) {
                 "terraria.uninstall" -> {
                     val source = TerrariaSource.fromId(params.getString("source"))
                     installer.uninstallTerraria(source, cancelled, ::progress)
-                    if (source == TerrariaSource.ANDROID) MobileTerrariaConverter.clearTextureCache(context)
+                    if (source == TerrariaSource.ANDROID) MobileTerrariaConversion.clearTextureCache(context)
                     true
                 }
                 "terraria.mobile.use", "terraria.mobile.convert" -> {
@@ -1355,7 +1355,7 @@ internal class LauncherController(private val context: Context) {
                 val sourceUpdated = installed.mobileApk?.substringBeforeLast(':')?.let {
                     it != fingerprint.substringBeforeLast(':')
                 } == true
-                if (sourceUpdated || MobileTerrariaConverter.needsProfileRefresh(context, installed.terrariaRoot, fingerprint) ||
+                if (sourceUpdated || MobileConversionProfile.needsProfileRefresh(context, installed.terrariaRoot, fingerprint) ||
                     MobileTerrariaPackage.completeControlArt(context, installed.terrariaRoot) == null) {
                     prepareMobileTerraria(cancelled, info)
                     installed = currentInstallation() ?: error("请检查当前实例选择的 Terraria 资源与 tModLoader 版本")
@@ -1770,7 +1770,7 @@ internal class LauncherController(private val context: Context) {
     private fun prepareMobileTerraria(cancelled: () -> Boolean, info: PackageInfo) {
         val target = MobileTerrariaPackage.TARGET_TML
         val fingerprint = MobileTerrariaPackage.fingerprint(info)
-        if (!installer.mobileTerrariaIsCurrent(context, fingerprint, target)) {
+        if (!MobileTerrariaPackage.isCurrent(context, installer, fingerprint)) {
             installer.installMobileTerraria(
                 info.versionName.orEmpty().ifBlank { info.longVersionCode.toString() },
                 fingerprint,
@@ -1779,7 +1779,7 @@ internal class LauncherController(private val context: Context) {
                 cancelled,
                 ::progress,
             ) { destination ->
-                MobileTerrariaConverter.convertInstalled(context, destination, info.packageName) { stage, current, total ->
+                MobileTerrariaConversion.convertInstalled(context, destination, info.packageName) { stage, current, total ->
                     if (cancelled()) return@convertInstalled false
                     val (label, value) = when (stage) {
                         "extract" -> "正在提取 Terraria PE 资源…" to 0

@@ -1,6 +1,6 @@
 package app.com.tmlpocket.feature.files
 
-import app.com.tmlpocket.feature.installation.SaveBackupRepository
+import app.com.tmlpocket.feature.installation.domain.SaveBackupRepository
 import java.io.File
 import java.nio.file.Files
 import org.json.JSONArray
@@ -18,7 +18,7 @@ fun main() {
         File(players, "Ada.plr").writeText("player")
         File(worlds, "Test.wld").writeText("world")
         val game = File(sandbox, "game")
-        val repository = SaveBackupRepository(game, File(sandbox, "backups"))
+        val repository = SaveBackupRepository(game, File(sandbox, "backups")) { check(Files.isDirectory(it)) }
         val both = JSONArray().put(item("first/Players", true)).put(item("second/Worlds", true))
         check(repository.importSelection(picker.selection("backup-import", both)) == 2)
         check(File(game, "Players/Ada.plr").readText() == "player" && File(game, "Worlds/Test.wld").readText() == "world")

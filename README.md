@@ -136,17 +136,16 @@ python3 scripts/checks/check-runtime-assets.py android/app/build/outputs/apk/deb
 - ARM64 release APK: replace `:app:assembleDebug` with `:app:assembleRelease`
 - Experimental ARMv7 test APK (`armeabi-v7a`, Android API 25, .NET 11): pass `-Parm32` (for example `./android/gradlew -p android -Parm32 :app:assembleDebug` or `.\android\gradlew.bat -p android -Parm32 :app:assembleDebug`); output is written to `android/app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk` (see [development](docs/development.md#building-the-armv7-test-apk))
 
-Both Debug and Release builds (from Android Studio or the command line) include the Terraria PE converter. For the archived browser preview in `ui/launcher/`, run `npm ci` and `npm run dev` inside `ui/launcher`, then open `http://127.0.0.1:8769/preview.html`. See [development](docs/development.md), [renderer plugins](docs/renderer-plugin.md), and [Android behavior and limitations](docs/android-launcher.md) for more build options.
+Both Debug and Release builds (from Android Studio or the command line) include the Terraria PE converter. See [development](docs/development.md), [renderer plugins](docs/renderer-plugin.md), and [Android behavior and limitations](docs/android-launcher.md) for more build options.
 
 ## Layout
 
 | Directory          | Responsibility                                                             |
 | ------------------ | -------------------------------------------------------------------------- |
-| `android/`         | Kotlin/Java Compose app, native CoreCLR/SDL3/FNA3D host, PE converter      |
+| `android/`         | Compose and Rust UI, native CoreCLR/SDL3/FNA3D host, PE converter         |
 | `managed/`         | C# host, compatibility, stores, and bundled MobileJoystick gameplay mod    |
 | `plugins/`         | Opt-in boss optimization patches (Calamity, Fargo's Souls, Wrath)          |
 | `website/`         | GitHub Pages site and bilingual announcements                              |
-| `ui/launcher/`     | Archived React/TypeScript browser preview                                  |
 | `scripts/build/`   | Windows and Linux launcher asset preparation and renderer manifest scripts |
 | `scripts/checks/`  | Layout, runtime, SDL JNI, and APK verification scripts                     |
 | `scripts/website/` | Static site builder used by `.github/workflows/pages.yml`                  |
@@ -164,7 +163,7 @@ Terraria assets and third-party marks belong to their respective owners. [Third-
 <details>
 <summary>Third-party components and licenses</summary>
 
-The tables list the main libraries and assets shipped in the Android launcher. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for Android forks, bundled notice files, and the separate notices for the archived browser demo in `ui/launcher/`.
+The tables list the main libraries and assets shipped in the Android launcher. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for Android forks and bundled license notices.
 
 ### Runtime, graphics, and resource loading
 

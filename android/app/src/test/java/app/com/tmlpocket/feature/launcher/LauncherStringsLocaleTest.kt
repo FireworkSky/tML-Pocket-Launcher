@@ -2,23 +2,74 @@ package app.com.tmlpocket.feature.launcher
 
 import java.io.BufferedInputStream
 import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
 import org.json.JSONObject
+import org.w3c.dom.Element
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.tukaani.xz.XZInputStream
 
 class LauncherStringsLocaleTest {
-    @Test
-    fun performanceSettingsHaveTranslationsInAllSupportedLocales() {
-        val asset = listOf(
-            File("src/main/assets/launcher-strings.xz"),
-            File("app/src/main/assets/launcher-strings.xz"),
-            File("android/app/src/main/assets/launcher-strings.xz"),
-        ).first { it.isFile }
-        val root = XZInputStream(BufferedInputStream(asset.inputStream())).bufferedReader(Charsets.UTF_8).use {
+    private val sourceRoot = listOf(File("src/main"), File("app/src/main"), File("android/app/src/main"))
+        .first { it.resolve("assets/launcher-strings.xz").isFile }
+
+    private val catalog by lazy {
+        val asset = sourceRoot.resolve("assets/launcher-strings.xz")
+        XZInputStream(BufferedInputStream(asset.inputStream())).bufferedReader(Charsets.UTF_8).use {
             JSONObject(it.readText())
         }
+    }
+
+    @Test
+    fun everyLauncherStringHasCompleteTranslationsAndMatchingPlaceholders() {
+        val source = catalog.getJSONArray("k")
+        val keys = (0 until source.length()).map(source::getString)
+        assertTrue(keys.isNotEmpty() && keys.none(String::isBlank))
+        assertEquals("Duplicate launcher keys", keys.size, keys.toSet().size)
+        val fields = Regex("""\{[A-Za-z0-9_]+}""")
+        fun placeholders(text: String) = fields.findAll(text).map { it.value }.sorted().toList()
+        for (locale in listOf("en", "ru", "es", "pt")) {
+            val translations = catalog.getJSONArray(locale)
+            assertEquals(locale, keys.size, translations.length())
+            keys.forEachIndexed { i, key ->
+                val value = translations.getString(i)
+                assertTrue("Empty $locale translation for $key", value.isNotBlank())
+                assertEquals("$locale placeholders for $key", placeholders(key), placeholders(value))
+            }
+        }
+    }
+
+    @Test
+    fun androidStringsHaveMatchingKeysAndFormatArguments() {
+        val parser = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+        fun strings(directory: String): Map<String, String> {
+            val nodes = parser.parse(sourceRoot.resolve("res/$directory/strings.xml")).getElementsByTagName("string")
+            return buildMap {
+                for (i in 0 until nodes.length) {
+                    val node = nodes.item(i) as Element
+                    if (node.getAttribute("translatable") == "false") continue
+                    val key = node.getAttribute("name")
+                    assertTrue("$directory empty $key", node.textContent.isNotBlank())
+                    assertTrue("$directory duplicate $key", put(key, node.textContent) == null)
+                }
+            }
+        }
+        val args = Regex("""%(?:\d+\$)?[a-zA-Z]""")
+        fun formats(text: String) = args.findAll(text.replace("%%", "")).map { it.value }.sorted().toList()
+        val defaults = strings("values")
+        for (locale in listOf("zh-rCN", "ru", "es", "pt")) {
+            val local = strings("values-$locale")
+            assertEquals(locale, defaults.keys, local.keys)
+            for ((key, value) in local) {
+                assertEquals("$locale $key", formats(defaults.getValue(key)), formats(value))
+            }
+        }
+    }
+
+    @Test
+    fun performanceSettingsHaveTranslationsInAllSupportedLocales() {
+        val root = catalog
         val keys = root.getJSONArray("k")
         val locales = listOf("en", "ru", "es", "pt")
         val indexByKey = buildMap {

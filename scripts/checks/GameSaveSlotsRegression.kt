@@ -1,5 +1,6 @@
-package app.com.tmlpocket.feature.installation
+package app.com.tmlpocket.feature.installation.domain
 
+import app.com.tmlpocket.feature.installation.platform.GameSaveSlots
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
@@ -18,7 +19,7 @@ fun main() {
     try {
         val data = File(root, "userdata")
         val slotsRoot = File(root, "slots")
-        val legacy = SaveBackupRepository(data, File(root, "legacy"))
+        val legacy = SaveBackupRepository(data, File(root, "legacy")) { check(Files.isDirectory(it)) }
         fun slots() = GameSaveSlots(data, slotsRoot)
         fun entries(): Map<String, JSONObject> {
             val array = slots().list().getJSONArray("slots")
@@ -190,7 +191,7 @@ fun main() {
 
 private fun checkFileSelection(root: File, wrapped: ByteArray, validZip: ByteArray, brokenZip: ByteArray) {
     val data = File(root, "live")
-    val repository = SaveBackupRepository(data, File(root, "private"))
+    val repository = SaveBackupRepository(data, File(root, "private")) { check(Files.isDirectory(it)) }
     fun text(base: File, path: String, value: String) = File(base, path).apply {
         parentFile!!.mkdirs()
         writeText(value)
@@ -261,7 +262,7 @@ private fun checkFileSelection(root: File, wrapped: ByteArray, validZip: ByteArr
     val second = repository.exportToDirectory(output)
     check(first != second && first.readBytes().contentEquals(firstBytes) && existing.readText() == "original bytes")
     val restored = File(root, "restored")
-    check(SaveBackupRepository(restored, File(root, "other-private")).importSelection(listOf(second)) == 7)
+    check(SaveBackupRepository(restored, File(root, "other-private")) { check(Files.isDirectory(it)) }.importSelection(listOf(second)) == 7)
     check(File(restored, "Players/nested/Player.tplr").readText() == "second snapshot")
     check(runCatching { repository.exportToDirectory(File(data, "Players/nested")) }.isFailure)
     check(runCatching { repository.exportToDirectory(output) { output.listFiles()!!.any { it.extension == "tmp" } } }

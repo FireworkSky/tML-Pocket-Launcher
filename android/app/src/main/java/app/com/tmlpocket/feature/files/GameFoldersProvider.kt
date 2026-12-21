@@ -9,7 +9,7 @@ import android.provider.DocumentsContract.Root
 import android.provider.DocumentsProvider
 import android.webkit.MimeTypeMap
 import app.com.tmlpocket.R
-import app.com.tmlpocket.feature.installation.GameStorage
+import app.com.tmlpocket.feature.installation.platform.GameStorage
 import java.io.File
 import java.io.FileNotFoundException
 import java.nio.file.Files

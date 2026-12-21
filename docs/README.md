@@ -16,8 +16,7 @@
 | [开发指南](development.md)              | 环境、编译参考、构建、测试和真机调试     |
 | [架构](architecture.md)                 | 源码分层、进程、桥接、安装事务和用户数据 |
 | [代码规范](code-style.md)               | 命名、文件布局、依赖边界与检查要求       |
-| [UI 框架](ui-framework.md)              | 界面组织、动效、预览与原生接入           |
-| [UI 开发](../ui/launcher/README.md)     | 前端依赖、预览、测试和目录结构           |
+| [UI 框架](ui-framework.md)              | Compose、Rust 界面、操作分发与验证           |
 | [贡献说明](../CONTRIBUTING.md)          | 提交与问题反馈                           |
 | [安全报告](../SECURITY.md)              | 漏洞报告与日志脱敏                       |
 | [第三方声明](../THIRD_PARTY_NOTICES.md) | 依赖、来源及授权                         |

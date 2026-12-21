@@ -7,10 +7,10 @@ import android.os.Build
 import android.system.Os
 import android.util.Log
 import android.view.Display
-import app.com.tmlpocket.feature.installation.GameInstances
-import app.com.tmlpocket.feature.installation.GameStorage
-import app.com.tmlpocket.feature.installation.TouchDrawings
-import app.com.tmlpocket.feature.installation.PeInterfaceArt
+import app.com.tmlpocket.feature.installation.platform.GameInstances
+import app.com.tmlpocket.feature.installation.platform.GameStorage
+import app.com.tmlpocket.feature.installation.conversion.TouchDrawings
+import app.com.tmlpocket.feature.installation.conversion.PeInterfaceArt
 import app.com.tmlpocket.R
 import app.com.tmlpocket.BuildConfig
 import app.com.tmlpocket.core.platform.AndroidBridge

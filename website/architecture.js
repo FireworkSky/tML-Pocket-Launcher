@@ -24,7 +24,7 @@ const UI_STRINGS = {
         heroTitlePre: 'Inside ',
         heroTitleEm: 'tML Pocket',
         heroLead:
-            'Explore the entire repository interactively — from the offline React launcher, Android Kotlin services, native C++ JNI/CoreCLR host, C# managed adapters, SDL3/FNA3D renderer stack, BossEffects plugins, and build/verification scripts.',
+            'Explore the entire repository interactively — from the Rust and Compose launcher, Android Kotlin services, native C++ JNI/CoreCLR host, C# managed adapters, SDL3/FNA3D renderer stack, BossEffects plugins, and build/verification scripts.',
         btnExplore: 'Explore Graph',
         btnFullscreen: 'Full Screen',
         btnExitFullscreen: 'Exit Full Screen',
@@ -95,7 +95,7 @@ const UI_STRINGS = {
         heroTitlePre: '深入 ',
         heroTitleEm: 'tML Pocket 架构',
         heroLead:
-            '交互式探索整个仓库架构——涵盖离线 React 启动器界面、Android Kotlin 服务、原生 C++ JNI/CoreCLR 宿主、C# 托管适配层、SDL3/FNA3D 渲染管线、BossEffects 插件以及构建校验脚本。',
+            '交互式探索整个仓库架构——涵盖Rust 与 Compose 启动器界面、Android Kotlin 服务、原生 C++ JNI/CoreCLR 宿主、C# 托管适配层、SDL3/FNA3D 渲染管线、BossEffects 插件以及构建校验脚本。',
         btnExplore: '浏览交互图谱',
         btnFullscreen: '全屏浏览',
         btnExitFullscreen: '退出全屏',
@@ -160,7 +160,7 @@ const UI_STRINGS = {
 const LAYERS = {
     presentation: {
         id: 'presentation',
-        name: { en: 'Launcher UI & WebView', zh: '启动器界面与 WebView' },
+        name: { en: 'Native Launcher UI', zh: '原生启动器界面' },
         color: { light: '#2276eb', dark: '#5aa9ff' },
         bg: { light: 'rgba(34, 118, 235, 0.07)', dark: 'rgba(90, 169, 255, 0.09)' },
         border: { light: 'rgba(34, 118, 235, 0.26)', dark: 'rgba(90, 169, 255, 0.30)' },
@@ -246,66 +246,74 @@ const NODES = {
     'ui-launcher': {
         id: 'ui-launcher',
         layer: 'presentation',
-        badge: 'React 19 · TS',
-        title: { en: 'Launcher Web UI', zh: '离线启动器 Web UI' },
-        subtitle: { en: 'Animate UI · Vite offline assets', zh: 'Animate UI · 离线资源包' },
+        badge: 'Rust · Compose',
+        title: { en: 'Native Launcher UI', zh: '原生启动器界面' },
+        subtitle: { en: 'RustLauncherView · ComposeView', zh: 'RustLauncherView · ComposeView' },
         summary: {
-            en: 'Offline React 19 + TypeScript workspace (Home, Games, Mods, Patches, Settings) built with @animate-ui/react and packaged into APK assets.',
-            zh: '基于 React 19、严格 TypeScript 与 @animate-ui/react 构建的离线启动器界面（首页、游戏、模组、补丁、设置），打包进 APK 本地运行。',
+            en: 'MainActivity hosts the launcher screens. Rust renders supported pages with OpenGL ES, and Compose handles the remaining screens.',
+            zh: 'MainActivity 承载启动器界面。Rust 通过 OpenGL ES 绘制支持的页面，其余页面由 Compose 显示。',
         },
-        paths: ['ui/launcher/src/features', 'ui/launcher/src/components', 'docs/ui-framework.md'],
+        paths: ['android/app/src/main/java/app/com/tmlpocket/feature/launcher/ui', 'android/native/perf-rs/crates/launcher-ui/src', 'docs/ui-framework.md'],
         contracts: {
             en: [
-                'Pure DOM state owned by React; zero legacy innerHTML rendering.',
-                'Browser preview mode keeps sample data; Android WebView swaps in real device snapshots.',
+                'Compose provides a fallback if the Rust library cannot load.',
+                'MainActivity pauses Rust rendering when its surface is inactive.',
             ],
             zh: [
-                '完全由 React 管理 DOM 与焦点，无遗留 innerHTML 渲染。',
-                '浏览器模式提供示例数据预览，Android WebView 中自动切换为真实设备快照。',
+                'Rust 库加载失败时，启动器回退到 Compose 界面。',
+                'Rust 绘图表面不活跃时，MainActivity 暂停渲染。',
             ],
         },
     },
     'ui-domain': {
         id: 'ui-domain',
         layer: 'presentation',
-        badge: 'TS · Domain/State',
-        title: { en: 'UI Domain, State & i18n', zh: 'UI 领域模型与多语言状态' },
-        subtitle: { en: 'src/domain · src/state · src/i18n', zh: '模组依赖解析 · 偏好配置 · 国际化' },
+        badge: 'Kotlin · i18n',
+        title: { en: 'Settings & Languages', zh: '设置与多语言' },
+        subtitle: { en: 'LauncherSettings · LauncherStrings', zh: '偏好设置 · 启动器翻译' },
         summary: {
-            en: 'Pure TypeScript domain logic for typed mod metadata, dependency resolution, modpack validation, versioned visual preferences, and multi-language catalogs.',
-            zh: '纯 TypeScript 领域逻辑，负责模组元数据校验、依赖图解析、整合包验证、版本化视觉偏好以及多语言词条。',
+            en: 'Kotlin manages launcher preferences and resolves text for Chinese, English, Russian, Spanish and Portuguese.',
+            zh: 'Kotlin 管理启动器偏好，并根据语言设置提供中文、英文、俄文、西班牙文和葡萄牙文界面文案。',
         },
-        paths: ['ui/launcher/src/domain', 'ui/launcher/src/state', 'ui/launcher/src/i18n'],
+        paths: [
+            'android/app/src/main/java/app/com/tmlpocket/feature/launcher/LauncherSettings.kt',
+            'android/app/src/main/java/app/com/tmlpocket/feature/launcher/LauncherStrings.kt',
+            'android/app/src/main/assets/launcher-strings.xz',
+        ],
         contracts: {
             en: [
-                'Keeps validation and session state decoupled from React presentation components.',
-                'Visual preference schema is versioned and shared between portrait & landscape layouts.',
+                'LauncherStrings reads the compressed translation catalog from Android assets.',
+                'Both renderers use the launcher language selected in settings.',
             ],
             zh: [
-                '校验逻辑与会话状态与 React 展示组件解耦。',
-                '外观偏好模式支持版本演进，横竖屏布局共用同一份状态。',
+                'LauncherStrings 从 Android 资源中读取压缩翻译表。',
+                '两种渲染方式均采用启动器设置中选择的语言。',
             ],
         },
     },
     'ui-bridge': {
         id: 'ui-bridge',
         layer: 'presentation',
-        badge: 'Typed IPC',
-        title: { en: 'Origin-Scoped Native Bridge', zh: '同源受限原生桥接' },
-        subtitle: { en: 'src/native ↔ feature/launcher', zh: 'src/native ↔ WebView 宿主' },
+        badge: 'JNI',
+        title: { en: 'Rust UI Bridge', zh: 'Rust 界面桥接' },
+        subtitle: { en: 'RustUiBridge ↔ libtml_ui.so', zh: 'RustUiBridge ↔ libtml_ui.so' },
         summary: {
-            en: 'Typed request/response transport connecting the offline WebView to Kotlin controllers, keeping external URLs completely isolated from native APIs.',
-            zh: '连接离线 WebView 与 Kotlin 控制器的强类型请求/响应传输层，确保外部网页无法访问任何原生桥接能力。',
+            en: 'RustUiBridge packs Kotlin state into a binary snapshot. The Rust renderer reads it through JNI and sends user actions back to MainActivity.',
+            zh: 'RustUiBridge 将 Kotlin 状态打包为二进制快照。Rust 渲染器通过 JNI 读取快照，并将用户操作传回 MainActivity。',
         },
-        paths: ['ui/launcher/src/native', 'android/app/src/main/java/app/com/tmlpocket/feature/launcher'],
+        paths: [
+            'android/app/src/main/java/app/com/tmlpocket/feature/launcher/ui/RustUiBridge.kt',
+            'android/native/launcher-ui/jni.c',
+            'android/native/perf-rs/crates/launcher-ui/src/state.rs',
+        ],
         contracts: {
             en: [
-                'Origin-scoped: external pages cannot invoke Android bridge endpoints.',
-                'UI renders snapshots and dispatches intents; Controllers own background task lifecycles.',
+                'Kotlin and Rust must agree on field order, types and protocol version.',
+                'MainActivity dispatches actions to Kotlin handlers and updates the displayed state.',
             ],
             zh: [
-                '严格限制同源访问：外部页面无法调用 Android 原生桥接接口。',
-                'UI 仅负责渲染状态与转发操作，后台任务生命周期归属控制器。',
+                'Kotlin 与 Rust 两端的字段顺序、类型和协议版本必须一致。',
+                'MainActivity 将操作分发给 Kotlin 处理程序并更新界面状态。',
             ],
         },
     },
@@ -855,8 +863,8 @@ const NODES = {
         title: { en: 'Build & Runtime Packaging', zh: '构建与运行时打包脚本' },
         subtitle: { en: 'scripts/build · MonoModJitPatcher', zh: 'CoreCLR · UI 资源 · APK 构建流水线' },
         summary: {
-            en: 'Orchestrates Android CoreCLR runtime staging, offline launcher UI builds, MonoMod JIT patching, Android crypto builds, renderer manifest hashing, and APK packaging.',
-            zh: '编排 Android CoreCLR 运行时提取、离线启动器 UI 构建、MonoMod JIT 预处理、加密库编译、渲染器清单哈希生成与 APK 打包。',
+            en: 'Orchestrates Android CoreCLR runtime staging, native launcher compilation, MonoMod JIT patching, Android crypto builds, renderer manifest hashing, and APK packaging.',
+            zh: '编排 Android CoreCLR 运行时提取、原生启动器界面编译、MonoMod JIT 预处理、加密库编译、渲染器清单哈希生成与 APK 打包。',
         },
         paths: [
             'scripts/build/prepare-launcher-linux.py',
@@ -937,7 +945,7 @@ const VIEWS = {
         title: { en: 'Full Project Map (All 28 Modules)', zh: '完整项目架构图谱（全 28 个核心模块）' },
         subtitle: {
             en: 'Every major subsystem across the repository: Launcher UI, Android Services, Native C++/JNI, Managed .NET & BossEffects, Graphics Stack, Storage, and Build/Website Tooling.',
-            zh: '覆盖仓库全部核心子系统：离线启动器界面、Android 服务、原生 C++/JNI、.NET 托管与 BossEffects、图形渲染栈、设备存储及构建/官网工具链。',
+            zh: '覆盖仓库全部核心子系统：原生启动器界面、Android 服务、原生 C++/JNI、.NET 托管与 BossEffects、图形渲染栈、设备存储及构建/官网工具链。',
         },
         width: 1720,
         height: 1300,
@@ -995,7 +1003,7 @@ const VIEWS = {
         },
         edges: [
             { from: 'ui-launcher', to: 'ui-domain', type: 'calls' },
-            { from: 'ui-launcher', to: 'ui-bridge', type: 'calls', label: { en: 'Typed IPC', zh: '类型化 IPC' } },
+            { from: 'ui-launcher', to: 'ui-bridge', type: 'calls', label: { en: 'UI actions', zh: '界面操作' } },
             { from: 'ui-bridge', to: 'kt-launcher', type: 'calls' },
             { from: 'kt-launcher', to: 'kt-install', type: 'calls' },
             { from: 'kt-launcher', to: 'kt-mods', type: 'calls' },
@@ -1032,7 +1040,7 @@ const VIEWS = {
             { from: 'gfx-fna', to: 'gfx-turnip', type: 'loads' },
             { from: 'gfx-fna', to: 'native-perf', type: 'calls', label: { en: 'Swappy / ADPF', zh: '帧步调/温控' } },
 
-            { from: 'tool-build', to: 'ui-launcher', type: 'loads', label: { en: 'Bundle assets', zh: '打包离线 UI' } },
+            { from: 'tool-build', to: 'ui-launcher', type: 'loads', label: { en: 'Build UI', zh: '编译界面' } },
             { from: 'tool-build', to: 'cs-host', type: 'loads', label: { en: 'Stage CoreCLR', zh: '提取运行时' } },
             { from: 'tool-checks', to: 'native-jni', type: 'calls', label: { en: 'JNI parity', zh: 'JNI 校验' } },
             { from: 'tool-website', to: 'kt-mods', type: 'data', label: { en: 'news-*.json', zh: '公告数据源' } },
@@ -1043,8 +1051,8 @@ const VIEWS = {
         id: 'system',
         title: { en: 'Runtime Core Topology', zh: '运行时核心架构拓扑' },
         subtitle: {
-            en: 'Focused view of the 6 core runtime layers from offline React UI down to SDL3/FNA3D hardware drivers and atomic storage.',
-            zh: '聚焦从离线 React 启动器界面到底层 SDL3/FNA3D 驱动与事务存储的 6 层核心运行时拓扑。',
+            en: 'Focused view of the 6 core runtime layers from the native launcher down to SDL3/FNA3D hardware drivers and atomic storage.',
+            zh: '聚焦从Rust 与 Compose 启动器界面到底层 SDL3/FNA3D 驱动与事务存储的 6 层核心运行时拓扑。',
         },
         width: 1460,
         height: 1120,
@@ -1085,8 +1093,8 @@ const VIEWS = {
             'store-userdata': { x: 825, y: 968 },
         },
         edges: [
-            { from: 'ui-launcher', to: 'ui-bridge', type: 'calls', label: { en: 'Typed actions', zh: '类型化请求' } },
-            { from: 'ui-bridge', to: 'kt-launcher', type: 'calls', label: { en: 'JS ↔ Kotlin', zh: 'JS ↔ Kotlin' } },
+            { from: 'ui-launcher', to: 'ui-bridge', type: 'calls', label: { en: 'UI actions', zh: '界面操作' } },
+            { from: 'ui-bridge', to: 'kt-launcher', type: 'calls', label: { en: 'Rust ↔ Kotlin', zh: 'Rust ↔ Kotlin' } },
             { from: 'kt-launcher', to: 'kt-install', type: 'calls' },
             { from: 'kt-launcher', to: 'kt-mods', type: 'calls' },
             { from: 'kt-launcher', to: 'kt-stores', type: 'calls' },
@@ -1124,7 +1132,7 @@ const VIEWS = {
         id: 'boot',
         title: { en: 'Boot & Launch Lifecycle', zh: '启动与首帧生命周期' },
         subtitle: {
-            en: 'End-to-end execution sequence from tapping Play in the offline WebView to the first presented SDL3/FNA3D game frame.',
+            en: 'End-to-end execution sequence from tapping Play in the native launcher to the first presented SDL3/FNA3D game frame.',
             zh: '从点击“启动游戏”到 SDL3/FNA3D 成功呈递首帧画面的端到端执行链路。',
         },
         width: 1420,
@@ -1265,19 +1273,19 @@ const TOUR_STEPS = [
     {
         view: 'full',
         node: 'ui-launcher',
-        title: { en: '1. Offline React Launcher UI', zh: '1. 离线 React 启动器界面' },
+        title: { en: '1. Rust and Compose Launcher', zh: '1. Rust 与 Compose 启动器界面' },
         body: {
-            en: 'Everything starts in ui/launcher — a React 19 + Animate UI workspace bundled inside the APK and hosted inside an offline Android WebView.',
-            zh: '一切始于 ui/launcher：一个使用 React 19 与 Animate UI 构建、打包进 APK 并在离线 WebView 中运行的完整工作区。',
+            en: 'MainActivity hosts the Rust launcher and its Compose fallback. The home screen shows the selected game version and whether the required resources are ready.',
+            zh: 'MainActivity 承载 Rust 启动器界面及备用的 Compose 界面。首页展示当前游戏版本和资源准备状态。',
         },
     },
     {
         view: 'full',
         node: 'ui-bridge',
-        title: { en: '2. Origin-Scoped Native Bridge', zh: '2. 同源受限原生桥接' },
+        title: { en: '2. Rust UI Bridge', zh: '2. Rust 界面桥接' },
         body: {
-            en: 'The WebView never touches files directly. It sends typed commands over src/native to Kotlin LauncherController, keeping external pages completely sandboxed.',
-            zh: 'WebView 不直接接触文件系统，而是经由 src/native 发送类型化请求给 Kotlin 控制器，彻底隔离外部页面。',
+            en: 'When you tap Play in the Rust UI, MainActivity receives the action through JNI and passes the launch request to the Kotlin controller.',
+            zh: '在 Rust 界面点击启动后，MainActivity 通过 JNI 收到操作，再将启动请求交给 Kotlin 控制器。',
         },
     },
     {
@@ -1330,7 +1338,7 @@ const TOUR_STEPS = [
         node: 'tool-build',
         title: { en: '8. Build, Checks & GitHub Pages', zh: '8. 构建脚本、校验与官网' },
         body: {
-            en: 'scripts/build and scripts/checks automate CoreCLR/UI staging and JNI parity checks, while website/ + build.mjs publish both GitHub Pages and the in-app news feed.',
+            en: 'scripts/build and scripts/checks automate CoreCLR packaging and JNI parity checks, while website/ + build.mjs publish both GitHub Pages and the in-app news feed.',
             zh: 'scripts/build 与 scripts/checks 自动化完成运行时打包和 JNI 校验，website/ 与 build.mjs 同时生成 GitHub Pages 官网与启动器内公告源。',
         },
     },

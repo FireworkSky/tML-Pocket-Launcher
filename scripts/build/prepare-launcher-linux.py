@@ -79,36 +79,6 @@ def verify_external_sources() -> None:
         print(f"Verified {rel_path} at {head}")
 
 
-def prepare_launcher_ui() -> None:
-    ui_root = REPO_ROOT / "ui/launcher"
-    asset_root = (REPO_ROOT / "android/app/src/main/assets/ui").resolve()
-    if not str(asset_root).startswith(str(REPO_ROOT.resolve()) + os.sep):
-        raise RuntimeError("UI asset output must remain inside the checkout")
-
-    home = Path.home()
-    node = find_executable("node", [home / ".local/share/node/bin", home / ".local/bin"])
-    npm = find_executable("npm", [home / ".local/share/node/bin", home / ".local/bin"])
-    env = os.environ.copy()
-    node_dir = str(Path(node).parent)
-    env["PATH"] = f"{node_dir}{os.pathsep}{env.get('PATH', '')}"
-
-    if not (ui_root / "node_modules/vite/bin/vite.js").is_file():
-        run([npm, "ci"], cwd=ui_root, env=env)
-    run([node, "node_modules/typescript/lib/tsc.js", "--noEmit"], cwd=ui_root, env=env)
-    run([node, "node_modules/vite/bin/vite.js", "build"], cwd=ui_root, env=env)
-
-    if asset_root.exists():
-        shutil.rmtree(asset_root)
-    shutil.copytree(ui_root / "dist", asset_root)
-
-    for map_file in asset_root.rglob("*.map"):
-        map_file.unlink()
-    preview = asset_root / "preview.html"
-    if preview.exists():
-        preview.unlink()
-    print("Prepared offline production launcher UI.")
-
-
 def prepare_game_references() -> None:
     references = REPO_ROOT / "build/game-references"
     config_file = references / "source.txt"
@@ -421,7 +391,7 @@ def prepare_launcher_assets(arm32: bool = False) -> None:
 
 def main() -> int:
     if len(sys.argv) < 2 or len(sys.argv) > 3:
-        print("Usage: prepare-launcher-linux.py <verify-sources|prepare-ui|prepare-launcher> [--arm32]", file=sys.stderr)
+        print("Usage: prepare-launcher-linux.py <verify-sources|prepare-launcher> [--arm32]", file=sys.stderr)
         return 2
     action = sys.argv[1]
     arm32 = len(sys.argv) == 3 and sys.argv[2] == "--arm32"
@@ -430,8 +400,6 @@ def main() -> int:
         return 2
     if action == "verify-sources":
         verify_external_sources()
-    elif action == "prepare-ui":
-        prepare_launcher_ui()
     elif action == "prepare-launcher":
         prepare_launcher_assets(arm32=arm32)
     else:

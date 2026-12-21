@@ -15,6 +15,11 @@
       "id": 3,
       "prompt": "Check whether the current tML-Pocket-Launcher performance feature is ready to commit. The repository has Kotlin settings code, Rust native code, and an Android build that may be unavailable on this host.",
       "expected_output": "A severity-ranked quality report with passed checks, exact environment blockers, remaining device risks, and a clear commit recommendation."
+    },
+    {
+      "id": 4,
+      "prompt": "Add a new performance settings panel to tML-Pocket-Launcher. It must work in Simplified Chinese, English, Russian, Spanish, and Portuguese, preserve technical placeholders, and fail the quality gate when a locale is missing a visible label.",
+      "expected_output": "The implementation routes visible strings through the translation mechanism, updates all five locale entries, adds a locale consistency test, and reports missing translations as failures."
     }
   ]
 }

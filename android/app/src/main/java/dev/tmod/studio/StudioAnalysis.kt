@@ -16,8 +16,7 @@ import app.com.tmlpocket.core.platform.NativeCoreClr
 import app.com.tmlpocket.core.platform.loadNativeLibrary
 import app.com.tmlpocket.core.runtime.AssetBootstrap
 import app.com.tmlpocket.core.runtime.GameRuntime
-import app.com.tmlpocket.feature.installation.GamePackageInstaller
-import app.com.tmlpocket.feature.installation.GameStorage
+import app.com.tmlpocket.feature.installation.platform.GameStorage
 import app.com.tmlpocket.feature.mods.ModDevelopmentPack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -35,7 +34,7 @@ class StudioAnalysisService : Service() {
         Thread(null, {
             try {
                 val storage = GameStorage(this)
-                val game = GamePackageInstaller(storage.packageRoot).compilerRoot(storage.instances().versionId())
+                val game = storage.installer().compilerRoot(storage.instances().versionId())
                     ?: error("当前实例缺少 tModLoader")
                 val runtime = AssetBootstrap.requireComponentRuntime(this)
                 val (dotnet, host) = AssetBootstrap.prepareLauncher(this, runtime)

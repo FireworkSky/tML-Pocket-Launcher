@@ -5,25 +5,19 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.Settings
 import android.util.Base64
+import app.com.tmlpocket.feature.installation.platform.hasSharedStorageAccess
 import java.io.ByteArrayOutputStream
 import org.json.JSONObject
 
 internal class FileBrowserAccess(private val context: Context) {
-    fun granted(): Boolean =
-        if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
-        else
-            context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) ==
-                PackageManager.PERMISSION_GRANTED &&
-                context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
-                    PackageManager.PERMISSION_GRANTED
+    fun granted(): Boolean = hasSharedStorageAccess(context)
 
     fun requestPermission(activity: Activity, requestCode: Int) {
         if (granted()) return

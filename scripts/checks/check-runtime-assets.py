@@ -9,7 +9,7 @@ import zipfile
 
 def exports(data, symbol):
     if data[:6] != b'\x7fELF\x02\x01':
-        raise ValueError('Expected little-endian ELF64 libmain.so')
+        raise ValueError('Expected a little-endian ELF64 shared library')
     offset, = struct.unpack_from('<Q', data, 40)
     stride, count = struct.unpack_from('<HH', data, 58)
     sections = [struct.unpack_from('<IIQQQQIIQQ', data, offset + i * stride) for i in range(count)]
@@ -46,6 +46,9 @@ def check(path):
         bridge = b'Java_app_com_tmlpocket_core_platform_NativeCoreClr_nativeRegisterBridgeActivity'
         if not exports(apk.read('lib/arm64-v8a/libmain.so'), bridge):
             raise ValueError('Rebuild libmain.so: missing activity registration JNI export')
+        converter = b'Java_app_com_tmlpocket_feature_installation_MobileTerrariaConverter_convertNative'
+        if not exports(apk.read('lib/arm64-v8a/libterraria_converter.so'), converter):
+            raise ValueError('Missing PE converter JNI export')
         drawings = json.loads(apk.read('assets/launcher/touch-drawings.json'))
         if not drawings.get('MobileControls/JoystickPad'):
             raise ValueError('Default joystick drawing is missing')

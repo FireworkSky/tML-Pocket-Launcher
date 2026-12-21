@@ -1,7 +1,7 @@
 // Original S1/S7 icon-design: a compact handheld silhouette and a geometric tree.
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { chromium } = require("../../ui/launcher/node_modules/playwright");
+const { chromium } = require("playwright-core");
 
 const root = path.resolve(__dirname, "../..");
 const output = path.join(root, "docs/branding/tml-pocket-launcher/minimal-v2");
