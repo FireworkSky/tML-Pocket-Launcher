@@ -167,7 +167,11 @@ pub fn select_economical_cores(scores: &[(usize, i32)]) -> CpuSet {
 }
 
 fn apply_profile() {
-    let profile = env::var("TML_PERFORMANCE_PROFILE").ok();
+    // Custom mode exposes CPU and ADPF as separate dimensions. Keep the CPU
+    // scheduler on its own profile and retain the old variable as a fallback.
+    let profile = env::var("TML_CPU_PROFILE")
+        .ok()
+        .or_else(|| env::var("TML_PERFORMANCE_PROFILE").ok());
     let legacy_mode = env::var("TML_CPU_SCHEDULING").ok();
     let pin_performance = match profile.as_deref() {
         Some("high") | Some("max") | Some("ultra") => true,
@@ -278,7 +282,9 @@ static TARGET_FPS: AtomicI32 = AtomicI32::new(0);
 static PAUSED: AtomicBool = AtomicBool::new(false);
 
 fn is_performance_profile() -> bool {
-    let profile = env::var("TML_PERFORMANCE_PROFILE").ok();
+    let profile = env::var("TML_CPU_PROFILE")
+        .ok()
+        .or_else(|| env::var("TML_PERFORMANCE_PROFILE").ok());
     let legacy_mode = env::var("TML_CPU_SCHEDULING").ok();
     match profile.as_deref() {
         Some("high") | Some("max") | Some("ultra") => true,

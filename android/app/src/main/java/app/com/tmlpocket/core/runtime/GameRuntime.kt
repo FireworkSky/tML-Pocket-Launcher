@@ -166,6 +166,7 @@ object GameRuntime {
             .takeIf { it in LauncherSettings.PERFORMANCE_PROFILES }
             ?: if (preferences.optString("cpuScheduling") == "performance") "high" else "balanced"
         val effectiveNativeProfile = PerfCustomConfig.resolveEffectiveNativeProfile(preferences, performanceProfile)
+        val effectiveCpuProfile = PerfCustomConfig.effectiveCpu(preferences, performanceProfile)
         val effectiveThermalProfile = PerfCustomConfig.effectiveThermal(preferences, performanceProfile)
         val effectiveGcProfile = PerfCustomConfig.effectiveGc(preferences, performanceProfile)
         val cpuScheduling = PerfCustomConfig.resolveEffectiveCpuScheduling(preferences, performanceProfile)
@@ -177,6 +178,8 @@ object GameRuntime {
         val swappyEnabled = preferences.optBoolean("swappyEnabled", true)
         val extremePerf = PerfCustomConfig.isExtremePerformance(preferences, performanceProfile)
         setEnvironment("TML_PERFORMANCE_PROFILE", effectiveNativeProfile)
+        // Keep CPU scheduling independent from ADPF in custom performance mode.
+        setEnvironment("TML_CPU_PROFILE", effectiveCpuProfile)
         setEnvironment("TML_CPU_SCHEDULING", cpuScheduling)
         setEnvironment("TML_GAME_CORES", preferences.optString("gameCores", "profile"))
         setEnvironment("TML_STEADY_CORES", if (preferences.optBoolean("steadyCores") && !extremePerf) "1" else "0")
@@ -393,7 +396,7 @@ object GameRuntime {
     private fun configureManagedGcLimits(
         context: Context,
         gcConserveMemory: String,
-        performanceProfile: String,
+        gcProfile: String,
         requestedHeapLimitMiB: Int,
     ) {
         val activityManager = context.getSystemService(ActivityManager::class.java) ?: return
@@ -427,14 +430,14 @@ object GameRuntime {
         // GCs/sec. Always configure a mode-appropriate high-memory threshold and Gen0 floor so
         // balanced/aggressive/power-saving modes conserve memory without Gen0 thrashing.
         val highMemHex = when (gcConserveMemory) {
-            "0" -> if (performanceProfile == "ultra") "63" else "62" // 0x63 = 99% (ultra), 0x62 = 98%
+            "0" -> if (gcProfile == "ultra") "63" else "62" // 0x63 = 99% (ultra), 0x62 = 98%
             "7" -> "5a"  // 0x5a = 90%
             else -> "5f" // 0x5f = 95% (power-saving / balanced)
         }
         setEnvironment("DOTNET_GCHighMemPercent", highMemHex)
 
         val gen0 = when (gcConserveMemory) {
-            "0" -> when (performanceProfile) {
+            "0" -> when (gcProfile) {
                 "ultra" -> when {
                     totalMem >= tenGbClass -> "2000000"  // 32 MiB Gen0 floor on 12-16 GB devices
                     totalMem >= sixGbClass -> "1400000"  // 20 MiB Gen0 floor
@@ -476,7 +479,7 @@ object GameRuntime {
         } else {
             "default"
         }
-        Log.i(TAG, "CoreCLR GC limits: profile=$performanceProfile conserve=$gcConserveMemory hardLimit=$hardLimit ($hardLimitSource) highMemPct=$highMemHex gen0Size=$gen0Hex")
+        Log.i(TAG, "CoreCLR GC limits: profile=$gcProfile conserve=$gcConserveMemory hardLimit=$hardLimit ($hardLimitSource) highMemPct=$highMemHex gen0Size=$gen0Hex")
     }
 
     internal fun loadAndroidCryptoProvider(runtimeRoot: String, runtime: DotnetRuntime) {

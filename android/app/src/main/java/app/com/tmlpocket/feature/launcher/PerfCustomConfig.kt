@@ -19,12 +19,9 @@ object PerfCustomConfig {
     const val KEY_THERMAL = "perfCustomThermal"
     const val KEY_GC = "perfCustomGc"
 
-    val CUSTOM_KEYS = setOf(KEY_CPU, KEY_ADPF, KEY_THERMAL, KEY_GC)
     private val BASE_PROFILES = setOf(PROFILE_POWER_SAVING, PROFILE_BALANCED, PROFILE_HIGH, PROFILE_MAX, PROFILE_ULTRA)
     private val CPU_PROFILES = setOf(PROFILE_POWER_SAVING, PROFILE_BALANCED, PROFILE_HIGH, PROFILE_MAX, PROFILE_ULTRA)
     private val ADPF_PROFILES = BASE_PROFILES + "off"
-
-    fun isBaseProfile(value: String?): Boolean = value in BASE_PROFILES
 
     fun normalizeBase(value: String?): String = if (value in BASE_PROFILES) value!! else PROFILE_BALANCED
 
@@ -50,8 +47,8 @@ object PerfCustomConfig {
         else normalizeCpu(profile)
 
     fun effectiveAdpf(preferences: JSONObject, profile: String): String = when {
-        profile == PROFILE_CUSTOM -> normalizeAdpf(preferences.optString(KEY_ADPF, PROFILE_BALANCED))
         !preferences.optBoolean("adpfEnabled", true) -> "off"
+        profile == PROFILE_CUSTOM -> normalizeAdpf(preferences.optString(KEY_ADPF, PROFILE_BALANCED))
         else -> normalizeBase(profile)
     }
 
