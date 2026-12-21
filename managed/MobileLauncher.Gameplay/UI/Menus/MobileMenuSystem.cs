@@ -2662,8 +2662,7 @@ public partial class MobileMenuSystem : MobileSystem
 		if (icon == "EditorApply" && !UiTextureAssets.UseMobileTextures && !PcUiPalette.Active && !EditorPressed(bounds))
 			MobileMenuFrame.Draw(sb, Texture("EditorActionGreen"), bounds, Color.White, layout.Scale, 8);
 		else DrawEditorSurface(sb, bounds);
-		Texture2D buttonIcon = icon == "EditorMove" && PcUiPalette.Active ? MobileMenuFrame.MenuIcon("MobileMenu/EditorMove")
-			: UiTextureAssets.HasAsset($"MobileJoystick/Assets/MobileMenu/{icon}") ? Texture(icon) : ControlTexture(icon);
+		Texture2D buttonIcon = UiTextureAssets.HasAsset($"MobileJoystick/Assets/MobileMenu/{icon}") ? Texture(icon) : ControlTexture(icon);
 		if (buttonIcon != null) {
 			int size = Math.Max(20, (int)(28 * layout.Scale));
 			Rectangle iconBounds = new(bounds.X + (int)(10 * layout.Scale), bounds.Center.Y - size / 2, size, size);

@@ -99,7 +99,7 @@ internal static partial class MobileMenuFrame
 		DrawMenuPanel(batch, "CreationRow", row, Color.White * (pe ? .82f : 1f), scale, 12);
 		if (!pe) {
 			int size = Math.Max(1, (int)(26 * scale));
-			var glyph = MenuIcon(SettingGlyph(item.LabelKey));
+			var glyph = UiTextureAssets.Request(SettingGlyph(item.LabelKey)).Value;
 			batch.Draw(glyph, new Rectangle(row.X + (int)(11 * scale), row.Center.Y - size / 2, size, size), Color.White);
 		}
 		int left = pe ? 11 : 42;

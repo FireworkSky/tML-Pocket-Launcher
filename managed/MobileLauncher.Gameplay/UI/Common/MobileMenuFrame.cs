@@ -10,19 +10,6 @@ namespace MobileJoystick;
 // Draw the original pixel-art corners without stretching them into the edges.
 internal static partial class MobileMenuFrame
 {
-	// Some settings and editor commands share a name with a gameplay button.
-	// Resolve their menu variant once. Gameplay always requests the original path.
-	private static readonly Dictionary<string, string> PcMenuIcons = new(StringComparer.Ordinal);
-	internal static Texture2D MenuIcon(string path)
-	{
-		if (!PcUiPalette.Active) return UiTextureAssets.Request(path).Value;
-		if (!PcMenuIcons.TryGetValue(path, out string icon)) {
-			string variant = "MenuIcons/" + path;
-			PcMenuIcons[path] = icon = UiTextureAssets.HasAsset(variant) ? variant : path;
-		}
-		return UiTextureAssets.Request(icon).Value;
-	}
-
 	internal static Texture2D MenuTexture(string name)
 	{
 		Texture2D replacement = name switch {

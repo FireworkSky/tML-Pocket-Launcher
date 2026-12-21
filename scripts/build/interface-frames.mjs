@@ -38,6 +38,10 @@ function pcFrame(size,fill,rim='#18244a',width=2) {
 const pcHud={ChatPanel:'#202f60',EmoteHeader:'#4a65aa',EmotePanel:'#192448',EmoteSlot:'#344878',Toolbar:'#4590a3'};
 function pcSurface(group,key,size) {
   if(group==='MobileHud'&&pcHud[key])return pcFrame(size,pcHud[key]);
+  if(group==='MobileInventory'&&key==='SliderKnob'||(group==='MenuChrome'||group==='MobileMenu')&&key==='PlayerSliderKnob'){
+    const knob='M4 12C4 7.58 7.58 4 12 4C16.42 4 20 7.58 20 12C20 16.42 16.42 20 12 20C7.58 20 4 16.42 4 12Z';
+    return [[60,60],[24,24],[['svgPath',knob,null,'#b3152241',2.2],['svgPath',knob,'#eef5ff','#eef5ff',.8]]];
+  }
   if(group==='MobileInventory'&&key==='SliderTrack'||group==='MobileMenu'&&key==='EditorSliderTrack')
     return [size,size,[['svgPath','M4 8H174',null,'#101b37',6]]];
   if(group==='MobileInventory'&&(Object.hasOwn(pcSlots,key)||key==='ToolOutline')) {
