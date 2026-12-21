@@ -5,10 +5,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal class PackageInventory(private val paths: PackagePaths) {
-    fun installedVersions(catalog: TmlVersionCatalog): List<InstalledTmlVersion> =
+    private val statusCache = PackageStatusCache<PackageLayout>()
+
+    fun installedVersions(catalog: TmlVersionCatalog, cache: PackageStatusCache<PackageLayout>? = null): List<InstalledTmlVersion> =
         catalog.records
             .map { (id, record) ->
-                val layout = runCatching { versionLayout(id, record) }.getOrNull()
+                val layout = runCatching { versionLayout(id, record, cache) }.getOrNull()
                 InstalledTmlVersion(
                     id,
                     layout?.version ?: record.optString("version", "unknown version"),
@@ -21,14 +23,15 @@ internal class PackageInventory(private val paths: PackagePaths) {
                     .thenByDescending { it.version }
             )
 
-    /** Each package is validated once for all fields of this launcher snapshot. */
-    fun launcherStatus(state: JSONObject, versionId: String?, mobilePackages: List<MobilePackage>): JSONObject {
+    /** Only launcher snapshots may reuse validation results. Launch and recovery always validate in full. */
+    fun launcherStatus(state: JSONObject, versionId: String?, mobilePackages: List<MobilePackage>, useCache: Boolean = false): JSONObject {
+        val cache = if (useCache) statusCache.apply { begin(state.optString("_transaction")) } else null
         val catalog = TmlVersionCatalog(state)
-        val versions = installedVersions(catalog)
+        val versions = installedVersions(catalog, cache)
         val selectedId = versionId ?: catalog.activeId
         val tml = versions.firstOrNull { it.id == selectedId && it.available }
         val source = sourceFrom(state)
-        val editions = installedTerraria(state)
+        val editions = installedTerraria(state, cache)
         val terraria = editions[source]
         val useMobile = source == TerrariaSource.ANDROID || TerrariaSource.entries.none { terrariaPackage(state, it) != null }
         val mobileRecord = mobileRecord(state)
@@ -63,30 +66,35 @@ internal class PackageInventory(private val paths: PackagePaths) {
             .put("ready", compatible)
     }
 
-    fun installedTerraria(state: JSONObject): Map<TerrariaSource, PackageLayout> =
+    fun installedTerraria(state: JSONObject, cache: PackageStatusCache<PackageLayout>? = null): Map<TerrariaSource, PackageLayout> =
         TerrariaSource.entries.mapNotNull { source ->
             val kind = terrariaPackage(state, source) ?: return@mapNotNull null
-            runCatching { installedLayout(kind, state) }.getOrNull()?.let { source to it }
+            runCatching { installedLayout(kind, state, cache) }.getOrNull()?.let { source to it }
         }.toMap()
 
-    fun installedLayout(kind: PackageKind, state: JSONObject): PackageLayout? {
+    fun installedLayout(kind: PackageKind, state: JSONObject, cache: PackageStatusCache<PackageLayout>? = null): PackageLayout? {
         if (kind == PackageKind.TMODLOADER) {
             val catalog = TmlVersionCatalog(state)
             val id = catalog.activeId ?: return null
-            return versionLayout(id, catalog.requireRecord(id))
+            return versionLayout(id, catalog.requireRecord(id), cache)
         }
         val record = state.optJSONObject(kind.name) ?: return null
-        return recordedLayout(kind, paths.packageDirectory(kind), record)
+        return recordedLayout(kind, paths.packageDirectory(kind), record, cache)
     }
 
-    fun versionLayout(id: String, record: JSONObject) =
-        recordedLayout(PackageKind.TMODLOADER, paths.packageDirectory(PackageKind.TMODLOADER, id), record)
+    fun versionLayout(id: String, record: JSONObject, cache: PackageStatusCache<PackageLayout>? = null) =
+        recordedLayout(PackageKind.TMODLOADER, paths.packageDirectory(PackageKind.TMODLOADER, id), record, cache)
 
-    private fun recordedLayout(kind: PackageKind, directory: File, record: JSONObject): PackageLayout? {
+    private fun recordedLayout(kind: PackageKind, directory: File, record: JSONObject, cache: PackageStatusCache<PackageLayout>?): PackageLayout? {
         rejectLink(paths.filesDir)
         rejectLink(paths.gamesDir)
         rejectLink(directory)
-        val layout = validatePackage(kind, directory)
+        val layout = try {
+            cache?.get(directory) { validatePackage(kind, directory, it) } ?: validatePackage(kind, directory)
+        } catch (failure: Exception) {
+            statusCache.invalidate(directory)
+            throw failure
+        }
         if (
             relative(directory, layout.root) != record.getString("root") ||
                 relative(directory, layout.content) != record.getString("content")

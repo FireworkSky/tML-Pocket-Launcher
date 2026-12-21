@@ -5,7 +5,7 @@ import java.io.IOException
 
 internal data class PackageLayout(val root: File, val content: File, val version: String)
 
-internal fun validatePackage(kind: PackageKind, directory: File): PackageLayout {
+internal fun validatePackage(kind: PackageKind, directory: File, inputs: PackageStatusCache.Inputs? = null): PackageLayout {
     if (!directory.isDirectory) throw IOException("Package directory is missing")
     // Metadata and archive contents cannot nominate paths outside the package.
     val files =
@@ -13,17 +13,19 @@ internal fun validatePackage(kind: PackageKind, directory: File): PackageLayout 
             .walkTopDown()
             .onEnter {
                 rejectLink(it)
+                inputs?.watch(it)
                 true
             }
             .toList()
     files.forEach { rejectLink(it) }
+    inputs?.watchPackageFiles(files)
     if (kind != PackageKind.TMODLOADER) {
         val contents =
-            files.filter { it.isDirectory && it.name == "Content" && validContent(it) }
+            files.filter { it.isDirectory && it.name == "Content" && validContent(it, inputs) }
         val content =
             when {
                 contents.size == 1 -> contents.single()
-                contents.isEmpty() && validContent(directory) -> directory
+                contents.isEmpty() && validContent(directory, inputs) -> directory
                 else ->
                     throw IOException(
                         "Terraria ZIP must contain one Content directory with Images resources"
@@ -124,17 +126,21 @@ internal fun validatePackage(kind: PackageKind, directory: File): PackageLayout 
             }
     if (!foundFna) throw IOException("tModLoader managed FNA.dll is missing")
     val content = File(root, "Content")
-    if (!content.isDirectory || content.walkTopDown().none { it.isFile && it.length() > 0 }) {
+    val resource = content.walkTopDown().firstOrNull { it.isFile && it.length() > 0 }
+    if (!content.isDirectory || resource == null) {
         throw IOException("tModLoader Content resources are missing")
     }
+    inputs?.watch(resource)
     return PackageLayout(root, content, PackageVersionReader.tml(assemblies.single(), detectedVersion))
 }
 
-private fun validContent(directory: File) =
+private fun validContent(directory: File, inputs: PackageStatusCache.Inputs?) =
     File(directory, "Images").let { images ->
         images.isDirectory &&
             images.walkTopDown().any {
-                it.isFile && it.extension.equals("xnb", true) && it.length() > 0
+                if (!it.isFile || !it.extension.equals("xnb", true)) return@any false
+                inputs?.watch(it)
+                it.length() > 0
             }
     }
 

@@ -74,6 +74,7 @@ internal object RustSettingsPacker {
         SearchHit("Storage", "Reset game settings", "If menu buttons light up but don't respond, try resetting input first.", "reset controls keybinds input mouse profiles.json config.json"),
         SearchHit("Storage", "Game & User Data", "View the locations of game assets, saves, and mods.", "paths directory root userdata mods", flag = "paths"),
         SearchHit("About", "About the Launcher", "Updates, diagnostic logs, community links, and open-source licenses", "about version update logs license qq discord github"),
+        SearchHit("Performance and runtime", "Settings preset", "Export or import performance and rendering settings", "import export settings preset json performance rendering dotnet angle low mid high custom"),
     )
 
     private data class PanelOut(
@@ -340,6 +341,43 @@ internal object RustSettingsPacker {
                 presets = resPresets,
             ),
         )
+        val decoupled = p.optBoolean("decoupledWorldScale", false)
+        dispPanel.blocks.add(
+            BlockOut.ToggleRow(
+                ui.t("Keep UI sharp (scale world only)"),
+                ui.t("Menus, chat and HUD use native resolution at 100%. Lower values reduce GPU load and zoom out. The world uses the resolution above."),
+                decoupled,
+                action = "pref.bool:decoupledWorldScale=${if (decoupled) 0 else 1}",
+            ),
+        )
+        if (decoupled) {
+            val uiPct = p.optInt("uiResolutionPercent", 100).coerceIn(25, 100)
+            val uiPresets = listOf(25, 50, 75, 100).map { v ->
+                ChipOut("$v%", "pref.int:uiResolutionPercent=$v", uiPct == v)
+            }
+            dispPanel.blocks.add(
+                BlockOut.SliderBlock(
+                    id = 107,
+                    title = ui.t("UI resolution"),
+                    value = uiPct,
+                    min = 25,
+                    max = 100,
+                    step = 5,
+                    valueText = "$uiPct%",
+                    unit = "%",
+                    actionPrefix = "slider:uires",
+                    presets = uiPresets,
+                ),
+            )
+        }
+        val drs = p.optBoolean("dynamicResolutionScale", false)
+        dispPanel.blocks.add(
+            BlockOut.ToggleRow(
+                ui.t("Dynamic resolution scaling (experimental, world only)"),
+                checked = drs,
+                action = "pref.bool:dynamicResolutionScale=${if (drs) 0 else 1}",
+            ),
+        )
         val filters = linkedMapOf("smooth" to "Smooth (Bilinear)", "crisp" to "Crisp Pixels (Nearest)")
         if (engine == Fna3dVersion.CURRENT && (renderer == "native" || renderer == "vulkan" || isAngle)) {
             filters["cas"] = "CAS Sharpen (Crisp Details)"
@@ -362,7 +400,15 @@ internal object RustSettingsPacker {
 
         val plugins = ui.state.optJSONArray("rendererPlugins").objects()
         val rendererChips = renderers.map { (id, lbl) -> ChipOut(ui.t(lbl), "pref.set:rendererPlugin=$id", renderer == id) }
-        dispPanel.blocks.add(BlockOut.ChipsRow(title = ui.t("Rendering Mode"), chips = rendererChips))
+        val selectedVulkanDriver = p.optString("vulkanDriver", "system")
+        val hasSystemVulkan13 = android.os.Build.VERSION.SDK_INT >= 33 &&
+            context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, 0x00403000)
+        val dxvkWarning = if (dxvk && selectedVulkanDriver == "system" && !hasSystemVulkan13) {
+            ui.t("DXVK requires Vulkan 1.3. This device will use OpenGL ES 3 instead. Adreno users can switch to Turnip.")
+        } else {
+            ""
+        }
+        dispPanel.blocks.add(BlockOut.ChipsRow(title = ui.t("Rendering Mode"), warning = dxvkWarning, chips = rendererChips))
         if (plugins.isNotEmpty()) {
             dispPanel.blocks.add(
                 BlockOut.ActionRow(
@@ -400,7 +446,7 @@ internal object RustSettingsPacker {
             val gles = p.optBoolean("glesDiscardTargets", false)
             driversPanel.blocks.add(BlockOut.ToggleRow(ui.t("GLES offscreen rendering optimization (experimental)"), checked = gles, action = "pref.bool:glesDiscardTargets=${if (gles) 0 else 1}"))
         }
-        if (renderer == "vulkan" || dxvk) {
+        if (renderer == "vulkan" || dxvk || isAngle) {
             val compat = ui.state.optBoolean("customVulkanSupported")
             val drivers = linkedMapOf("system" to ui.t("System driver (default)"))
             if (compat) drivers["turnip"] = ui.t("Turnip (experimental, Adreno only)")
@@ -688,6 +734,17 @@ internal object RustSettingsPacker {
                 background, action = "pref.bool:backgroundModLoading=${if (background) 0 else 1}",
             ))
         }
+        val presetBusy = ui.state.optBoolean("busy")
+        memPanel.blocks.add(
+            BlockOut.ActionRow(
+                title = ui.t("Settings preset"),
+                detail = ui.t("Export or import performance and rendering settings."),
+                buttons = listOf(
+                    BtnOut(ui.t("Export"), "settings.exportPreset", enabled = !presetBusy),
+                    BtnOut(ui.t("Import"), "settings.importPreset", enabled = !presetBusy),
+                ),
+            ),
+        )
         out.add(memPanel)
 
         // --- Panel 4: Advanced & Power-User Settings (Collapsed by default for normal users!) ---

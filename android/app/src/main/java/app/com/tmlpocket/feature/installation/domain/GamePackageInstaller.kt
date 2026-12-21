@@ -148,8 +148,8 @@ internal class GamePackageInstaller(filesDir: File, private val zipReader: Packa
     fun installedVersions(): List<InstalledTmlVersion> =
         synchronized(installLock) { inventory.installedVersions(TmlVersionCatalog(transactions.readState())) }
 
-    internal fun launcherStatus(versionId: String?, mobilePackages: List<MobilePackage>): JSONObject =
-        synchronized(installLock) { inventory.launcherStatus(transactions.readState(), versionId, mobilePackages) }
+    internal fun launcherStatus(versionId: String?, mobilePackages: List<MobilePackage>, useCache: Boolean = false): JSONObject =
+        synchronized(installLock) { inventory.launcherStatus(transactions.readState(), versionId, mobilePackages, useCache) }
 
     fun selectVersion(id: String) =
         synchronized(installLock) {

@@ -76,4 +76,5 @@
     <string name="render_report_mods_enabled">Моды, включённые при запуске: %1$s</string>
     <string name="render_report_mods_observed">Моды, добавившие контент: %1$s</string>
     <string name="render_report_frames">Время вывода кадров (среднее, 95-й процентиль и максимум в мс)</string>
+    <string name="app_name_preview">Предварительная версия tML Pocket</string>
 </resources>

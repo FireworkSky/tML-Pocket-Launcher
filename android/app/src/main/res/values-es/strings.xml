@@ -76,4 +76,5 @@
     <string name="render_report_mods_enabled">Mods activados al iniciar: %1$s</string>
     <string name="render_report_mods_observed">Mods que añadieron contenido: %1$s</string>
     <string name="render_report_frames">Tiempos de los fotogramas mostrados (media, percentil 95 y máximo en ms)</string>
+    <string name="app_name_preview">tML Pocket Preliminar</string>
 </resources>

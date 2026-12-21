@@ -317,12 +317,376 @@ impl DrawList {
 
 #[repr(C)]
 #[derive(Copy, Clone)]
-struct UiVertex {
+pub(crate) struct UiVertex {
     pos: [f32; 2],
     uv: [f32; 2],
     color: [f32; 4],
     rect: [f32; 4],
     params: [f32; 4],
+}
+
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct UiBatch {
+    pub start_vert: usize,
+    pub vert_count: usize,
+    pub tex: GLuint,
+    pub uses_border: bool,
+    pub border: Rgba,
+    pub uses_grad: bool,
+    pub g0: Rgba,
+    pub g1: Rgba,
+    pub g2: Rgba,
+}
+
+#[derive(Copy, Clone, Debug)]
+pub(crate) enum RenderCmd {
+    PushScissor(Rect),
+    PopScissor,
+    Glass(GlassSpec),
+    UiBatch(UiBatch),
+}
+
+#[inline]
+fn rgba_eq(a: Rgba, b: Rgba) -> bool {
+    a.0.to_bits() == b.0.to_bits()
+        && a.1.to_bits() == b.1.to_bits()
+        && a.2.to_bits() == b.2.to_bits()
+        && a.3.to_bits() == b.3.to_bits()
+}
+
+pub(crate) fn build_ui_render_cmds(
+    ops: &[DrawOp],
+    atlas: &TextureAtlas,
+    verts: &mut Vec<UiVertex>,
+    cmds: &mut Vec<RenderCmd>,
+) {
+    verts.clear();
+    cmds.clear();
+    let mut open_batch: Option<UiBatch> = None;
+
+    let flush = |open: &mut Option<UiBatch>, out_cmds: &mut Vec<RenderCmd>| {
+        if let Some(b) = open.take() {
+            if b.vert_count > 0 {
+                out_cmds.push(RenderCmd::UiBatch(b));
+            }
+        }
+    };
+
+    #[allow(clippy::too_many_arguments)]
+    let push_quad = |open: &mut Option<UiBatch>,
+                     out_verts: &mut Vec<UiVertex>,
+                     out_cmds: &mut Vec<RenderCmd>,
+                     rect: Rect,
+                     uv: [f32; 4],
+                     color: Rgba,
+                     mode: f32,
+                     radius: f32,
+                     border_w: f32,
+                     power: f32,
+                     tex: GLuint,
+                     uses_border: bool,
+                     border: Rgba,
+                     uses_grad: bool,
+                     g0: Rgba,
+                     g1: Rgba,
+                     g2: Rgba| {
+        if rect.w <= 0.0 || rect.h <= 0.0 {
+            return;
+        }
+        let can_merge = if let Some(b) = open.as_ref() {
+            let tex_ok = b.tex == 0 || tex == 0 || b.tex == tex;
+            let border_ok = !uses_border || !b.uses_border || rgba_eq(b.border, border);
+            let grad_ok = !uses_grad
+                || !b.uses_grad
+                || (rgba_eq(b.g0, g0) && rgba_eq(b.g1, g1) && rgba_eq(b.g2, g2));
+            tex_ok && border_ok && grad_ok
+        } else {
+            false
+        };
+
+        if !can_merge {
+            if let Some(b) = open.take() {
+                if b.vert_count > 0 {
+                    out_cmds.push(RenderCmd::UiBatch(b));
+                }
+            }
+            *open = Some(UiBatch {
+                start_vert: out_verts.len(),
+                vert_count: 0,
+                tex,
+                uses_border,
+                border,
+                uses_grad,
+                g0,
+                g1,
+                g2,
+            });
+        } else if let Some(b) = open.as_mut() {
+            if b.tex == 0 && tex != 0 {
+                b.tex = tex;
+            }
+            if !b.uses_border && uses_border {
+                b.uses_border = true;
+                b.border = border;
+            }
+            if !b.uses_grad && uses_grad {
+                b.uses_grad = true;
+                b.g0 = g0;
+                b.g1 = g1;
+                b.g2 = g2;
+            }
+        }
+
+        let cx = rect.x + rect.w * 0.5;
+        let cy = rect.y + rect.h * 0.5;
+        let hw = rect.w * 0.5;
+        let hh = rect.h * 0.5;
+        let rvec = [cx, cy, hw, hh];
+        let pvec = [mode, radius, border_w, power];
+        let cvec = color.to_array();
+        let x0 = rect.x;
+        let y0 = rect.y;
+        let x1 = rect.right();
+        let y1 = rect.bottom();
+
+        out_verts.extend_from_slice(&[
+            UiVertex { pos: [x0, y0], uv: [uv[0], uv[1]], color: cvec, rect: rvec, params: pvec },
+            UiVertex { pos: [x1, y0], uv: [uv[2], uv[1]], color: cvec, rect: rvec, params: pvec },
+            UiVertex { pos: [x0, y1], uv: [uv[0], uv[3]], color: cvec, rect: rvec, params: pvec },
+            UiVertex { pos: [x1, y0], uv: [uv[2], uv[1]], color: cvec, rect: rvec, params: pvec },
+            UiVertex { pos: [x1, y1], uv: [uv[2], uv[3]], color: cvec, rect: rvec, params: pvec },
+            UiVertex { pos: [x0, y1], uv: [uv[0], uv[3]], color: cvec, rect: rvec, params: pvec },
+        ]);
+        if let Some(b) = open.as_mut() {
+            b.vert_count += 6;
+        }
+    };
+
+    for op in ops {
+        match *op {
+            DrawOp::PushScissor(r) => {
+                flush(&mut open_batch, cmds);
+                cmds.push(RenderCmd::PushScissor(r));
+            }
+            DrawOp::PopScissor => {
+                flush(&mut open_batch, cmds);
+                cmds.push(RenderCmd::PopScissor);
+            }
+            DrawOp::Glass(spec) => {
+                flush(&mut open_batch, cmds);
+                cmds.push(RenderCmd::Glass(spec));
+            }
+            DrawOp::SdfRect {
+                rect,
+                radius,
+                power,
+                fill,
+                border,
+                border_w,
+            } => {
+                push_quad(
+                    &mut open_batch,
+                    verts,
+                    cmds,
+                    rect,
+                    [0.0, 0.0, 1.0, 1.0],
+                    fill,
+                    0.0,
+                    radius,
+                    border_w,
+                    power,
+                    0,
+                    border_w > 0.01,
+                    border,
+                    false,
+                    Rgba::TRANSPARENT,
+                    Rgba::TRANSPARENT,
+                    Rgba::TRANSPARENT,
+                );
+            }
+            DrawOp::Gradient3 {
+                rect,
+                radius,
+                c0,
+                c1,
+                c2,
+                alpha,
+            } => {
+                push_quad(
+                    &mut open_batch,
+                    verts,
+                    cmds,
+                    rect,
+                    [0.0, 0.0, 1.0, 1.0],
+                    Rgba(1.0, 1.0, 1.0, alpha),
+                    3.0,
+                    radius,
+                    0.0,
+                    2.0,
+                    0,
+                    false,
+                    Rgba::TRANSPARENT,
+                    true,
+                    c0,
+                    c1,
+                    c2,
+                );
+            }
+            DrawOp::SplitGradient {
+                rect,
+                intro,
+                radius,
+                start,
+                end,
+                background,
+            } => {
+                push_quad(
+                    &mut open_batch,
+                    verts,
+                    cmds,
+                    rect,
+                    [0.0, 0.0, 1.0, 1.0],
+                    Rgba::WHITE,
+                    5.0,
+                    radius,
+                    0.0,
+                    2.0,
+                    0,
+                    true,
+                    Rgba(intro.x, intro.y, intro.w, intro.h),
+                    true,
+                    start,
+                    end,
+                    background,
+                );
+            }
+            DrawOp::VerticalScrim {
+                rect,
+                radius,
+                power,
+                top,
+                bottom,
+            } => {
+                push_quad(
+                    &mut open_batch,
+                    verts,
+                    cmds,
+                    rect,
+                    [0.0, 0.0, 1.0, 1.0],
+                    Rgba::WHITE,
+                    4.0,
+                    radius,
+                    0.0,
+                    power,
+                    0,
+                    false,
+                    Rgba::TRANSPARENT,
+                    true,
+                    top,
+                    bottom,
+                    bottom,
+                );
+            }
+            DrawOp::Icon {
+                rect,
+                icon_id,
+                tint,
+                radius,
+                power,
+                crop_cover,
+            } => {
+                let slot = atlas.icons.get(icon_id as usize).copied().unwrap_or_default();
+                if slot.tex != 0 {
+                    let uv = compute_uv(slot.width, slot.height, rect, crop_cover);
+                    push_quad(
+                        &mut open_batch,
+                        verts,
+                        cmds,
+                        rect,
+                        uv,
+                        tint,
+                        1.0,
+                        radius,
+                        0.0,
+                        power,
+                        slot.tex,
+                        false,
+                        Rgba::TRANSPARENT,
+                        false,
+                        Rgba::TRANSPARENT,
+                        Rgba::TRANSPARENT,
+                        Rgba::TRANSPARENT,
+                    );
+                }
+            }
+            DrawOp::Thumb {
+                rect,
+                thumb_id,
+                uv,
+                tint,
+                radius,
+                power,
+                crop_cover,
+            } => {
+                if let Some(&slot) = atlas.thumbs.get(&thumb_id) {
+                    if slot.tex != 0 {
+                        let uv = uv.unwrap_or_else(|| compute_uv(slot.width, slot.height, rect, crop_cover));
+                        push_quad(
+                            &mut open_batch,
+                            verts,
+                            cmds,
+                            rect,
+                            uv,
+                            tint,
+                            1.0,
+                            radius,
+                            0.0,
+                            power,
+                            slot.tex,
+                            false,
+                            Rgba::TRANSPARENT,
+                            false,
+                            Rgba::TRANSPARENT,
+                            Rgba::TRANSPARENT,
+                            Rgba::TRANSPARENT,
+                        );
+                    }
+                }
+            }
+            DrawOp::Text {
+                rect,
+                u0,
+                v0,
+                u1,
+                v1,
+                color,
+            } => {
+                if atlas.text_tex != 0 {
+                    push_quad(
+                        &mut open_batch,
+                        verts,
+                        cmds,
+                        rect,
+                        [u0, v0, u1, v1],
+                        color,
+                        2.0,
+                        0.0,
+                        0.0,
+                        2.0,
+                        atlas.text_tex,
+                        false,
+                        Rgba::TRANSPARENT,
+                        false,
+                        Rgba::TRANSPARENT,
+                        Rgba::TRANSPARENT,
+                        Rgba::TRANSPARENT,
+                    );
+                }
+            }
+        }
+    }
+
+    flush(&mut open_batch, cmds);
 }
 
 #[cfg(target_os = "android")]
@@ -430,6 +794,12 @@ pub struct GlRenderer {
     #[cfg(target_os = "android")]
     ui_vbo: GLuint,
     #[cfg(target_os = "android")]
+    ui_vbo_cap_verts: usize,
+    #[cfg(target_os = "android")]
+    ui_verts: Vec<UiVertex>,
+    #[cfg(target_os = "android")]
+    render_cmds: Vec<RenderCmd>,
+    #[cfg(target_os = "android")]
     backdrop_prog: Option<BackdropProgram>,
     #[cfg(target_os = "android")]
     wallpaper_prog: Option<WallpaperProgram>,
@@ -475,6 +845,12 @@ impl GlRenderer {
             #[cfg(target_os = "android")]
             ui_vbo: 0,
             #[cfg(target_os = "android")]
+            ui_vbo_cap_verts: 0,
+            #[cfg(target_os = "android")]
+            ui_verts: Vec::with_capacity(1024),
+            #[cfg(target_os = "android")]
+            render_cmds: Vec::with_capacity(128),
+            #[cfg(target_os = "android")]
             backdrop_prog: None,
             #[cfg(target_os = "android")]
             wallpaper_prog: None,
@@ -511,17 +887,27 @@ impl GlRenderer {
         if window.is_null() {
             return true;
         }
+        if !self.attach_window(window, atlas) {
+            self.destroy_surface_only();
+            ANativeWindow_release(window);
+            return false;
+        }
         self.window = window;
+        true
+    }
 
+    #[cfg(target_os = "android")]
+    unsafe fn attach_window(&mut self, window: *mut c_void, atlas: &mut TextureAtlas) -> bool {
         if self.display == EGL_NO_DISPLAY {
-            self.display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-            if self.display == EGL_NO_DISPLAY {
+            // Commit the EGL handles together. A failed attach must be retryable.
+            let display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+            if display == EGL_NO_DISPLAY {
                 log_msg(ANDROID_LOG_ERROR, "eglGetDisplay failed");
                 return false;
             }
             let mut maj = 0;
             let mut min = 0;
-            if eglInitialize(self.display, &mut maj, &mut min) == EGL_FALSE {
+            if eglInitialize(display, &mut maj, &mut min) == EGL_FALSE {
                 log_msg(ANDROID_LOG_ERROR, "eglInitialize failed");
                 return false;
             }
@@ -543,18 +929,24 @@ impl GlRenderer {
                 EGL_NONE,
             ];
             let mut num = 0;
-            if eglChooseConfig(self.display, attribs.as_ptr(), &mut self.config, 1, &mut num) == EGL_FALSE
-                || num < 1
+            let mut config = core::ptr::null_mut();
+            if eglChooseConfig(display, attribs.as_ptr(), &mut config, 1, &mut num) == EGL_FALSE
+                || num < 1 || config.is_null()
             {
+                eglTerminate(display);
                 log_msg(ANDROID_LOG_ERROR, "eglChooseConfig ES3 failed");
                 return false;
             }
             let ctx_attribs: [EGLint; 3] = [EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE];
-            self.context = eglCreateContext(self.display, self.config, EGL_NO_CONTEXT, ctx_attribs.as_ptr());
-            if self.context == EGL_NO_CONTEXT {
+            let context = eglCreateContext(display, config, EGL_NO_CONTEXT, ctx_attribs.as_ptr());
+            if context == EGL_NO_CONTEXT {
+                eglTerminate(display);
                 log_msg(ANDROID_LOG_ERROR, "eglCreateContext ES3 failed");
                 return false;
             }
+            self.display = display;
+            self.config = config;
+            self.context = context;
         }
 
         self.surface = eglCreateWindowSurface(self.display, self.config, window, core::ptr::null());
@@ -570,17 +962,21 @@ impl GlRenderer {
 
         let mut w = 0;
         let mut h = 0;
-        eglQuerySurface(self.display, self.surface, EGL_WIDTH, &mut w);
-        eglQuerySurface(self.display, self.surface, EGL_HEIGHT, &mut h);
+        if eglQuerySurface(self.display, self.surface, EGL_WIDTH, &mut w) == EGL_FALSE
+            || eglQuerySurface(self.display, self.surface, EGL_HEIGHT, &mut h) == EGL_FALSE
+        {
+            log_msg(ANDROID_LOG_ERROR, "eglQuerySurface failed");
+            return false;
+        }
+
+        if self.backdrop_prog.is_none() && !self.init_gl_objects() {
+            // Roll back while the new surface's context is still current.
+            self.destroy_gl_objects();
+            log_msg(ANDROID_LOG_ERROR, "init_gl_objects failed");
+            return false;
+        }
         self.width = w;
         self.height = h;
-
-        if self.backdrop_prog.is_none() {
-            if !self.init_gl_objects() {
-                log_msg(ANDROID_LOG_ERROR, "init_gl_objects failed");
-                return false;
-            }
-        }
         atlas.init_gl();
         self.ensure_backdrop_fbo(w, h);
         log_msg(ANDROID_LOG_INFO, "Rust OpenGL ES 3.0 Liquid Glass UI surface ready");
@@ -595,9 +991,6 @@ impl GlRenderer {
     #[cfg(target_os = "android")]
     unsafe fn init_gl_objects(&mut self) -> bool {
         let Some(bp) = compile_program(shaders::FULLSCREEN_VS, shaders::BACKDROP_FS) else { return false };
-        let Some(blp) = compile_program(shaders::FULLSCREEN_VS, shaders::BLIT_FS) else { return false };
-        let Some(gp) = compile_program(shaders::GLASS_VS, shaders::GLASS_FS) else { return false };
-        let Some(up) = compile_program(shaders::UI_VS, shaders::UI_FS) else { return false };
 
         self.backdrop_prog = Some(BackdropProgram {
             prog: bp,
@@ -607,10 +1000,14 @@ impl GlRenderer {
             u_orb_centers: loc(bp, b"uOrbCenters\0"),
             u_orb_colors: loc(bp, b"uOrbColors\0"),
         });
+
+        let Some(blp) = compile_program(shaders::FULLSCREEN_VS, shaders::BLIT_FS) else { return false };
         self.blit_prog = Some(BlitProgram {
             prog: blp,
             u_tex: loc(blp, b"uTex\0"),
         });
+
+        let Some(gp) = compile_program(shaders::GLASS_VS, shaders::GLASS_FS) else { return false };
         self.glass_prog = Some(GlassProgram {
             prog: gp,
             u_backdrop: loc(gp, b"uBackdrop\0"),
@@ -635,6 +1032,8 @@ impl GlRenderer {
             u_flat_border: loc(gp, b"uFlatBorder\0"),
             u_flat_border_w: loc(gp, b"uFlatBorderWidth\0"),
         });
+
+        let Some(up) = compile_program(shaders::UI_VS, shaders::UI_FS) else { return false };
         self.ui_prog = Some(UiProgram {
             prog: up,
             u_viewport: loc(up, b"uViewport\0"),
@@ -648,10 +1047,15 @@ impl GlRenderer {
         glGenVertexArrays(1, &mut self.empty_vao);
         glGenVertexArrays(1, &mut self.ui_vao);
         glGenBuffers(1, &mut self.ui_vbo);
+        if self.empty_vao == 0 || self.ui_vao == 0 || self.ui_vbo == 0 {
+            return false;
+        }
         glBindVertexArray(self.ui_vao);
         glBindBuffer(GL_ARRAY_BUFFER, self.ui_vbo);
         let stride = core::mem::size_of::<UiVertex>() as GLsizei;
-        glBufferData(GL_ARRAY_BUFFER, (stride as isize) * 6, core::ptr::null(), GL_STREAM_DRAW);
+        let initial_verts: usize = 512 * 6;
+        glBufferData(GL_ARRAY_BUFFER, (stride as isize) * (initial_verts as isize), core::ptr::null(), GL_STREAM_DRAW);
+        self.ui_vbo_cap_verts = initial_verts;
         glEnableVertexAttribArray(0);
         glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, 0 as *const c_void);
         glEnableVertexAttribArray(1);
@@ -758,7 +1162,41 @@ impl GlRenderer {
     }
 
     #[cfg(target_os = "android")]
+    unsafe fn destroy_gl_objects(&mut self) {
+        if self.empty_vao != 0 {
+            glDeleteVertexArrays(1, &self.empty_vao);
+        }
+        if self.ui_vao != 0 {
+            glDeleteVertexArrays(1, &self.ui_vao);
+        }
+        if self.ui_vbo != 0 {
+            glDeleteBuffers(1, &self.ui_vbo);
+        }
+        if let Some(p) = self.backdrop_prog.take() {
+            glDeleteProgram(p.prog);
+        }
+        if let Some(p) = self.wallpaper_prog.take() {
+            glDeleteProgram(p.prog);
+        }
+        if let Some(p) = self.blit_prog.take() {
+            glDeleteProgram(p.prog);
+        }
+        if let Some(p) = self.glass_prog.take() {
+            glDeleteProgram(p.prog);
+        }
+        if let Some(p) = self.ui_prog.take() {
+            glDeleteProgram(p.prog);
+        }
+        self.empty_vao = 0;
+        self.ui_vao = 0;
+        self.ui_vbo = 0;
+        self.ui_vbo_cap_verts = 0;
+    }
+
+    #[cfg(target_os = "android")]
     unsafe fn destroy_surface_only(&mut self) {
+        self.width = 0;
+        self.height = 0;
         if self.display != EGL_NO_DISPLAY {
             eglMakeCurrent(self.display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
             if self.surface != EGL_NO_SURFACE {
@@ -780,30 +1218,7 @@ impl GlRenderer {
                 if self.backdrop_tex != 0 {
                     glDeleteTextures(1, &self.backdrop_tex);
                 }
-                if self.empty_vao != 0 {
-                    glDeleteVertexArrays(1, &self.empty_vao);
-                }
-                if self.ui_vao != 0 {
-                    glDeleteVertexArrays(1, &self.ui_vao);
-                }
-                if self.ui_vbo != 0 {
-                    glDeleteBuffers(1, &self.ui_vbo);
-                }
-                if let Some(p) = self.backdrop_prog.take() {
-                    glDeleteProgram(p.prog);
-                }
-                if let Some(p) = self.wallpaper_prog.take() {
-                    glDeleteProgram(p.prog);
-                }
-                if let Some(p) = self.blit_prog.take() {
-                    glDeleteProgram(p.prog);
-                }
-                if let Some(p) = self.glass_prog.take() {
-                    glDeleteProgram(p.prog);
-                }
-                if let Some(p) = self.ui_prog.take() {
-                    glDeleteProgram(p.prog);
-                }
+                self.destroy_gl_objects();
             }
             self.destroy_surface_only();
             eglDestroyContext(self.display, self.context);
@@ -951,11 +1366,33 @@ impl GlRenderer {
         };
         let skin_mode = if state.skin == Skin::Liquid { 0 } else { 1 };
 
-        let mut scissor_stack: Vec<Rect> = Vec::with_capacity(8);
+        build_ui_render_cmds(&list.ops, atlas, &mut self.ui_verts, &mut self.render_cmds);
 
-        for op in &list.ops {
-            match *op {
-                DrawOp::PushScissor(r) => {
+        // Orphan and upload the entire frame's batched UI vertices in a single VBO transfer.
+        if !self.ui_verts.is_empty() {
+            let needed = self.ui_verts.len();
+            if needed > self.ui_vbo_cap_verts {
+                self.ui_vbo_cap_verts = needed.next_power_of_two().max(512 * 6);
+            }
+            let cap_bytes = (self.ui_vbo_cap_verts * core::mem::size_of::<UiVertex>()) as GLsizeiptr;
+            let used_bytes = (needed * core::mem::size_of::<UiVertex>()) as GLsizeiptr;
+            glBindBuffer(GL_ARRAY_BUFFER, self.ui_vbo);
+            glBufferData(GL_ARRAY_BUFFER, cap_bytes, core::ptr::null(), GL_STREAM_DRAW);
+            glBufferSubData(
+                GL_ARRAY_BUFFER,
+                0,
+                used_bytes,
+                self.ui_verts.as_ptr() as *const c_void,
+            );
+        }
+
+        let mut scissor_stack: Vec<Rect> = Vec::with_capacity(8);
+        let mut active_prog: u8 = 0; // 1 = glass, 2 = ui
+        let mut bound_ui_tex: GLuint = 0;
+
+        for cmd in &self.render_cmds {
+            match *cmd {
+                RenderCmd::PushScissor(r) => {
                     let clipped = if let Some(prev) = scissor_stack.last().copied() {
                         let x0 = prev.x.max(r.x);
                         let y0 = prev.y.max(r.y);
@@ -968,7 +1405,7 @@ impl GlRenderer {
                     scissor_stack.push(clipped);
                     apply_scissor(clipped, self.height);
                 }
-                DrawOp::PopScissor => {
+                RenderCmd::PopScissor => {
                     scissor_stack.pop();
                     if let Some(&top) = scissor_stack.last() {
                         apply_scissor(top, self.height);
@@ -976,25 +1413,32 @@ impl GlRenderer {
                         glDisable(GL_SCISSOR_TEST);
                     }
                 }
-                DrawOp::Glass(spec) => {
+                RenderCmd::Glass(spec) => {
                     if let Some(gp) = &self.glass_prog {
-                        glUseProgram(gp.prog);
-                        glActiveTexture(GL_TEXTURE0);
-                        glBindTexture(GL_TEXTURE_2D, self.backdrop_tex);
-                        glUniform1i(gp.u_backdrop, 0);
-                        glUniform2f(gp.u_viewport, vw, vh);
+                        if active_prog != 1 {
+                            glUseProgram(gp.prog);
+                            glActiveTexture(GL_TEXTURE0);
+                            glBindTexture(GL_TEXTURE_2D, self.backdrop_tex);
+                            glUniform1i(gp.u_backdrop, 0);
+                            glUniform2f(gp.u_viewport, vw, vh);
+                            glUniform1f(gp.u_pad, 2.0 * self.density);
+                            glUniform1f(gp.u_density, self.density);
+                            glUniform1f(gp.u_is_clear, if state.liquid_clear { 1.0 } else { 0.0 });
+                            glUniform1f(gp.u_is_dark, if state.dark { 1.0 } else { 0.0 });
+                            glUniform1f(gp.u_blur_scale, blur_scale);
+                            glUniform1f(gp.u_highlight_scale, highlight_scale);
+                            glUniform1f(gp.u_reduce_transparency, reduce_transparency);
+                            glUniform1f(gp.u_tint_amount, tint_amount);
+                            glUniform3f(gp.u_pointer, ptr_x, ptr_y, ptr_strength);
+                            glUniform1i(gp.u_skin_mode, skin_mode);
+                            glBindVertexArray(self.empty_vao);
+                            active_prog = 1;
+                            bound_ui_tex = 0;
+                        }
                         glUniform4f(gp.u_rect, spec.rect.x, spec.rect.y, spec.rect.right(), spec.rect.bottom());
-                        glUniform1f(gp.u_pad, 2.0 * self.density);
                         glUniform1f(gp.u_radius, spec.radius);
                         glUniform1f(gp.u_power, spec.power);
                         glUniform1f(gp.u_blur_factor, spec.blur_factor);
-                        glUniform1f(gp.u_density, self.density);
-                        glUniform1f(gp.u_is_clear, if state.liquid_clear { 1.0 } else { 0.0 });
-                        glUniform1f(gp.u_is_dark, if state.dark { 1.0 } else { 0.0 });
-                        glUniform1f(gp.u_blur_scale, blur_scale);
-                        glUniform1f(gp.u_highlight_scale, highlight_scale);
-                        glUniform1f(gp.u_reduce_transparency, reduce_transparency);
-                        glUniform1f(gp.u_tint_amount, tint_amount);
                         glUniform4f(
                             gp.u_tint_override,
                             spec.tint_override.0,
@@ -1002,167 +1446,37 @@ impl GlRenderer {
                             spec.tint_override.2,
                             spec.tint_override.3,
                         );
-                        glUniform3f(gp.u_pointer, ptr_x, ptr_y, ptr_strength);
                         glUniform1f(gp.u_press_boost, spec.press_boost);
-                        glUniform1i(gp.u_skin_mode, skin_mode);
                         glUniform4f(gp.u_flat_fill, spec.flat_fill.0, spec.flat_fill.1, spec.flat_fill.2, spec.flat_fill.3);
                         glUniform4f(gp.u_flat_border, spec.flat_border.0, spec.flat_border.1, spec.flat_border.2, spec.flat_border.3);
                         glUniform1f(gp.u_flat_border_w, spec.flat_border_w);
-                        glBindVertexArray(self.empty_vao);
                         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
                     }
                 }
-                DrawOp::SdfRect {
-                    rect,
-                    radius,
-                    power,
-                    fill,
-                    border,
-                    border_w,
-                } => {
-                    self.draw_ui_quad(
-                        rect,
-                        [0.0, 0.0, 1.0, 1.0],
-                        fill,
-                        0.0,
-                        radius,
-                        border_w,
-                        power,
-                        0,
-                        border,
-                        Rgba::TRANSPARENT,
-                        Rgba::TRANSPARENT,
-                        Rgba::TRANSPARENT,
-                    );
-                }
-                DrawOp::Gradient3 {
-                    rect,
-                    radius,
-                    c0,
-                    c1,
-                    c2,
-                    alpha,
-                } => {
-                    self.draw_ui_quad(
-                        rect,
-                        [0.0, 0.0, 1.0, 1.0],
-                        Rgba(1.0, 1.0, 1.0, alpha),
-                        3.0,
-                        radius,
-                        0.0,
-                        2.0,
-                        0,
-                        Rgba::TRANSPARENT,
-                        c0,
-                        c1,
-                        c2,
-                    );
-                }
-                DrawOp::SplitGradient { rect, intro, radius, start, end, background } => {
-                    self.draw_ui_quad(rect, [0.0, 0.0, 1.0, 1.0], Rgba::WHITE, 5.0, radius, 0.0, 2.0, 0,
-                        Rgba(intro.x, intro.y, intro.w, intro.h), start, end, background);
-                }
-                DrawOp::VerticalScrim {
-                    rect,
-                    radius,
-                    power,
-                    top,
-                    bottom,
-                } => {
-                    self.draw_ui_quad(
-                        rect,
-                        [0.0, 0.0, 1.0, 1.0],
-                        Rgba::WHITE,
-                        4.0,
-                        radius,
-                        0.0,
-                        power,
-                        0,
-                        Rgba::TRANSPARENT,
-                        top,
-                        bottom,
-                        bottom,
-                    );
-                }
-                DrawOp::Icon {
-                    rect,
-                    icon_id,
-                    tint,
-                    radius,
-                    power,
-                    crop_cover,
-                } => {
-                    let slot = atlas.icons.get(icon_id as usize).copied().unwrap_or_default();
-                    if slot.tex != 0 {
-                        let uv = compute_uv(slot.width, slot.height, rect, crop_cover);
-                        self.draw_ui_quad(
-                            rect,
-                            uv,
-                            tint,
-                            1.0,
-                            radius,
-                            0.0,
-                            power,
-                            slot.tex,
-                            Rgba::TRANSPARENT,
-                            Rgba::TRANSPARENT,
-                            Rgba::TRANSPARENT,
-                            Rgba::TRANSPARENT,
-                        );
-                    }
-                }
-                DrawOp::Thumb {
-                    rect,
-                    thumb_id,
-                    uv,
-                    tint,
-                    radius,
-                    power,
-                    crop_cover,
-                } => {
-                    if let Some(&slot) = atlas.thumbs.get(&thumb_id) {
-                        if slot.tex != 0 {
-                            let uv = uv.unwrap_or_else(|| compute_uv(slot.width, slot.height, rect, crop_cover));
-                            self.draw_ui_quad(
-                                rect,
-                                uv,
-                                tint,
-                                1.0,
-                                radius,
-                                0.0,
-                                power,
-                                slot.tex,
-                                Rgba::TRANSPARENT,
-                                Rgba::TRANSPARENT,
-                                Rgba::TRANSPARENT,
-                                Rgba::TRANSPARENT,
-                            );
+                RenderCmd::UiBatch(batch) => {
+                    if let Some(up) = &self.ui_prog {
+                        if active_prog != 2 {
+                            glUseProgram(up.prog);
+                            glUniform2f(up.u_viewport, vw, vh);
+                            glBindVertexArray(self.ui_vao);
+                            active_prog = 2;
+                            bound_ui_tex = 0;
                         }
-                    }
-                }
-                DrawOp::Text {
-                    rect,
-                    u0,
-                    v0,
-                    u1,
-                    v1,
-                    color,
-                } => {
-                    if atlas.text_tex != 0 {
-                        self.draw_ui_quad(
-                            rect,
-                            [u0, v0, u1, v1],
-                            color,
-                            2.0,
-                            0.0,
-                            0.0,
-                            2.0,
-                            atlas.text_tex,
-                            Rgba::TRANSPARENT,
-                            Rgba::TRANSPARENT,
-                            Rgba::TRANSPARENT,
-                            Rgba::TRANSPARENT,
-                        );
+                        if batch.uses_border {
+                            glUniform4f(up.u_border_color, batch.border.0, batch.border.1, batch.border.2, batch.border.3);
+                        }
+                        if batch.uses_grad {
+                            glUniform4f(up.u_grad_c0, batch.g0.0, batch.g0.1, batch.g0.2, batch.g0.3);
+                            glUniform4f(up.u_grad_c1, batch.g1.0, batch.g1.1, batch.g1.2, batch.g1.3);
+                            glUniform4f(up.u_grad_c2, batch.g2.0, batch.g2.1, batch.g2.2, batch.g2.3);
+                        }
+                        if batch.tex != 0 && batch.tex != bound_ui_tex {
+                            glActiveTexture(GL_TEXTURE0);
+                            glBindTexture(GL_TEXTURE_2D, batch.tex);
+                            glUniform1i(up.u_tex, 0);
+                            bound_ui_tex = batch.tex;
+                        }
+                        glDrawArrays(GL_TRIANGLES, batch.start_vert as GLint, batch.vert_count as GLsizei);
                     }
                 }
             }
@@ -1182,73 +1496,8 @@ impl GlRenderer {
         _pointer_glow: (f32, f32, f32),
     ) {
     }
-
-    #[cfg(target_os = "android")]
-    #[allow(clippy::too_many_arguments)]
-    unsafe fn draw_ui_quad(
-        &self,
-        rect: Rect,
-        uv: [f32; 4],
-        color: Rgba,
-        mode: f32,
-        radius: f32,
-        border_w: f32,
-        power: f32,
-        tex: GLuint,
-        border_color: Rgba,
-        g0: Rgba,
-        g1: Rgba,
-        g2: Rgba,
-    ) {
-        let Some(up) = &self.ui_prog else { return };
-        if rect.w <= 0.0 || rect.h <= 0.0 {
-            return;
-        }
-        let cx = rect.x + rect.w * 0.5;
-        let cy = rect.y + rect.h * 0.5;
-        let hw = rect.w * 0.5;
-        let hh = rect.h * 0.5;
-        let rvec = [cx, cy, hw, hh];
-        let pvec = [mode, radius, border_w, power];
-        let cvec = color.to_array();
-        let x0 = rect.x;
-        let y0 = rect.y;
-        let x1 = rect.right();
-        let y1 = rect.bottom();
-
-        let verts = [
-            UiVertex { pos: [x0, y0], uv: [uv[0], uv[1]], color: cvec, rect: rvec, params: pvec },
-            UiVertex { pos: [x1, y0], uv: [uv[2], uv[1]], color: cvec, rect: rvec, params: pvec },
-            UiVertex { pos: [x0, y1], uv: [uv[0], uv[3]], color: cvec, rect: rvec, params: pvec },
-            UiVertex { pos: [x1, y0], uv: [uv[2], uv[1]], color: cvec, rect: rvec, params: pvec },
-            UiVertex { pos: [x1, y1], uv: [uv[2], uv[3]], color: cvec, rect: rvec, params: pvec },
-            UiVertex { pos: [x0, y1], uv: [uv[0], uv[3]], color: cvec, rect: rvec, params: pvec },
-        ];
-
-        glUseProgram(up.prog);
-        glUniform2f(up.u_viewport, self.width as f32, self.height as f32);
-        glUniform4f(up.u_border_color, border_color.0, border_color.1, border_color.2, border_color.3);
-        glUniform4f(up.u_grad_c0, g0.0, g0.1, g0.2, g0.3);
-        glUniform4f(up.u_grad_c1, g1.0, g1.1, g1.2, g1.3);
-        glUniform4f(up.u_grad_c2, g2.0, g2.1, g2.2, g2.3);
-        if tex != 0 {
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, tex);
-            glUniform1i(up.u_tex, 0);
-        }
-        glBindVertexArray(self.ui_vao);
-        glBindBuffer(GL_ARRAY_BUFFER, self.ui_vbo);
-        glBufferSubData(
-            GL_ARRAY_BUFFER,
-            0,
-            core::mem::size_of_val(&verts) as GLsizeiptr,
-            verts.as_ptr() as *const c_void,
-        );
-        glDrawArrays(GL_TRIANGLES, 0, 6);
-    }
 }
 
-#[cfg(target_os = "android")]
 fn compute_uv(tex_w: i32, tex_h: i32, rect: Rect, crop_cover: bool) -> [f32; 4] {
     if crop_cover && tex_w > 0 && tex_h > 0 && rect.w > 1.0 && rect.h > 1.0 {
         let tex_ar = tex_w as f32 / tex_h as f32;
@@ -1286,6 +1535,9 @@ unsafe fn loc(prog: GLuint, name: &[u8]) -> GLint {
 #[cfg(target_os = "android")]
 unsafe fn compile_shader(ty: GLenum, src: &str) -> Option<GLuint> {
     let sh = glCreateShader(ty);
+    if sh == 0 {
+        return None;
+    }
     let ptr = src.as_ptr() as *const GLchar;
     let len = src.len() as GLint;
     glShaderSource(sh, 1, &ptr, &len);
@@ -1312,6 +1564,11 @@ unsafe fn compile_program(vs_src: &str, fs_src: &str) -> Option<GLuint> {
         return None;
     };
     let prog = glCreateProgram();
+    if prog == 0 {
+        glDeleteShader(vs);
+        glDeleteShader(fs);
+        return None;
+    }
     glAttachShader(prog, vs);
     glAttachShader(prog, fs);
     glLinkProgram(prog);

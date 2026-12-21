@@ -22,13 +22,27 @@ const RAIL_ROUTES: [(&str, u8); 6] = [
     ("settings", icon_id::SETTINGS),
 ];
 
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug)]
 pub struct SpringRect {
     pub x: f32,
     pub y: f32,
     pub w: f32,
     pub h: f32,
     pub initialized: bool,
+    pub settled: bool,
+}
+
+impl Default for SpringRect {
+    fn default() -> Self {
+        Self {
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h: 0.0,
+            initialized: false,
+            settled: true,
+        }
+    }
 }
 
 impl SpringRect {
@@ -39,6 +53,7 @@ impl SpringRect {
             self.w = target.w;
             self.h = target.h;
             self.initialized = true;
+            self.settled = true;
             return;
         }
         let k = 1.0 - (-18.0 * dt.clamp(0.0, 0.05)).exp();
@@ -46,6 +61,19 @@ impl SpringRect {
         self.y += (target.y - self.y) * k;
         self.w += (target.w - self.w) * k;
         self.h += (target.h - self.h) * k;
+        if (target.x - self.x).abs() < 0.25
+            && (target.y - self.y).abs() < 0.25
+            && (target.w - self.w).abs() < 0.25
+            && (target.h - self.h).abs() < 0.25
+        {
+            self.x = target.x;
+            self.y = target.y;
+            self.w = target.w;
+            self.h = target.h;
+            self.settled = true;
+        } else {
+            self.settled = false;
+        }
     }
 
     pub fn as_rect(&self) -> Rect {
@@ -167,6 +195,8 @@ impl UiController {
     }
 
     pub fn apply_state(&mut self, next: UiState) {
+        // A replacement payload can change the equipment, translated labels or font in place.
+        self.save_view.invalidate_equipment();
         let panel = |state: &UiState| match &state.library {
             LibraryPayload::Saves(s) => (s.expanded.clone(), s.group),
             _ => Default::default(),
@@ -588,6 +618,9 @@ impl UiController {
             if motion {
                 let kd = 1.0 - (-18.0 * dt).exp();
                 self.dropdown_anim += (1.0 - self.dropdown_anim) * kd;
+                if (1.0 - self.dropdown_anim).abs() < 0.002 {
+                    self.dropdown_anim = 1.0;
+                }
             } else {
                 self.dropdown_anim = 1.0;
             }
@@ -602,7 +635,7 @@ impl UiController {
         if !self.pointer_down && self.scroll_vel.abs() > 1.0 && self.max_scroll > 0.5 {
             self.scroll_y = (self.scroll_y + self.scroll_vel * dt).clamp(0.0, self.max_scroll);
             self.scroll_vel *= (-10.0 * dt).exp();
-            if self.scroll_y <= 0.0 || self.scroll_y >= self.max_scroll {
+            if self.scroll_vel.abs() <= 1.0 || self.scroll_y <= 0.0 || self.scroll_y >= self.max_scroll {
                 self.scroll_vel = 0.0;
             }
         }
@@ -614,11 +647,67 @@ impl UiController {
         };
         let k = 1.0 - (-12.0 * dt).exp();
         self.dl_anim_fraction += (target_frac - self.dl_anim_fraction) * k;
+        if (target_frac - self.dl_anim_fraction).abs() < 0.001 {
+            self.dl_anim_fraction = target_frac;
+        }
         self.dl_indeterminate_phase = (self.dl_indeterminate_phase + dt * 1.15) % 1.0;
 
         let toast_target = if self.state.s_toast.is_empty() { 0.0 } else { 1.0 };
         let tk = if self.state.motion { 1.0 - (-16.0 * dt).exp() } else { 1.0 };
         self.toast_alpha += (toast_target - self.toast_alpha) * tk;
+        if (toast_target - self.toast_alpha).abs() < 0.001 {
+            self.toast_alpha = toast_target;
+        }
+    }
+
+    /// Returns `true` when any continuous animation, spring, scroll fling, text caret,
+    /// or download progress indicator requires another VSync frame.
+    pub fn needs_continuous_redraw(&self) -> bool {
+        if self.state.skin == Skin::Liquid
+            && self.state.motion
+            && self.state.flow_speed > 0
+            && self.state.flow_fade < 100
+        {
+            return true;
+        }
+        if self.pointer_down || self.press_glow_strength > 0.001 {
+            return true;
+        }
+        if self.open_dropdown_id.is_some() && self.dropdown_anim < 0.999 {
+            return true;
+        }
+        if !self.rail_lens.settled || !self.tab_lens.settled || !self.settings_cat_lens.settled {
+            return true;
+        }
+        if self.rail_lens_bounce.is_bouncing()
+            || self.tab_lens_bounce.is_bouncing()
+            || self.settings_cat_bounce.is_bouncing()
+            || !self.bounces.is_empty()
+        {
+            return true;
+        }
+        if !self.pointer_down && self.scroll_vel.abs() > 1.0 && self.max_scroll > 0.5 {
+            return true;
+        }
+        if !self.state.active_search_key.is_empty() {
+            return true;
+        }
+        if self.state.screen_mode == ScreenMode::DotnetDownload {
+            return true;
+        }
+        let target_frac = if self.state.download_progress >= 0 {
+            (self.state.download_progress.clamp(0, 100) as f32) / 100.0
+        } else {
+            0.0
+        };
+        if (self.dl_anim_fraction - target_frac).abs() > 0.002 {
+            return true;
+        }
+        let toast_target = if self.state.s_toast.is_empty() { 0.0 } else { 1.0 };
+        if (self.toast_alpha - toast_target).abs() > 0.002 {
+            return true;
+        }
+        !self.actions.is_empty()
     }
 
     pub(crate) fn clip_rect(r: Rect, clip: Option<Rect>) -> Option<Rect> {
@@ -2061,7 +2150,7 @@ impl UiController {
             let (tw, _) = measure_text_w(atlas, &item.label, 12.5 * dp, item.selected, max_menu_w - 46.0 * dp);
             widest = widest.max(tw + 48.0 * dp);
         }
-        let menu_w = widest.clamp(dd.anchor.w.max(156.0 * dp), max_menu_w);
+        let menu_w = widest.min(max_menu_w);
 
         let pad = 6.0 * dp;
         let max_menu_h = (height - 28.0 * dp).max(120.0 * dp);
@@ -2156,5 +2245,90 @@ impl UiController {
             ry += item_h;
         }
         list.pop_scissor();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::{SettingBlock, SettingPanel, SettingsState};
+
+    fn languages() -> Vec<SettingChip> {
+        ["English", "German"]
+            .into_iter()
+            .map(|label| SettingChip {
+                label: label.into(),
+                action: format!("language:{label}"),
+                selected: label == "English",
+                enabled: true,
+                progress: -1,
+            })
+            .collect()
+    }
+
+    fn tap(ctrl: &mut UiController, action: &str, dp: f32) {
+        let r = ctrl.hits.iter().find(|h| h.action.starts_with(action)).unwrap().rect;
+        for event in [0, 1] {
+            ctrl.on_touch(event, r.x + r.w * 0.5, r.y + r.h * 0.5, dp);
+        }
+    }
+
+    #[test]
+    fn stacked_settings_dropdown_opens_and_selects_across_the_width_cap() {
+        for width in [340.0, 380.0, 390.0] {
+            let dp = 3.0;
+            let mut ctrl = UiController::new();
+            ctrl.state.motion = false;
+            ctrl.state.screen_mode = ScreenMode::Settings;
+            ctrl.state.library = LibraryPayload::Settings(SettingsState {
+                panels: vec![SettingPanel {
+                    blocks: vec![SettingBlock::ChipsRow {
+                        title: "Language".into(),
+                        detail: String::new(),
+                        warning: String::new(),
+                        chips: languages(),
+                    }],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            });
+            let mut atlas = TextureAtlas::new();
+            let mut list = DrawList::new();
+            let mut frame = |ctrl: &mut UiController| {
+                ctrl.step_animations(0.016);
+                ctrl.build_frame(width * dp, 800.0 * dp, dp, 0.016, &mut atlas, &mut list);
+            };
+            frame(&mut ctrl);
+            tap(&mut ctrl, "dropdown.toggle:", dp);
+            frame(&mut ctrl);
+            let anchor = ctrl.active_dropdown.as_ref().unwrap().anchor;
+            assert_eq!(anchor.w, (width - 60.0) * dp);
+            let row = ctrl.hits.iter().find(|h| h.action.starts_with("dropdown.pick:")).unwrap().rect;
+            assert_eq!(row.w + 12.0 * dp, anchor.w.min(320.0 * dp));
+            tap(&mut ctrl, "dropdown.pick:language:German", dp);
+            assert_eq!(ctrl.actions.pop_front().as_deref(), Some("language:German"));
+            assert!(ctrl.open_dropdown_id.is_none());
+        }
+    }
+
+    #[test]
+    fn wide_picker_stays_inside_the_window() {
+        let mut ctrl = UiController::new();
+        ctrl.dropdown_anim = 1.0;
+        let state = UiState::default();
+        let palette = ThemePalette::for_skin(state.skin, state.dark);
+        for width in [800.0, 1440.0] {
+            ctrl.hits.clear();
+            ctrl.active_dropdown = Some(OpenDropdown {
+                anchor: Rect::new(width - 672.0, 80.0, 648.0, 36.0),
+                items: languages(),
+            });
+            ctrl.draw_open_dropdown(
+                &state, &palette, width, 480.0, 1.0, &mut TextureAtlas::new(), &mut DrawList::new(),
+            );
+            let row = ctrl.hits.iter().find(|h| h.action.starts_with("dropdown.pick:")).unwrap().rect;
+            assert_eq!(row.w + 12.0, 320.0);
+            assert_eq!(row.right() + 6.0, width - 24.0);
+        }
     }
 }

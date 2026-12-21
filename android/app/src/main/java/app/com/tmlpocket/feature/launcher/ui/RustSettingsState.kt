@@ -158,6 +158,7 @@ internal class RustSettingsState(
     var updateDownloadDetail by mutableStateOf("")
     var pendingInstallApk by mutableStateOf<File?>(null)
     private var updateDownloadJob: Job? = null
+    private var updateDownloadGeneration = 0L
     private var startupUpdateChecked = false
 
     // ---- Transient Compose Overlays (Phase 3 specialized dialogs/pickers) ----
@@ -268,13 +269,22 @@ internal class RustSettingsState(
 
     fun loadInputProfile(ui: LauncherUi) {
         val instance = ui.state.optString("activeInstance")
-        loadedControlsInstance = instance
+        loadedControlsInstance = ""
+        controlsProfile = null
         scope.launch {
             try {
-                controlsProfile = ui.request("controls.read") as JSONObject
+                val profile = ui.request("controls.read") as JSONObject
+                if (ui.state.optString("activeInstance") == instance) {
+                    controlsProfile = profile
+                    loadedControlsInstance = instance
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                if (ui.state.optString("activeInstance") == instance) {
+                    controlsProfile = null
+                    loadedControlsInstance = ""
+                }
             }
         }
     }
@@ -297,13 +307,21 @@ internal class RustSettingsState(
 
     fun loadStorageInfo(ui: LauncherUi) {
         val instance = ui.state.optString("activeInstance")
-        loadedStorageKey = "$instance:${ui.state.optBoolean("storageGranted")}"
+        val key = "$instance:${ui.state.optBoolean("storageGranted")}"
+        loadedStorageKey = ""
         scope.launch {
             try {
-                storageInfo = ui.request("storage") as JSONObject
+                val info = ui.request("storage") as JSONObject
+                if (ui.state.optString("activeInstance") == instance &&
+                    ui.state.optBoolean("storageGranted") == key.substringAfter(':').toBoolean()
+                ) {
+                    storageInfo = info
+                    loadedStorageKey = key
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                if (loadedStorageKey == key) loadedStorageKey = ""
             }
         }
     }
@@ -580,6 +598,7 @@ internal class RustSettingsState(
         updateDownloadDetail = ui.t("Connecting to GitHub to download APK…")
 
         updateDownloadJob?.cancel()
+        val generation = ++updateDownloadGeneration
         updateDownloadJob = scope.launch {
             try {
                 val downloaded = withContext(Dispatchers.IO) {
@@ -599,7 +618,7 @@ internal class RustSettingsState(
                                 "$safeName · ${librarySize(done)}"
                             }
                             scope.launch(Dispatchers.Main.immediate) {
-                                if (updateDownloadActive) {
+                                if (generation == updateDownloadGeneration && updateDownloadActive) {
                                     updateDownloadProgress = pct
                                     updateDownloadDetail = detail
                                 }
@@ -608,27 +627,36 @@ internal class RustSettingsState(
                         isCancelled = { !isActive },
                     )
                 }
-                updateDownloadActive = false
-                updateDownloadProgress = 100
-                pendingInstallApk = downloaded
-                onApkReady(downloaded)
+                if (generation == updateDownloadGeneration) {
+                    updateDownloadActive = false
+                    updateDownloadProgress = 100
+                    pendingInstallApk = downloaded
+                    onApkReady(downloaded)
+                }
             } catch (e: CancellationException) {
-                updateDownloadActive = false
-                ui.notify("Update download cancelled")
+                if (generation == updateDownloadGeneration) {
+                    updateDownloadActive = false
+                    ui.notify("Update download cancelled")
+                }
                 throw e
             } catch (_: InterruptedIOException) {
-                updateDownloadActive = false
-                ui.notify("Update download cancelled")
+                if (generation == updateDownloadGeneration) {
+                    updateDownloadActive = false
+                    ui.notify("Update download cancelled")
+                }
             } catch (e: Exception) {
-                updateDownloadActive = false
-                ui.rustLocalModal = "updateDownloadError:${e.localizedMessage ?: ui.t("Download failed, please retry")}"
+                if (generation == updateDownloadGeneration) {
+                    updateDownloadActive = false
+                    ui.rustLocalModal = "updateDownloadError:${e.localizedMessage ?: ui.t("Download failed, please retry")}"
+                }
             } finally {
-                updateDownloadJob = null
+                if (generation == updateDownloadGeneration) updateDownloadJob = null
             }
         }
     }
 
     fun cancelLauncherUpdateDownload() {
+        updateDownloadGeneration++
         updateDownloadJob?.cancel()
         updateDownloadJob = null
         updateDownloadActive = false

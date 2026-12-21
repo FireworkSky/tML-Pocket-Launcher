@@ -36,6 +36,8 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
+import app.com.tmlpocket.feature.settings.SettingsTransfer
+import app.com.tmlpocket.feature.renderers.Fna3dVersion
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -138,7 +140,6 @@ class MainActivity : ComponentActivity() {
     private var pendingCrash by mutableStateOf<GameCrashReports.Report?>(null)
     private var noticeAccepted by mutableStateOf(false)
     private var rustOwnsScreen by mutableStateOf(false)
-    private var launcherResumed = false
     private var rustView: RustLauncherView? = null
     private var composeView: ComposeView? = null
     private lateinit var rustLib: RustLibraryState
@@ -183,6 +184,48 @@ class MainActivity : ComponentActivity() {
     }
     private val wallpaperImagePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) importWallpaperImageFromRust(uri)
+    }
+    private val pendingSettingsExport = SettingsTransfer.PendingExport()
+    private var settingsTransferBusy = false
+    private val settingsExportCreator = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) pendingSettingsExport.json = null
+        else writeSettingsExportFromRust(uri)
+    }
+    private val settingsImportPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importSettingsPresetFromRust(uri)
+    }
+    private val launcherIconPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            ui.run {
+                try {
+                    withContext(Dispatchers.IO) {
+                        app.com.tmlpocket.feature.settings.LauncherAppIcon.importCustom(this@MainActivity, uri)
+                    }
+                    ui.launcherIconVersion++
+                } catch (e: app.com.tmlpocket.feature.settings.LauncherAppIcon.InvalidFile) {
+                    ui.notify(ui.t(e.messageKey))
+                } catch (_: Exception) {
+                    ui.notify(ui.t("Failed to import icon file"))
+                }
+            }
+        }
+    }
+    private val launcherFontPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            ui.run {
+                try {
+                    withContext(Dispatchers.IO) {
+                        app.com.tmlpocket.feature.launcher.LauncherFont.import(this@MainActivity, uri)
+                    }
+                    ui.launcherFontVersion++
+                    ui.save("launcherFont", "custom")
+                } catch (e: app.com.tmlpocket.feature.launcher.LauncherFont.InvalidFile) {
+                    ui.notify(ui.t(e.messageKey))
+                } catch (_: Exception) {
+                    ui.notify(ui.t("Failed to import font file"))
+                }
+            }
+        }
     }
     private val rustBackCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
@@ -231,6 +274,7 @@ class MainActivity : ComponentActivity() {
         rustStore = RustStoreState(this, lifecycleScope) { tid, w, h, rgba ->
             rustView?.uploadThumb(tid, w, h, rgba)
         }
+        pendingSettingsExport.json = savedInstanceState?.getString(SETTINGS_EXPORT_JSON)
         savedInstanceState?.getStringArrayList("pages")?.filter { it in destinations }?.forEach(ui::navigate)
         if (intent.action == WORKSHOP_ACTION) enterWorkshop(intent, savedInstanceState == null)
         onBackPressedDispatcher.addCallback(this, rustBackCallback)
@@ -376,6 +420,7 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putStringArrayList("pages", ArrayList(ui.pages))
+        pendingSettingsExport.forSavedState()?.let { outState.putString(SETTINGS_EXPORT_JSON, it) }
     }
 
     private fun startLaunchMusicIfNeeded() {
@@ -411,9 +456,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        launcherResumed = true
         enterImmersiveMode()
-        rustView?.setRenderPaused(!rustOwnsScreen)
+        rustView?.renderState?.resumed = true
         if (noticeAccepted) {
             resumeLauncher()
             if (::rustCfg.isInitialized) {
@@ -439,14 +483,13 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        launcherResumed = false
+        rustView?.renderState?.resumed = false
         if (::rustStore.isInitialized) {
             if (activeSearchKey.startsWith("steam.")) closeInlineSearch()
             rustStore.steamPassword = ""
             rustStore.steamCode = ""
             rustStore.stopStatusPolling()
         }
-        rustView?.setRenderPaused(true)
         super.onPause()
     }
 
@@ -521,6 +564,7 @@ class MainActivity : ComponentActivity() {
                 rustCfg.thumbRevision
                 rustStore.thumbRevision
                 ui.launcherIconVersion
+                ui.launcherFontVersion
                 ui.loadingArtworkVersion
                 ui.loadingBackgroundVersion
                 ui.wallpaperVersion
@@ -567,7 +611,7 @@ class MainActivity : ComponentActivity() {
                     rustView?.updateState(bytes, ui.preferences.optString("launcherFont", "system"),
                         ui.launcherFontVersion, ui.launcherIconVersion)
                 }
-                rustView?.setRenderPaused(!owns || !launcherResumed)
+                rustView?.renderState?.ownsScreen = owns
             }
         }
     }
@@ -787,6 +831,159 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun exportSettingsPresetFromRust() {
+        if (settingsTransferBusy || pendingSettingsExport.json != null) return
+        settingsTransferBusy = true
+        ui.run {
+            try {
+                val res = ui.request("settings.exportPreset") as JSONObject
+                pendingSettingsExport.json = res.getString("json")
+                val fileName = res.optString("fileName").ifBlank { "tml-settings.json" }
+                settingsExportCreator.launch(fileName)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                pendingSettingsExport.json = null
+                ui.notify(error.localizedMessage ?: "Failed to export settings preset.")
+            } finally {
+                settingsTransferBusy = false
+            }
+        }
+    }
+
+    private fun launchSettingsImportPickerFromRust() {
+        if (settingsTransferBusy || pendingSettingsExport.json != null || ui.state.optBoolean("busy")) return
+        try {
+            settingsImportPicker.launch(arrayOf("application/json", "text/plain", "*/*"))
+        } catch (error: Exception) {
+            ui.notify(error.localizedMessage ?: "Failed to import settings preset.")
+        }
+    }
+
+    private fun writeSettingsExportFromRust(uri: Uri) {
+        if (settingsTransferBusy) {
+            pendingSettingsExport.json = null
+            ui.notify("Failed to export settings preset.")
+            return
+        }
+        settingsTransferBusy = true
+        ui.run {
+            try {
+                val payload = pendingSettingsExport.consume {
+                    (ui.request("settings.exportPreset") as JSONObject).getString("json")
+                }
+                withContext(Dispatchers.IO) {
+                    contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                        out.write(payload.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } ?: error("Could not write to the selected file.")
+                }
+                ui.notify("Settings preset exported.")
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                ui.notify(error.localizedMessage ?: "Failed to export settings preset.")
+            } finally {
+                settingsTransferBusy = false
+            }
+        }
+    }
+
+    private fun importSettingsPresetFromRust(uri: Uri) {
+        if (settingsTransferBusy) return
+        settingsTransferBusy = true
+        ui.run {
+            try {
+                val text = withContext(Dispatchers.IO) {
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        val buf = java.io.ByteArrayOutputStream()
+                        val chunk = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val n = input.read(chunk)
+                            if (n <= 0) break
+                            total += n
+                            require(total <= SettingsTransfer.MAX_IMPORT_BYTES) { "Settings file is too large." }
+                            buf.write(chunk, 0, n)
+                        }
+                        buf.toString("UTF-8")
+                    } ?: error("Could not read the selected file.")
+                }
+                val res = ui.request("settings.importPreset", params("json" to text)) as JSONObject
+                val tier = res.optString("tier", "custom")
+                val tierLabel = when (tier) {
+                    "low" -> ui.t("Low-End")
+                    "mid" -> ui.t("Mid-End")
+                    "high" -> ui.t("High-End")
+                    "flagship" -> ui.t("Flagship")
+                    else -> ui.t("Custom configuration")
+                }
+                val pendingRenderer = res.optString("pendingRendererPlugin").trim()
+                val pendingRendererId = res.optString("pendingRendererId").trim()
+                val pendingRendererPkg = res.optString("pendingRendererPackage").trim()
+                val pendingDotnet = res.optString("pendingDotnetRuntime").trim()
+                val pendingComponent = res.optString("pendingComponentRuntime").trim()
+                val missingRuntimes = res.optJSONArray("missingDotnetRuntimes")?.libraryStrings().orEmpty()
+                val noteCount = res.optJSONArray("notes")?.length() ?: 0
+                val hasDownloads = pendingRenderer.isNotEmpty() || missingRuntimes.isNotEmpty()
+                val msg = when {
+                    hasDownloads -> ui.t("Imported {tier} preset. Downloading missing components…").replace("{tier}", tierLabel)
+                    noteCount > 0 -> ui.t("Imported {tier} preset. Unsupported options were adapted for this device.").replace("{tier}", tierLabel)
+                    else -> ui.t("Imported {tier} preset. Takes effect on next game launch.").replace("{tier}", tierLabel)
+                }
+                ui.notify(msg)
+                if (pendingRenderer.isNotEmpty()) {
+                    val label = pendingRendererId.ifBlank { pendingRenderer }
+                    try {
+                        val dlRes = ui.request(
+                            "renderers.download",
+                            params(
+                                "id" to pendingRendererId,
+                                "packageName" to pendingRendererPkg,
+                                "selectIdentity" to pendingRenderer,
+                            ),
+                        ) as JSONObject
+                        if (dlRes.optString("selectedIdentity").isNotEmpty()) {
+                            ui.notify(ui.t("Downloaded and enabled renderer: {name}").replace("{name}", label))
+                        } else {
+                            ui.notify(ui.t("Failed to download renderer {name}: {detail}").replace("{name}", label).replace("{detail}", ui.t("Matching renderer plugin not found")))
+                        }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        val detail = ui.t(error.localizedMessage ?: "Download failed")
+                        ui.notify(ui.t("Failed to download renderer {name}: {detail}").replace("{name}", label).replace("{detail}", detail))
+                    }
+                }
+                for (major in missingRuntimes) {
+                    val op = if (major == "11") "runtime.download11" else "runtime.download10"
+                    try {
+                        ui.notify(ui.t("Downloading .NET {version} runtime…").replace("{version}", major))
+                        ui.request(op, params("selectAfterInstall" to false))
+                        val rtPatch = JSONObject()
+                        if (pendingDotnet == major) rtPatch.put("dotnetRuntime", major)
+                        if (pendingComponent == major) rtPatch.put("componentRuntime", major)
+                        if (rtPatch.length() > 0) {
+                            ui.request("settings.save", params("preferences" to rtPatch))
+                        }
+                        ui.notify(ui.t(".NET {version} runtime installed").replace("{version}", major))
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        val detail = ui.t(error.localizedMessage ?: "Download failed")
+                        ui.notify(ui.t("Failed to download .NET {version}: {detail}").replace("{version}", major).replace("{detail}", detail))
+                    }
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                ui.notify(error.localizedMessage ?: "Failed to import settings preset.")
+            } finally {
+                settingsTransferBusy = false
+            }
+        }
+    }
+
     private fun copyDeviceSpecsFromRust() {
         val p = ui.preferences
         val deviceInfo = ui.state.optJSONObject("deviceInfo")
@@ -826,11 +1023,16 @@ class MainActivity : ComponentActivity() {
             if (soc.isNotEmpty()) append(" · $soc (${cpuCores}C)") else append(" · ${cpuCores}C")
             if (gpu.isNotEmpty()) append(" · $gpu")
         }
+        val engineVer = Fna3dVersion.find(p.optString("fna3dVersion")) ?: Fna3dVersion.CURRENT
+        val rendererOpts = ui.state.optJSONArray("renderers").objects()
+        val isAngle = rendererOpts.any { it.optString("identity") == rName && it.optString("backend") == "angle" }
+        val supportsAstc = rName == "native" || isAngle || (rName == "vulkan" && engineVer.supportsVulkanAstc)
+        val astcEnabled = supportsAstc && p.optBoolean("textureMemorySaving", false)
         val report = buildString {
             appendLine("Device: $deviceLine")
             if (totalRam > 0) appendLine("RAM: ${fmtM(totalRam)} total (${fmtM(availRam)} free)")
             appendLine("Profile: ${p.optString("performanceProfile", "balanced")} | FPS Cap: $fpsText | ADPF: ${if (p.optBoolean("adpfEnabled", true)) "on" else "off"} | Swappy: ${if (p.optBoolean("swappyEnabled", true)) "on" else "off"} | FastLoad: ${if (p.optBoolean("modLoadFastPath", true)) "on" else "off"}")
-            appendLine("Renderer: $rName$vkSuffix [sdl3] | Res: $resText | ASTC: ${if (p.optBoolean("textureMemorySaving", false)) "on" else "off"} | HighHz: ${if (p.optBoolean("highRefreshRate", true)) "on" else "off"}")
+            appendLine("Renderer: $rName$vkSuffix [sdl3] | Res: $resText | ASTC: ${if (astcEnabled) "on" else "off"} | HighHz: ${if (p.optBoolean("highRefreshRate", true)) "on" else "off"}")
             appendLine("Game Effects: ${if (mobilePerfOn) "on ($effectsTier)" else "off"} (recommended: $recTier)")
             appendLine("GC mode: $curGc | Heap limit: ${if (savedHeap > 0) "$savedHeap MiB" else "auto ($autoHeap MiB)"}")
             appendLine("Mods: ${enabledMods.size} enabled" + if (heavyNames.isNotEmpty()) " (heavy: ${heavyNames.joinToString(", ")})" else "")
@@ -1230,6 +1432,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            action == "settings.exportPreset" -> exportSettingsPresetFromRust()
+            action == "settings.importPreset" -> launchSettingsImportPickerFromRust()
             action == "settings.downloadModDev" -> ui.action("modDevelopment.download")
             action == "settings.devOptions" -> ui.action("system.developerOptions")
             action == "prompt:settings.launchArgs" -> {
@@ -1269,6 +1473,43 @@ class MainActivity : ComponentActivity() {
             }
             action.startsWith("slider:liquidHighlight:") -> {
                 action.removePrefix("slider:liquidHighlight:").toIntOrNull()?.let { ui.save("liquidHighlight", it.coerceIn(0, 100)) }
+            }
+            action.startsWith("slider:loadMusicVol:") -> {
+                action.removePrefix("slider:loadMusicVol:").toIntOrNull()?.let { ui.save("loadingMusicVolume", it.coerceIn(0, 100)) }
+            }
+            action.startsWith("slider:loadArtScale:") -> {
+                action.removePrefix("slider:loadArtScale:").toIntOrNull()?.let { ui.save("loadingArtworkScale", it.coerceIn(50, 160)) }
+            }
+            action.startsWith("slider:loadOrbitScale:") -> {
+                action.removePrefix("slider:loadOrbitScale:").toIntOrNull()?.let { ui.save("loadingOrbitScale", it.coerceIn(75, 135)) }
+            }
+            action.startsWith("loadbar.color:") -> {
+                val parts = action.removePrefix("loadbar.color:").split('|', limit = 2)
+                val sHex = parts.getOrNull(0).orEmpty()
+                val eHex = parts.getOrNull(1).orEmpty()
+                ui.action(
+                    "settings.save",
+                    params("preferences" to params("loadingBarColor" to sHex, "loadingBarColorEnd" to eHex)),
+                )
+            }
+            action.startsWith("icon.preset:") -> {
+                val chosen = action.removePrefix("icon.preset:")
+                ui.save("launcherIcon", chosen)
+                app.com.tmlpocket.feature.settings.LauncherAppIcon.applyLauncherAlias(this, chosen)
+                ui.launcherIconVersion++
+            }
+            action == "icon.pick" -> launcherIconPicker.launch(arrayOf("image/png", "image/jpeg", "image/webp"))
+            action == "icon.clear" -> {
+                if (app.com.tmlpocket.feature.settings.LauncherAppIcon.clearCustom(this)) {
+                    ui.launcherIconVersion++
+                }
+            }
+            action == "font.pick" -> launcherFontPicker.launch(arrayOf("*/*"))
+            action == "font.clear" -> {
+                if (app.com.tmlpocket.feature.launcher.LauncherFont.clear(this)) {
+                    ui.launcherFontVersion++
+                    if (ui.preferences.optString("launcherFont") == "custom") ui.save("launcherFont", "system")
+                }
             }
             action.startsWith("artwork.spritesheet:") -> {
                 rustCfg.overlaySpritesheetBg = action.removePrefix("artwork.spritesheet:") == "1"
@@ -2008,6 +2249,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val SETTINGS_EXPORT_JSON = "pendingSettingsExportJson"
         private const val GOG_LOGIN = 103
         private const val FILE_ACCESS = 104
         private const val VIDEO_CHOOSER = 108

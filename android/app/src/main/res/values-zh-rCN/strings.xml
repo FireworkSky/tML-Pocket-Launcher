@@ -76,4 +76,5 @@
     <string name="game_document_picker_busy">已有文件选择器打开</string>
     <string name="game_document_picker_failed">无法打开文件浏览页</string>
     <string name="game_document_picker_no_uri">文件选择器未返回位置</string>
+    <string name="app_name_preview">tML Pocket 预览版</string>
 </resources>

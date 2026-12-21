@@ -16,6 +16,8 @@ class RequestRouteTest {
             "cancel" to RequestRoute.SESSION,
             "retry" to RequestRoute.SESSION,
             "settings.save" to RequestRoute.SETTINGS,
+            "settings.importPreset" to RequestRoute.SETTINGS,
+            "settings.exportPreset" to RequestRoute.SETTINGS,
             "renderers.download" to RequestRoute.RENDERERS,
             "store.gog.download" to RequestRoute.DOWNLOAD,
             "workshop.download" to RequestRoute.DOWNLOAD,

@@ -79,6 +79,11 @@ internal fun handleRenderingAction(action: String, ui: LauncherUi, rustCfg: Rust
                 )
             }
         }
+        action.startsWith("slider:uires:") -> {
+            action.substringAfterLast(':').toIntOrNull()?.let {
+                ui.save("uiResolutionPercent", it.coerceIn(LauncherSettings.MIN_UI_RESOLUTION_PERCENT, LauncherSettings.MAX_UI_RESOLUTION_PERCENT))
+            }
+        }
         action == "res.1600" -> ui.action(
             "settings.save",
             params(

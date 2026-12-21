@@ -18,7 +18,8 @@ internal fun requestRoute(name: String): RequestRoute = when (name) {
     "terraria.mobile.inspect", "controls.art", "store.steam.details",
     "store.status" -> RequestRoute.DETAILS
     "cancel", "renderDiagnostics.arm", "retry" -> RequestRoute.SESSION
-    "settings.save", "engineEffects.save", "engineEffects.applyRecommended" -> RequestRoute.SETTINGS
+    "settings.save", "settings.importPreset", "settings.exportPreset",
+    "engineEffects.save", "engineEffects.applyRecommended" -> RequestRoute.SETTINGS
     "turnip.delete", "renderers.catalog", "renderers.download",
     "renderers.delete" -> RequestRoute.RENDERERS
     "download", "store.steam.download", "store.gog.download",
