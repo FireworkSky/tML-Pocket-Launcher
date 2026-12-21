@@ -81,7 +81,7 @@ class SettingsTransferTest {
 
     @Test
     fun builtInTiersSavePerformanceProfileAndDeferMissingAngleAndDotnetWithoutTouchingCpuCores() {
-        for (tier in listOf("low", "mid", "high", "flagship")) {
+        for (tier in EngineEffectsConfig.TIERS) {
             val effects = EngineEffectsConfig.preset(tier).put("tier", tier)
             val exported = SettingsTransfer.exportPreset(samplePreferences(), effects, mobilePerfEnabled = true)
             assertEquals(tier, exported.tier)
@@ -95,7 +95,7 @@ class SettingsTransferTest {
                 assertFalse("Tier $tier should not export $cpuKey", perf.has(cpuKey))
             }
 
-            // Even if CPU core fields are manually injected into a Low/Mid/High JSON, import ignores them.
+            // Even if CPU core fields are manually injected into a built-in preset, import ignores them.
             perf.put("gameCores", "6,7")
             perf.put("steadyCores", true)
 

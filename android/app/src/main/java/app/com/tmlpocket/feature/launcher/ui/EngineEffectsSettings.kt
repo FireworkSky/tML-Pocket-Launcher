@@ -74,6 +74,14 @@ private val effectTierOptions = listOf(
         guide = "For top gaming phones. Keeps all vanilla particles while still speeding up world rendering.",
         pairChips = listOf("60–120 FPS", "High / Max Profile", "100% Resolution"),
     ),
+    EffectTierOption(
+        id = "ultra",
+        name = "Ultra",
+        tag = "Extreme",
+        summary = "250 particles · 4× cache · thermal scaling off",
+        guide = "For frame rate tests with large mods. Caps particles at 250, uses 4× world caching, disables in-game thermal scaling and hides other players’ attack effects.",
+        pairChips = listOf("Uncapped FPS", "Extreme performance", "4x Max"),
+    ),
 )
 
 private fun tierTitle(id: String): String =
@@ -196,7 +204,7 @@ internal fun EngineEffectsSettings(ui: LauncherUi) {
             (recommendedTier != "flagship" && thermalMode == "off")
         )
 
-    val columns = if (LocalConfiguration.current.screenWidthDp <= 840) 2 else 4
+    val columns = if (LocalConfiguration.current.screenWidthDp <= 840) 2 else effectTierOptions.size
     val boxStyle = Modifier
         .fillMaxWidth()
         .background(colors.surfaceVariant.copy(alpha = 0.35f), shape)

@@ -48,7 +48,7 @@ internal object RustSettingsPacker {
         SearchHit("Game Rendering", "Unlock high refresh rate", "Request the highest display refresh rate supported", "refresh rate 90hz 120hz 120fps"),
         SearchHit("Game Rendering", "Rendering Mode", "OpenGL ES 3, SDL GPU Vulkan, or MobileGlues renderer plugins", "renderer fna3d sdl3 vulkan opengl gles mobileglues plugin"),
         SearchHit("Performance and runtime", ".NET Heap Limit", "Customize the CoreCLR managed heap limit (64-bit only)", "heap limit ram allocator memory xmx dotnet coreclr"),
-        SearchHit("Performance and runtime", "Game Effects & Speed", "Pick Low-End, Mid-End, High-End, or Flagship for your phone, or customize particle limit, lighting speed, and speed switches", "game effects speed preset low mid high flagship particles dust lighting thermal cull custom perfconfig", flag = "effects"),
+        SearchHit("Performance and runtime", "Game Effects & Speed", "Choose Low-End, Mid-End, High-End, Flagship or Ultra, or customize particles, lighting and world caching.", "game effects speed preset low mid high flagship ultra particles dust 250 lighting 4x thermal cull custom perfconfig", flag = "effects"),
         SearchHit("Performance and runtime", "Device & Memory Info", "View device model, RAM, and mod load with suggested RAM settings", "device model specs ram memory mods recommended", flag = "adv"),
         SearchHit("Performance and runtime", ".NET memory reclamation", "Tune CoreCLR garbage collection frequency to reduce OOM crashes on low-RAM devices", "gc memory ram oom dotnet managed", flag = "adv"),
         SearchHit("Performance and runtime", "ADPF performance hints", "Reports frame timing and game state; disable to use system scheduling", "adpf performance hint game state clock cpu throttle", flag = "adv"),
@@ -902,7 +902,7 @@ internal object RustSettingsPacker {
             if (saved.has("ThermalStepDownMode")) saved.opt("ThermalStepDownMode") else saved.opt("ThermalAutoStepDown"),
             "on",
         )
-        val tierNames = mapOf("low" to "Low-End", "mid" to "Mid-End", "high" to "High-End", "flagship" to "Flagship")
+        val tierNames = mapOf("low" to "Low-End", "mid" to "Mid-End", "high" to "High-End", "flagship" to "Flagship", "ultra" to "Ultra")
         val dustCeiling = when (recTier) { "low" -> 1200; "mid" -> 2500; "high" -> 4500; else -> 6000 }
 
         val panel = PanelOut(
@@ -921,11 +921,18 @@ internal object RustSettingsPacker {
         }
 
         val recBadge = ui.t("Best for your phone: {tier}").replace("{tier}", ui.t(tierNames[recTier] ?: "Mid-End"))
+        val topButtons = buildList {
+            add(BtnOut(ui.t(if (cfg.engineEffectsCustomOpen) "Hide settings" else "Custom configuration"),
+                "settings.toggleEffectsCustom", style = if (activeTier == "custom") 1 else 2))
+            if (mobilePerfOn && activeTier != recTier) {
+                add(BtnOut(ui.t("Restore recommended"), "effects.tier:$recTier"))
+            }
+        }
         panel.blocks.add(
             BlockOut.ActionRow(
                 title = recBadge,
                 badge = if (mobilePerfOn && activeTier == "custom") ui.t("Custom configuration") else "",
-                buttons = if (mobilePerfOn && activeTier != recTier) listOf(BtnOut(ui.t("Restore recommended"), "effects.tier:$recTier")) else emptyList(),
+                buttons = topButtons,
             ),
         )
         if (!mobilePerfOn) {
@@ -964,10 +971,11 @@ internal object RustSettingsPacker {
             Triple("mid", "Mid-End", "Balanced" to "Smooth & balanced"),
             Triple("high", "High-End", "Pretty" to "More effects, light cooling"),
             Triple("flagship", "Flagship", "Max FX" to "Full effects, max detail"),
+            Triple("ultra", "Ultra", "Extreme" to "250 particles · 4× cache · thermal scaling off"),
         )
         panel.blocks.add(
             BlockOut.OptionCards(
-                colsWide = 4,
+                colsWide = tiers.size,
                 cards = tiers.map { (id, name, pair) ->
                     val isRec = recTier == id
                     CardOut(

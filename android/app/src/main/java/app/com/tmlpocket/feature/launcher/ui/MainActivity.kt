@@ -916,6 +916,7 @@ class MainActivity : ComponentActivity() {
                     "mid" -> ui.t("Mid-End")
                     "high" -> ui.t("High-End")
                     "flagship" -> ui.t("Flagship")
+                    "ultra" -> ui.t("Ultra")
                     else -> ui.t("Custom configuration")
                 }
                 val pendingRenderer = res.optString("pendingRendererPlugin").trim()

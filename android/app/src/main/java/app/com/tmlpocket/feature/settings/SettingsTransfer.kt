@@ -13,7 +13,7 @@ import org.json.JSONObject
 /**
  * Versioned JSON import/export for Performance, Game Rendering, Advanced, and Game Effects presets.
  *
- * Built-in effect tiers (low / mid / high / flagship) never export or modify CPU core usage
+ * Built-in effect tiers (low / mid / high / flagship / ultra) never export or modify CPU core usage
  * settings (gameCores, steadyCores). Only custom presets export and apply CPU core settings
  * alongside custom PerfConfig.json overrides.
  *
