@@ -47,7 +47,8 @@ public static partial class Library
         return aes.EncryptCbc(output.ToArray(), key);
     }
 
-    private static JsonObject Inspect(string path, bool player, bool details, ModArtwork? artwork = null, int selectedBank = -1)
+    private static JsonObject Inspect(string path, bool player, bool details, Lazy<string>? modStamp = null,
+        ModArtwork? artwork = null, int selectedBank = -1, JsonArray? listGear = null)
     {
         if (!player)
         {
@@ -117,7 +118,7 @@ public static partial class Library
             .FirstOrDefault(item => item?.wingSlot > 0)?.wingSlot ?? -1;
         result["wings"] = Wings(false);
         result["trialWings"] = Wings(true);
-        var groups = new JsonArray();
+        var groups = listGear ?? new JsonArray();
         var sidecar = Path.ChangeExtension(path, ".tplr");
         TagCompound? tags = null;
         if (File.Exists(sidecar))
@@ -130,11 +131,8 @@ public static partial class Library
             }
             catch (Exception) { result["partial"] = true; }
         }
-        if (!details && (artwork == null || tags == null))
-        {
-            MergeSnapshot(path, result, null);
-            return result;
-        }
+        // Only the list's modded equipment and the details view need item groups.
+        if (!details && (listGear == null || tags == null)) return result;
         JsonObject? Tagged(TagCompound tag, int slot)
         {
             var original = tag;
@@ -241,14 +239,11 @@ public static partial class Library
         groups.Add(extra);
         groups.Add(vanity);
         groups.Add(dyes);
+        if (!details) return result;
+        ArgumentNullException.ThrowIfNull(modStamp);
         artwork?.Resolve(result, groups, selectedBank);
-        if (!details)
-        {
-            MergeSnapshot(path, result, null);
-            return result;
-        }
-        ReadCatalog(path, result, groups);
-        MergeSnapshot(path, result, groups);
+        ReadCatalog(path, result, groups, modStamp);
+        MergeSnapshot(path, result, groups, modStamp);
         foreach (int bank in new[] { 1, 2, 3, 4, 9, 10, 11 })
         foreach (var item in groups[bank]!.AsArray().OfType<JsonObject>())
         {

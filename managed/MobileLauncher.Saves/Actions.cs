@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace MobileLauncher.Saves;
@@ -21,6 +22,32 @@ public static partial class Library
         return $"{info.Length}:{info.LastWriteTimeUtc.Ticks}";
     }
 
+    // Only a missing file means there are no favorites. Unreadable metadata must not
+    // authorize deletion, accept a migration or get overwritten with an empty table.
+    private static JsonObject? ReadFavorites(string path)
+    {
+        try
+        {
+            var options = new JsonDocumentOptions { AllowDuplicateProperties = false };
+            if (JsonNode.Parse(File.ReadAllText(path), documentOptions: options) is not JsonObject favorites)
+                return null;
+            foreach (var group in new[] { "Player", "World" })
+            {
+                if (!favorites.TryGetPropertyValue(group, out var node)) continue;
+                if (node is not JsonObject flags ||
+                    flags.Any(pair => pair.Value is not JsonValue value || !value.TryGetValue<bool>(out _)))
+                    return null;
+            }
+            return favorites;
+        }
+        catch (FileNotFoundException) { return new JsonObject(); }
+        catch (DirectoryNotFoundException) { return new JsonObject(); }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     private static JsonObject Execute(JsonObject request, string root)
     {
         bool player = request["player"]!.GetValue<bool>();
@@ -31,8 +58,9 @@ public static partial class Library
         NoLink(dir);
         var stars = Path.Combine(root, "favorites.json");
         NoLink(stars);
-        var favorites = File.Exists(stars) ? JsonNode.Parse(File.ReadAllText(stars))!.AsObject() : new JsonObject();
-        var flags = favorites[group]?.AsObject() ?? new JsonObject();
+        var action = request["action"]!.GetValue<string>();
+        var favorites = action == "details" ? null : ReadFavorites(stars);
+        var flags = favorites?[group]?.AsObject() ?? new JsonObject();
         bool Starred(string file) => flags[file]?.GetValue<bool>() == true;
         string Checked(JsonNode? entry)
         {
@@ -44,9 +72,8 @@ public static partial class Library
             if (Stamp(path) != entry["stamp"]!.GetValue<string>()) throw new IOException("存档已更改，请刷新后再试。");
             return path;
         }
-        var action = request["action"]!.GetValue<string>();
         var migrated = new JsonArray();
-        if (action == "list" && request["legacyStars"] is JsonArray legacy)
+        if (favorites != null && action == "list" && request["legacyStars"] is JsonArray legacy)
         {
             foreach (string path in legacy.Select(n => n!.ToString()))
             {
@@ -64,17 +91,21 @@ public static partial class Library
             }
         }
         var artwork = player && request["artStage"] != null ? new ModArtwork(root, request["artStage"]!.ToString()) : null;
+        // Captures share one mod set for this request. A later request must see mod changes.
+        var modStamp = player ? new Lazy<string>(() => ModStamp(root)) : null;
         if (action == "details")
         {
             var path = Checked(request["entry"]);
-            var detail = Inspect(path, player, true, artwork, request["bank"]?.GetValue<int>() ?? -1);
+            var detail = Inspect(path, player, true, modStamp, artwork, request["bank"]?.GetValue<int>() ?? -1);
             if (!player) MapPreview(path, detail, request["stage"]!.GetValue<string>());
             return detail;
         }
+        if (favorites == null && action is "favorite" or "delete" or "rename")
+            throw new IOException("无法读取 favorites.json，存档暂时只读。修复文件后请刷新。");
         if (action == "favorite")
         {
             string file = Path.GetFileName(Checked(request["entry"]));
-            if (favorites[group] == null) favorites[group] = flags;
+            if (favorites![group] == null) favorites[group] = flags;
             flags[file] = !Starred(file);
             AtomicWrite(stars, Encoding.UTF8.GetBytes(favorites.ToJsonString()));
         }
@@ -162,6 +193,7 @@ public static partial class Library
         else if (action != "list") throw new ArgumentException("未知存档操作。");
 
         var entries = new JsonArray();
+        var summaries = new Dictionary<string, PlayerSummary>();
         if (Directory.Exists(dir))
         foreach (var path in Directory.EnumerateFiles(dir).Where(p => p.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
                      .OrderByDescending(p => Starred(Path.GetFileName(p))).ThenByDescending(File.GetLastWriteTimeUtc))
@@ -171,7 +203,10 @@ public static partial class Library
             NoLink(path);
             NoLink(Path.ChangeExtension(path, companion));
             JsonObject entry;
-            try { entry = Inspect(path, player, false, artwork); }
+            try
+            {
+                entry = player ? PlayerListEntry(path, modStamp!, artwork, summaries) : Inspect(path, false, false);
+            }
             catch (Exception ex)
             {
                 var cause = ex.GetBaseException();
@@ -185,7 +220,9 @@ public static partial class Library
             entry["modified"] = new DateTimeOffset(File.GetLastWriteTimeUtc(path)).ToUnixTimeMilliseconds();
             entries.Add(entry);
         }
+        if (player) previousSummaries = summaries;
         var result = new JsonObject { ["entries"] = entries };
+        if (favorites == null) result["favoritesUnavailable"] = true;
         if (migrated.Count > 0) result["migratedStars"] = migrated;
         if (player)
         {
@@ -212,8 +249,8 @@ public static partial class Library
         finally { File.Delete(temp); }
     }
 
-    // Same journal read by LegacySaveRecovery under the shared instance lock. The plan is
-    // durable before the first move and the directory rename commits the entire batch.
+    // LegacySaveRecovery reads this journal under the shared instance lock. Publish the
+    // plan before creating character map folders. Renaming the transaction commits the batch.
     private static void Transact(string root, List<(string source, string target)> plan, bool import)
     {
         if (plan.Count is < 1 or > 100000) throw new InvalidDataException();
@@ -228,18 +265,22 @@ public static partial class Library
             NoLink(source);
             NoLink(target);
             if (!SafeName(Path.GetFileName(target))) throw new InvalidDataException();
-            if (import)
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                File.Copy(source, Slot(i));
-            }
+            if (import) File.Copy(source, Slot(i));
         }
         File.WriteAllLines(Path.Combine(stage, "pending"), new[] { import ? "import" : "delete" }
             .Concat(plan.Select(p => Path.GetRelativePath(root, p.target))));
         File.Move(Path.Combine(stage, "pending"), Path.Combine(stage, "plan"));
         for (int i = 0; i < plan.Count; i++)
-            if (import) File.Move(Slot(i), plan[i].target);
+        {
+            if (import)
+            {
+                var parent = Path.GetDirectoryName(plan[i].target)!;
+                NoLink(parent);
+                Directory.CreateDirectory(parent);
+                File.Move(Slot(i), plan[i].target);
+            }
             else File.Move(plan[i].source, Slot(i));
+        }
         Directory.Move(stage, done);
         try { Directory.Delete(done, true); } catch (IOException) { /* recovered on next access */ }
     }
