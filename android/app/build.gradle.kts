@@ -255,6 +255,7 @@ android {
     }
 
 
+    if (!arm32) sourceSets["main"].jniLibs.srcDir("../../build/workshop-hy/jniLibs")
     if (!arm32) sourceSets["main"].assets.directories.add("src/arm64/assets")
 
     packaging {

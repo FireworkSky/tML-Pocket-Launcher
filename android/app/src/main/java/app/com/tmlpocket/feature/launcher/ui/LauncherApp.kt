@@ -194,6 +194,25 @@ private fun RustTransientOverlays(
         )
     }
 
+    lib.overlayTexture?.let { entry ->
+        val close = { lib.overlayTexture = null }
+        val file = entry.optString("file")
+        LauncherAlertDialog(
+            onDismissRequest = close,
+            title = { Text(workshopDisplayTitle(entry.optString("title"), file, entry.libraryString("description"))) },
+            text = {
+                Column {
+                    Text(rememberWorkshopRichText(entry.libraryString("description").ifBlank { ui.t("No description available") },
+                        MaterialTheme.colorScheme.surface.isDarkSurface(), MaterialTheme.colorScheme.primary, protectCredits = true))
+                    Spacer(Modifier.height(12.dp))
+                    Text(file, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            dismissButton = { TranslationButton() },
+            confirmButton = { TextButton(onClick = close) { Text(ui.t("Close")) } },
+        )
+    }
+
     // 4. Adaptive Mod Detail Sheet (Overview, Workshop Comments, Changelogs, Config Editor & 2-tap Delete)
     lib.overlayModDetail?.let { activeTarget ->
         val mods = ui.state.optJSONArray("mods").objects()
@@ -248,7 +267,7 @@ private fun RustTransientOverlays(
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(ui.t("Compatible updates will be downloaded and installed for the following {count} mods.").replace("{count}", pending.size.toString()))
-                        pending.forEach { (title, target) -> Text("$title · ${target.optString("expectedVersion")}") }
+                        pending.forEach { (title, target) -> Text("${WorkshopTranslation.title(title)} · ${target.optString("expectedVersion")}") }
                     }
                 },
                 confirmButton = {
@@ -311,6 +330,21 @@ private fun RustTransientOverlays(
 
     // ---- Phase 3 Transient Overlays (Settings / Controls / About) ----
     if (cfg != null) {
+        if (cfg.overlayDeleteTranslation) {
+            val dismiss = { cfg.overlayDeleteTranslation = false }
+            LauncherAlertDialog(
+                onDismissRequest = dismiss,
+                title = { Text(ui.t("Delete pack")) },
+                text = { Text(ui.t("This will delete the imported pack and turn off auto-translate. The original ZIP file will be kept.")) },
+                dismissButton = { TextButton(onClick = dismiss) { Text(ui.t("Cancel")) } },
+                confirmButton = {
+                    TextButton(
+                        enabled = WorkshopTranslation.ready && !WorkshopTranslation.changingPack && !ui.state.optBoolean("busy"),
+                        onClick = { dismiss(); WorkshopTranslation.deletePack() },
+                    ) { Text(ui.t("Delete pack"), color = MaterialTheme.colorScheme.error) }
+                },
+            )
+        }
         if (cfg.overlayRendererPlugins) {
             RendererPluginsSheet(ui, ui.state.optJSONArray("rendererPlugins").objects()) {
                 cfg.overlayRendererPlugins = false

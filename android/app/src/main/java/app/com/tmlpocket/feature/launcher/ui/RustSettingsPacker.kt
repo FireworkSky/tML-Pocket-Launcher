@@ -68,6 +68,7 @@ internal object RustSettingsPacker {
         SearchHit("Appearance", "Custom Background", "Solid color, custom tint, image, or local video background", "wallpaper background tint video image"),
         SearchHit("Appearance", "Game loading animation", "Custom loading animation (GIF / WebP / MP4)", "loading animation gif webp mp4"),
         SearchHit("Appearance", "Game loading background", "PNG / JPEG / GIF / WebP / MP4", "loading background wallpaper"),
+        SearchHit("Controls", "Offline translation", "Auto-translate", "Steam Workshop translation translate import pack delete pack ZIP"),
         SearchHit("Controls", "Auto-hide touch controls (KBM)", "Auto-hide touch controls and use desktop hotbar with KBM", "kbm keyboard mouse auto hide hotbar"),
         SearchHit("Controls", "Mod Hotkey Wheel", "4-way touch wheel for Rage, Adrenaline, Dash, etc.", "hotkey wheel calamity rage adrenaline dash"),
         SearchHit("Controls", "Game patches", "Built-in patches are updated with the launcher.", "patch perfconfig optimization suite", flag = "patches"),
@@ -1104,7 +1105,41 @@ internal object RustSettingsPacker {
         out.add(panel)
     }
 
+    private fun buildTranslation(ui: LauncherUi): PanelOut {
+        val panel = PanelOut(title = ui.t("Offline translation"))
+        val canChange = !WorkshopTranslation.changingPack && !ui.state.optBoolean("busy")
+        val enabled = WorkshopTranslation.enabled
+        val ready = WorkshopTranslation.ready
+        panel.blocks.add(
+            BlockOut.ActionRow(
+                title = ui.t("Translation pack"),
+                detail = if (WorkshopTranslation.changingPack) WorkshopTranslation.status else ui.t(if (ready) "Imported" else "Not imported"),
+                buttons = listOf(
+                    BtnOut(
+                        label = ui.t(if (WorkshopTranslation.deleting) "Deleting…" else "Delete pack"),
+                        action = "settings.translation.delete", style = 3, enabled = canChange && ready,
+                    ),
+                    BtnOut(
+                        label = if (WorkshopTranslation.importing) ui.t("Importing…") else ui.t("Import pack"),
+                        action = "settings.translation.import", enabled = canChange,
+                    ),
+                ),
+            ),
+        )
+        panel.blocks.add(
+            BlockOut.ToggleRow(
+                title = ui.t("Auto-translate"),
+                detail = ui.t("Automatically translate into the current launcher language"),
+                checked = enabled,
+                enabled = WorkshopTranslation.ready && !WorkshopTranslation.changingPack,
+                action = if (enabled) "settings.translation.disable" else "settings.translation.enable",
+            ),
+        )
+        return panel
+    }
+
     private fun buildControlsAndPatches(ui: LauncherUi, cfg: RustSettingsState, out: MutableList<PanelOut>) {
+        out.add(buildTranslation(ui))
         val prof = cfg.controlsProfile
         val ready = prof != null && !cfg.controlsSaving
         val panel = PanelOut(title = ui.t("Touch & Input"))

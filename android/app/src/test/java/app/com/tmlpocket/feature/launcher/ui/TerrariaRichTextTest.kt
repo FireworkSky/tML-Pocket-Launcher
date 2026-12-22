@@ -61,6 +61,23 @@ class TerrariaRichTextTest {
     }
 
     @Test
+    fun workshopOverviewTranslatesHeadingAndBodyButKeepsCodeAndStyles() {
+        val heading = "What is this mod"
+        val body = "This mod improves the visual of enemy's health bar, adding animations and vfx to enhance your experience."
+        val source = formatTerrariaRichText("[h1]$heading[/h1]\n$body\n[code]HealthBar.enabled[/code]")
+        val credits = WorkshopCredits.ranges(source.text)
+        val translated = translateWorkshopRuns(source, credits) { run ->
+            assertFalse(run.contains("HealthBar.enabled"))
+            run.replace(heading, "Overview").replace(body, "Animated health bars.")
+        }
+        assertTrue(translated.text.startsWith("Overview\n"))
+        assertTrue(translated.text.endsWith("Animated health bars.\nHealthBar.enabled"))
+        assertTrue(translated.spanStyles.any { it.start == 0 && it.end == "Overview".length })
+        assertEquals(source.text, translateWorkshopRuns(source, credits) { it }.text)
+        assertEquals(WorkshopLexicon.get("terms.healthBar"), WorkshopTerms.topic(body))
+    }
+
+    @Test
     fun handlesMalformedOrUnclosedTagsWithoutCrashing() {
         val sample = "[c/FFE900:Unclosed gold text with [b]bold"
         val rich = formatTerrariaRichText(sample, darkSurface = true)

@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -43,6 +44,20 @@ internal fun formatCompactCount(n: Long): String = when {
 private fun formatEpochDate(epochSec: Long): String {
     if (epochSec <= 0L) return "—"
     return SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(epochSec * 1000L))
+}
+
+@Composable
+internal fun TranslationButton() {
+    val label = WorkshopTranslation.button
+    if (label.isEmpty()) return
+    TextButton(
+        onClick = { WorkshopTranslation.toggleOriginal() },
+        enabled = !WorkshopTranslation.translating,
+        modifier = Modifier.height(36.dp),
+        contentPadding = PaddingValues(horizontal = 7.dp),
+    ) {
+        Text(label, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 internal data class ModDetailTarget(
@@ -87,6 +102,11 @@ internal fun ModDetailSheet(
                 else -> "overview"
             },
         )
+    }
+
+    DisposableEffect(workshopId, localId, activeTab) {
+        WorkshopTranslation.enter("detail:$workshopId:$localId:$activeTab")
+        onDispose { WorkshopTranslation.enter("list:${ui.page}") }
     }
 
     // Workshop details state
@@ -134,7 +154,7 @@ internal fun ModDetailSheet(
                     other.optJSONArray("dependencies").objects().any {
                         !it.optBoolean("optional") && it.optString("name").equals(localId, ignoreCase = true)
                     })
-        }.map { stripTerrariaAndBbCode(it.optString("title")).ifBlank { it.optString("id") } }
+        }
     }
 
     LaunchedEffect(workshopId) {
@@ -212,8 +232,14 @@ internal fun ModDetailSheet(
         ?: localMod?.optString("title")?.takeIf { it.isNotBlank() }
         ?: localId.ifBlank { workshopId }
     val title = stripTerrariaAndBbCode(rawTitle).ifBlank { localId.ifBlank { workshopId } }
-    val richTitle = remember(rawTitle, darkSurface, colors.primary) {
-        formatTerrariaRichText(rawTitle, darkSurface = darkSurface, accentColor = colors.primary)
+    val rawDesc = detail?.libraryString("fullDescription")?.takeIf { it.isNotBlank() }
+        ?: detail?.libraryString("description")?.takeIf { it.isNotBlank() }
+        ?: localMod?.libraryString("description").orEmpty()
+    // Sharing, dependency checks and download requests always use the source title.
+    val richTitle = if (title == localId || title == workshopId) {
+        AnnotatedString(title)
+    } else {
+        rememberWorkshopRichText(rawTitle, darkSurface, colors.primary, titleDescription = rawDesc)
     }
     val author = localMod?.optString("author")?.takeIf { it.isNotBlank() }
         ?: detail?.optString("author")?.takeIf { it.isNotBlank() }
@@ -224,7 +250,7 @@ internal fun ModDetailSheet(
     } ?: ""
     val sizeBytes = localMod?.optLong("size")?.takeIf { it > 0 } ?: detail?.optLong("fileSize") ?: 0L
     val updatedStr = detail?.optLong("timeUpdated")?.takeIf { it > 0L }?.let { "${ui.t("Updated")} ${formatEpochDate(it)}" } ?: ""
-    val subtitle = listOf(author, versionStr, if (sizeBytes > 0) librarySize(sizeBytes) else "", updatedStr)
+    val subtitle = listOf(WorkshopTranslation.credit(author), versionStr, if (sizeBytes > 0) librarySize(sizeBytes) else "", updatedStr)
         .filter(String::isNotBlank)
         .joinToString(" · ")
 
@@ -241,7 +267,7 @@ internal fun ModDetailSheet(
                 ?: detail?.optString("previewUrl")?.takeIf { it.isNotBlank() }
                 ?: target.updateMatch?.optString("bannerUrl")?.takeIf { it.isNotBlank() }
                 ?: target.updateMatch?.optString("previewUrl").orEmpty()
-            if (fallbackUrl.isNotBlank()) listOf(JSONObject().put("type", "image").put("url", fallbackUrl).put("filename", title))
+            if (fallbackUrl.isNotBlank()) listOf(JSONObject().put("type", "image").put("url", fallbackUrl))
             else emptyList()
         }
     }
@@ -262,6 +288,7 @@ internal fun ModDetailSheet(
     LauncherPopup(onClose, LauncherPopupKind.WideModal) {
         BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
             val portrait = maxWidth < 560.dp
+            val stackedTabs = portrait || (WorkshopTranslation.enabled && maxWidth < 700.dp)
             val showHeaderSteam = maxWidth >= 700.dp
             Column(Modifier.fillMaxSize()) {
                 // Wide Split-Modal Header: Icon + Badge/Title/Subtitle on left, inline Tabs + Steam + Close on landscape
@@ -292,7 +319,7 @@ internal fun ModDetailSheet(
                                 when {
                                     target.localIconData.startsWith("data:image/") -> LibraryThumbnail(target.localIconData)
                                     !detail?.optString("previewUrl").isNullOrBlank() ->
-                                        StoreImage(detail!!.optString("previewUrl"), title, Modifier.fillMaxSize())
+                                        StoreImage(detail!!.optString("previewUrl"), richTitle.text, Modifier.fillMaxSize())
                                     else -> StoreIcon(if (target.appId == 1281930) "mod" else "wallpaper", Modifier.size(20.dp))
                                 }
                             }
@@ -326,7 +353,7 @@ internal fun ModDetailSheet(
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (!portrait) {
+                            if (!stackedTabs) {
                                 tabs.forEach { (id, label) ->
                                     DetailTabButton(label, activeTab == id, btnShape) { activeTab = id }
                                 }
@@ -336,10 +363,11 @@ internal fun ModDetailSheet(
                                     }
                                 }
                             }
+                            TranslationButton()
                             PackButton("×", accessibility = ui.t("Close"), click = onClose)
                         }
                     }
-                    if (portrait) {
+                    if (stackedTabs) {
                         Row(
                             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -396,9 +424,9 @@ internal fun ModDetailSheet(
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = colors.primary,
                                             )
-                                            val formattedChange = remember(ch.optString("description"), darkSurface, colors.primary) {
-                                                formatTerrariaRichText(ch.optString("description"), darkSurface = darkSurface, accentColor = colors.primary)
-                                            }
+                                            val formattedChange = rememberWorkshopRichText(
+                                                ch.libraryString("description"), darkSurface, colors.primary, protectCredits = true,
+                                            )
                                             if (formattedChange.text.isNotBlank()) {
                                                 Text(
                                                     formattedChange,
@@ -490,9 +518,9 @@ internal fun ModDetailSheet(
                                                         }
                                                         Text(cm.optString("timestamp"), fontSize = 10.sp, color = colors.onSurfaceVariant)
                                                     }
-                                                    val formattedComment = remember(cm.optString("text"), darkSurface, colors.primary) {
-                                                        formatTerrariaRichText(cm.optString("text"), darkSurface = darkSurface, accentColor = colors.primary)
-                                                    }
+                                                    val formattedComment = rememberWorkshopRichText(
+                                                        cm.libraryString("text"), darkSurface, colors.primary, protectCredits = true,
+                                                    )
                                                     Text(formattedComment, fontSize = 12.sp, lineHeight = 17.sp)
                                                 }
                                             }
@@ -758,14 +786,13 @@ internal fun ModDetailSheet(
                                         Text(detailError, fontSize = 12.sp, color = colors.error)
                                     }
 
-                                    // Formatted Description
-                                    val rawDesc = detail?.optString("fullDescription")?.takeIf { it.isNotBlank() }
-                                        ?: detail?.optString("description")?.takeIf { it.isNotBlank() }
-                                        ?: localMod?.optString("description").orEmpty()
-                                    val formattedDesc = remember(rawDesc, darkSurface, colors.primary) {
-                                        val parsed = formatTerrariaRichText(rawDesc, darkSurface = darkSurface, accentColor = colors.primary)
-                                        if (parsed.length > 4000) parsed.subSequence(0, 4000) else parsed
+                                    val topic = remember(title, rawDesc) {
+                                        WorkshopTerms.topic("$title ${rawDesc.take(480)}") +
+                                            if (WorkshopTerraria.fables(title)) "\u0001Fables" else ""
                                     }
+                                    val formattedDesc = rememberWorkshopRichText(
+                                        rawDesc, darkSurface, colors.primary, limit = 4000, topic = topic, protectCredits = true,
+                                    )
                                     Text(
                                         formattedDesc.takeIf { it.text.isNotBlank() }
                                             ?: androidx.compose.ui.text.AnnotatedString(ui.t("No mod description available.")),
@@ -790,7 +817,7 @@ internal fun ModDetailSheet(
                                         ) {
                                             tagChips.forEach { chip ->
                                                 Text(
-                                                    chip,
+                                                    WorkshopTranslation.tag(chip),
                                                     Modifier
                                                         .background(colors.primaryContainer.copy(alpha = 0.65f), shape)
                                                         .border(1.dp, colors.primary.copy(alpha = 0.35f), shape)
@@ -816,12 +843,12 @@ internal fun ModDetailSheet(
                                             val info = detail!!
                                             MetaRow(ui.t("Subscribers"), formatCompactCount(info.optLong("subscriptions")))
                                             val modSide = info.optString("modSide").ifBlank { "—" }
-                                            MetaRow(ui.t("Mod Side"), modSide)
+                                            MetaRow(ui.t("Mod Side"), WorkshopTranslation.tag(modSide))
                                             val tmlVers = info.optJSONArray("tmlVersions").storeStrings()
                                             if (tmlVers.isNotEmpty()) MetaRow("tModLoader", tmlVers.joinToString(", "))
                                             val langs = info.optJSONArray("languages").storeStrings()
                                             if (langs.isNotEmpty()) {
-                                                val shown = langs.take(4).joinToString(", ") + if (langs.size > 4) " +${langs.size - 4}" else ""
+                                                val shown = langs.take(4).joinToString(", ", transform = WorkshopTranslation::tag) + if (langs.size > 4) " +${langs.size - 4}" else ""
                                                 MetaRow(ui.t("Languages"), shown)
                                             }
                                             MetaRow(ui.t("Posted"), formatEpochDate(info.optLong("timeCreated")))
@@ -863,7 +890,7 @@ internal fun ModDetailSheet(
                                             HorizontalDivider(color = colors.outline)
                                             Text(ui.t("Required Mods"), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                             localDeps.forEach { dep ->
-                                                val depTitle = stripTerrariaAndBbCode(dep.optString("title", dep.optString("name"))).ifBlank { dep.optString("name") }
+                                                val depTitle = workshopDisplayTitle(dep.libraryString("title"), dep.libraryString("name"), inDetail = true)
                                                 Text(
                                                     "• $depTitle (${dep.optString("status")})",
                                                     fontSize = 11.sp,
@@ -889,7 +916,9 @@ internal fun ModDetailSheet(
                                     if (deleteArmed && enabledDependents.isNotEmpty()) {
                                         Text(
                                             ui.t("Warning: enabled mod(s) depend on this mod and will be disabled: ") +
-                                                enabledDependents.joinToString(ui.t(", ")),
+                                                enabledDependents.joinToString(ui.t(", ")) {
+                                                    workshopDisplayTitle(it.libraryString("title"), it.libraryString("id"), inDetail = true)
+                                                },
                                             fontSize = 11.sp,
                                             color = colors.error,
                                         )

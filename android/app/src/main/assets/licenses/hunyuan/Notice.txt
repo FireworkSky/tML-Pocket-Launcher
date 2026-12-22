@@ -1,0 +1,5 @@
+Tencent HY is licensed under the Tencent HY Community License Agreement, Copyright © 2025 Tencent. All Rights Reserved. The trademark rights of “Tencent HY” are owned by Tencent or its affiliate.
+
+Tencent HY-MT1.5-1.8B (Q4_K_M, Q6_K, Q8_0): supported unmodified models from https://modelscope.cn/models/Tencent-Hunyuan/HY-MT1.5-1.8B-GGUF
+The accompanying Tencent HY Community License Agreement applies, including the use restrictions in Sections 5(a) and 5(b). The agreement excludes the European Union, United Kingdom and South Korea.
+This is a private, locally built modification of tML Pocket Launcher, not a Tencent service. Tencent is not affiliated with, associated with, sponsoring, or endorsing this launcher or its translation integration.

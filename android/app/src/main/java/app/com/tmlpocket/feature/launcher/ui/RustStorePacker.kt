@@ -97,15 +97,14 @@ internal object RustStorePacker {
         w.i32(visible.size)
         for (item in visible) {
             val id = item.optString("id")
-            val rawName = item.optString("title").ifBlank { id }
-            val name = stripTerrariaAndBbCode(rawName).ifBlank { id }
-            val tags = item.optJSONArray("tags").storeStrings()
+            val name = workshopDisplayTitle(item.optString("title"), id, item.libraryString("description"))
+            val tags = item.optJSONArray("tags").storeStrings().take(3).map(WorkshopTranslation::tag)
             val author = item.optString("author").ifBlank { item.wsTag("author") }
             val bannerUrl = item.optString("bannerUrl").ifBlank { item.optString("previewUrl") }
             val iconUrl = item.optString("previewUrl").ifBlank { bannerUrl }
             val comments = item.optLong("commentCount")
             val previews = item.optInt("previewCount")
-            val modSide = item.optString("modSide").ifBlank { item.wsTag("modside") }
+            val modSide = WorkshopTranslation.tag(item.optString("modSide").ifBlank { item.wsTag("modside") })
 
             val votesBadge = "★ ${formatCompactCount(item.optLong("votesUp"))}"
             val commentsBadge = if (comments > 0L) "💬 ${formatCompactCount(comments)}" else ""
@@ -114,7 +113,9 @@ internal object RustStorePacker {
                 modSide.isNotBlank() -> modSide
                 else -> tags.firstOrNull().orEmpty()
             }
-            val subtitle = author.ifBlank { tags.take(3).joinToString(" · ").ifBlank { "ID $id" } }
+            val subtitle = WorkshopTranslation.credit(author).ifBlank {
+                tags.joinToString(" · ").ifBlank { "ID $id" }
+            }
             val footMeta = listOf("${formatCompactCount(item.optLong("subscriptions"))} ${ui.t("subs")}", modSide)
                 .filter(String::isNotBlank).joinToString(" · ")
 
@@ -335,7 +336,10 @@ internal object RustStorePacker {
             w.u64(task.id)
             w.u8(ico)
             w.str(ui.t(task.source))
-            w.str(task.name)
+            val displayName = if (task.method == "workshop.download") {
+                workshopDisplayTitle(task.name, task.args.optString("id")).ifBlank { task.name }
+            } else task.name
+            w.str(displayName)
             w.str(ui.t(dlStatusLabels[task.status] ?: task.status))
             w.str(sizeStr)
             w.str(if (msg.isNotBlank()) ui.t(msg) else "")

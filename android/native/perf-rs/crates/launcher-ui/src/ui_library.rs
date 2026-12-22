@@ -1229,7 +1229,13 @@ fn build_textures(
             let bid = 2700 + (i as u32) * 3;
             let dw = measure_pill_w(atlas, &tex.s_details, 11.5 * dp, false, dp);
             let dr = Rect::new(r.x + 14.0 * dp, act_y, dw, 30.0 * dp);
-            let p = ctrl.push_hit(bid, dr, format!("info:{}\x1f{}", item.title, item.description), true);
+            // A translated detail is a live sheet: don't freeze the current text in local_confirm.
+            let details = if item.description.is_empty() {
+                format!("textures.detail:{}", item.file)
+            } else {
+                format!("info:{}\x1f{}", item.title, item.description)
+            };
+            let p = ctrl.push_hit(bid, dr, details, true);
             draw_pill_button(state, palette, dr, &tex.s_details, None, PillStyle::Normal, true, p, dp, atlas, list);
 
             let in_game = !item.archived;

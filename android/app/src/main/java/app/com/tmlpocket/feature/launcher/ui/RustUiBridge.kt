@@ -551,7 +551,7 @@ internal object RustUiBridge {
                     modalKind = 9
                     modalTitle = ui.t("Download required mods")
                     modalBody = deps.joinToString("\n") { dep ->
-                        listOf(dep.optString("title", dep.optString("name")), dep.optString("requiredVersion"))
+                        listOf(workshopDisplayTitle(dep.optString("title"), dep.optString("name")), dep.optString("requiredVersion"))
                             .filter(String::isNotBlank).joinToString(" · ")
                     }
                     modalCancel = ui.t("Not now")
@@ -584,6 +584,9 @@ internal object RustUiBridge {
             )
             else -> emptyList()
         }
+        val tabs = if (screenMode in listOf(6, 10, 19, 20) && WorkshopTranslation.button.isNotEmpty()) {
+            topTabs + Triple("translation.toggle", WorkshopTranslation.button, topTabs.isEmpty())
+        } else topTabs
         val topImportLabel = if (page in setOf("manage", "textures", "players", "worlds")) ui.t("Import") else ""
         val returnToGameLabel = if (ui.returnToGame != null) ui.t("Return to game") else ""
 
@@ -594,8 +597,8 @@ internal object RustUiBridge {
         w.str(pageTitle)
         w.bool(canGoBack)
         w.u8(railIndexFor(page))
-        w.u8(topTabs.size)
-        for ((act, lbl, sel) in topTabs) {
+        w.u8(tabs.size)
+        for ((act, lbl, sel) in tabs) {
             w.str(act)
             w.str(lbl)
             w.bool(sel)
@@ -1118,7 +1121,7 @@ internal object RustUiBridge {
         for (mod in sorted) {
             val id = mod.optString("id")
             val title = stripTerrariaAndBbCode(mod.optString("title")).ifBlank { id }
-            val author = mod.libraryString("author").ifEmpty { id }
+            val author = WorkshopTranslation.credit(mod.libraryString("author")).ifEmpty { id }
             val ver = mod.libraryString("version").let { if (it.isNotBlank() && !it.startsWith("v", true)) "v$it" else it }
             val builtin = mod.optBoolean("builtin")
             val side = if (builtin) ui.t("Built-in") else modSideLabel(mod)
@@ -1133,7 +1136,7 @@ internal object RustUiBridge {
             val updBadge = if (match?.optBoolean("update") == true && modUpdateTarget(mod, match, title) != null) "↑ ${match.optString("version")}" else ""
 
             w.str(id)
-            w.str(title)
+            w.str(if (title == id) title else WorkshopTranslation.listTitle(title, mod.libraryString("description")))
             w.str(meta)
             w.str(librarySize(mod.optLong("size")))
             w.str(updBadge)
@@ -1324,13 +1327,13 @@ internal object RustUiBridge {
         w.i32(visible.size)
         for (entry in visible) {
             val file = entry.optString("file")
-            val summary = listOf(entry.libraryString("author"), entry.libraryString("version"), librarySize(entry.optLong("size", -1)))
+            val summary = listOf(WorkshopTranslation.credit(entry.libraryString("author")), entry.libraryString("version"), librarySize(entry.optLong("size", -1)))
                 .filter(String::isNotBlank).joinToString(" · ")
             val desc = entry.libraryString("description").ifEmpty { ui.t("No description available") } + "\n\n$file"
             w.str(file)
-            w.str(entry.optString("title").ifBlank { file })
+            w.str(workshopDisplayTitle(entry.optString("title"), file, entry.libraryString("description")))
             w.str(summary)
-            w.str(desc)
+            w.str(if (WorkshopTranslation.enabled) "" else desc)
             w.bool(entry.optBoolean("archived"))
             w.bool(entry.optBoolean("valid"))
             w.u64(lib.texturesThumbIds[file] ?: 0L)

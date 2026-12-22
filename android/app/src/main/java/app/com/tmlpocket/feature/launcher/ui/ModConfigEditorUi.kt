@@ -319,7 +319,7 @@ internal fun ModConfigEditorTab(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    stripTerrariaAndBbCode(tab.displayName).ifBlank { tab.className },
+                                    WorkshopTranslation.text(stripTerrariaAndBbCode(tab.displayName)).ifBlank { tab.className },
                                     fontSize = 11.sp,
                                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                                     color = if (active) colors.primary else colors.onSurface,
@@ -447,9 +447,7 @@ internal fun ModConfigEditorTab(
                                 sections.forEach { section ->
                                     if (section.header.isNotBlank()) {
                                         val dark = colors.surface.isDarkSurface()
-                                        val headerText = remember(section.header, dark, colors.primary) {
-                                            formatTerrariaRichText(section.header, darkSurface = dark, accentColor = colors.primary)
-                                        }
+                                        val headerText = rememberWorkshopRichText(section.header, dark, colors.primary)
                                         Row(
                                             Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp),
                                             verticalAlignment = Alignment.CenterVertically,
@@ -608,12 +606,8 @@ private fun SchemaConfigFieldRow(
     val modified = valuesDiffer(currentValue, field.defaultValue)
 
     val dark = colors.surface.isDarkSurface()
-    val richLabel = remember(field.label, dark, colors.primary) {
-        formatTerrariaRichText(field.label, darkSurface = dark, accentColor = colors.primary)
-    }
-    val richTooltip = remember(field.tooltip, dark, colors.primary) {
-        formatTerrariaRichText(field.tooltip, darkSurface = dark, accentColor = colors.primary)
-    }
+    val richLabel = rememberWorkshopRichText(field.label, dark, colors.primary)
+    val richTooltip = rememberWorkshopRichText(field.tooltip, dark, colors.primary)
 
     val headerLabel: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -833,7 +827,7 @@ private fun SchemaConfigFieldRow(
                 Box(Modifier.weight(1f).padding(end = 8.dp)) { headerLabel() }
                 Box {
                     Text(
-                        "$currentLabel ⌄",
+                        "${WorkshopTranslation.text(currentLabel)} ⌄",
                         Modifier
                             .clip(btnShape)
                             .background(colors.primaryContainer)
@@ -849,7 +843,7 @@ private fun SchemaConfigFieldRow(
                         field.enumValues.forEachIndexed { idx, opt ->
                             val lbl = stripTerrariaAndBbCode(field.enumLabels.getOrElse(idx) { opt }).ifBlank { opt }
                             DropdownMenuItem(
-                                text = { Text(lbl, fontSize = 12.sp) },
+                                text = { Text(WorkshopTranslation.text(lbl), fontSize = 12.sp) },
                                 onClick = {
                                     menuOpen = false
                                     onUpdate(opt)

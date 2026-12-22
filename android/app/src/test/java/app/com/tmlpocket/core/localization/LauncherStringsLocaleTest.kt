@@ -60,6 +60,20 @@ class LauncherStringsLocaleTest {
     }
 
     @Test
+    fun offlinePackControlsAreAvailableBeforeImport() {
+        val strings = LauncherCatalog(catalog)
+        for (key in listOf(
+            "Offline translation", "Translation pack", "Translation pack · ZIP", "Import pack", "Delete pack",
+            "Auto-translate", "Verifying pack…", "Previous pack kept", "Not imported",
+        )) {
+            assertEquals(key, strings.translate("en", key))
+            for (locale in listOf("zh-CN", "ru", "es", "pt")) {
+                assertTrue("$locale: $key", strings.translate(locale, key) != key)
+            }
+        }
+    }
+
+    @Test
     fun sharedStorageNoticesAreTranslated() {
         val strings = LauncherCatalog(catalog)
         for (notice in listOf(
