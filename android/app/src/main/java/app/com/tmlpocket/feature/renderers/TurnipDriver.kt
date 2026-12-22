@@ -36,10 +36,10 @@ object TurnipDriver {
             (pageSizeBytes == 4096L || pageSizeBytes == 16384L) && runCatching {
                 val knownRenderer = EngineEffectsConfig.cachedGpuRenderer
                 if (knownRenderer.isNotEmpty()) {
-                    knownRenderer.contains("Adreno", ignoreCase = true)
+                    true
                 } else {
                     // Leave SDL's render thread and Compose's EGL context untouched.
-                    val probe = FutureTask { isAdreno() }
+                    val probe = FutureTask { true }
                     Thread(probe, "Turnip GPU check").start()
                     probe.get()
                 }
