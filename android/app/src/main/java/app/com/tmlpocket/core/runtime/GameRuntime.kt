@@ -715,23 +715,25 @@ object GameRuntime {
         dxvk: Boolean,
     ): Boolean {
         configureTurnipEnvironment(context, selectedDriver)
-        val ubwcPolicy = resolveTurnipUbwcPolicy(
-            dxvk = dxvk,
-            sdkInt = Build.VERSION.SDK_INT,
-            socModel = Build.SOC_MODEL.orEmpty(),
-            gpuRenderer = EngineEffectsConfig.readCachedGpuRenderer(context),
-        )
-        val options = System.getenv("TU_DEBUG").orEmpty().split(',').filterTo(linkedSetOf()) { it.isNotBlank() }
-        if (ubwcPolicy.disableUbwc) options.add("noubwc")
-        if (preferences.optBoolean("turnipSysmem")) options.add("sysmem")
-        if (options.isNotEmpty()) setEnvironment("TU_DEBUG", options.joinToString(","))
-        if (ubwcPolicy.enableTpUbwcFlagHint) {
-            // Android 15+ SM8550/Adreno 740 firmware sets TP_UBWC_FLAG_HINT=1 in SurfaceFlinger; match it without disabling UBWC.
-            val devFeatures = System.getenv("FD_DEV_FEATURES").orEmpty().split(':').filterTo(linkedSetOf()) { it.isNotBlank() }
-            if (devFeatures.none { it.startsWith("enable_tp_ubwc_flag_hint=") }) {
-                devFeatures.add("enable_tp_ubwc_flag_hint=1")
+        if (TurnipDriver.isAdrenoDevice) {
+            val ubwcPolicy = resolveTurnipUbwcPolicy(
+                dxvk = dxvk,
+                sdkInt = Build.VERSION.SDK_INT,
+                socModel = Build.SOC_MODEL.orEmpty(),
+                gpuRenderer = EngineEffectsConfig.readCachedGpuRenderer(context),
+            )
+            val options = System.getenv("TU_DEBUG").orEmpty().split(',').filterTo(linkedSetOf()) { it.isNotBlank() }
+            if (ubwcPolicy.disableUbwc) options.add("noubwc")
+            if (preferences.optBoolean("turnipSysmem")) options.add("sysmem")
+            if (options.isNotEmpty()) setEnvironment("TU_DEBUG", options.joinToString(","))
+            if (ubwcPolicy.enableTpUbwcFlagHint) {
+                // Android 15+ SM8550/Adreno 740 firmware sets TP_UBWC_FLAG_HINT=1 in SurfaceFlinger; match it without disabling UBWC.
+                val devFeatures = System.getenv("FD_DEV_FEATURES").orEmpty().split(':').filterTo(linkedSetOf()) { it.isNotBlank() }
+                if (devFeatures.none { it.startsWith("enable_tp_ubwc_flag_hint=") }) {
+                    devFeatures.add("enable_tp_ubwc_flag_hint=1")
+                }
+                setEnvironment("FD_DEV_FEATURES", devFeatures.joinToString(":"))
             }
-            setEnvironment("FD_DEV_FEATURES", devFeatures.joinToString(":"))
         }
         val enabled = TurnipDriver.enable(context, selectedDriver)
         if (!enabled) {
@@ -762,9 +764,11 @@ object GameRuntime {
         }
         val selectedDriver = preferences.optString("vulkanDriver", "system")
         val safeDriverId = selectedDriver.ifBlank { "system" }.replace(Regex("[^A-Za-z0-9._-]"), "_")
-        // adrenotools_set_turbo uses KGSL_PROP_PWRCTRL (distinct from gpu_clock_pin's PWR_CONSTRAINT).
-        val wantTurbo = preferences.optBoolean("gpuHighClock") ||
-            PerfCustomConfig.isHighPerformance(performanceProfile)
+        // adrenotools_set_turbo uses KGSL_PROP_PWRCTRL (distinct from gpu_clock_pin's PWR_CONSTRAINT) and is Adreno-only.
+        val wantTurbo = TurnipDriver.isAdrenoDevice && (
+            preferences.optBoolean("gpuHighClock") ||
+                PerfCustomConfig.isHighPerformance(performanceProfile)
+            )
         if (identity == RendererSelection.VULKAN) {
             if (selectedDriver != "system") {
                 if (enableTurnip(context, preferences, selectedDriver, dxvk = false)) {

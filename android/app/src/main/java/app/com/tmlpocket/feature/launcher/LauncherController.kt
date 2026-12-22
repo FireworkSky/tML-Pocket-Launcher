@@ -785,6 +785,7 @@ internal class LauncherController(private val context: Context) {
                         installedDotnetRuntimes = installedRuntimes,
                         downloadableDotnetRuntimes = downloadableRuntimes,
                         recommendedEngineTier = recommended,
+                        bundledTurnipSupported = TurnipDriver.isAdrenoDevice,
                     )
                     val plan = SettingsTransfer.parseImport(rawJson, capabilities)
                     if (plan.preferencesPatch.length() > 0) {
@@ -1780,6 +1781,7 @@ internal class LauncherController(private val context: Context) {
             .put("anyRuntimeInstalled", anyRuntimeInstalled)
             .put("modDevelopmentInstalled", modDevelopment.installed)
             .put("customVulkanSupported", TurnipDriver.compatible)
+            .put("bundledTurnipSupported", TurnipDriver.isAdrenoDevice)
             .put("customVulkanDrivers", JSONArray(ImportedVulkanDrivers(context).list().map { driver ->
                 JSONObject().put("id", driver.id).put("name", driver.name)
             }))

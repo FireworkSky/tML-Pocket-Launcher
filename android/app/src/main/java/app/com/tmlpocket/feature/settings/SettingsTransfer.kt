@@ -71,6 +71,7 @@ internal object SettingsTransfer {
         val installedDotnetRuntimes: Set<String>,
         val downloadableDotnetRuntimes: Set<String>,
         val recommendedEngineTier: String,
+        val bundledTurnipSupported: Boolean = customVulkanSupported,
     )
 
     data class ExportResult(
@@ -567,12 +568,13 @@ internal object SettingsTransfer {
 
         if (renderIn.has("vulkanDriver") && renderIn.opt("vulkanDriver") is String) {
             val drv = renderIn.optString("vulkanDriver")
+            val allowTurnip = device.customVulkanSupported && device.bundledTurnipSupported
             when {
                 drv == "system" -> prefPatch.put("vulkanDriver", "system")
-                drv == "turnip" && device.customVulkanSupported -> prefPatch.put("vulkanDriver", "turnip")
+                drv == "turnip" && allowTurnip -> prefPatch.put("vulkanDriver", "turnip")
                 device.customVulkanSupported && drv in device.installedVulkanDrivers -> prefPatch.put("vulkanDriver", drv)
                 else -> {
-                    prefPatch.put("vulkanDriver", if (device.customVulkanSupported) "turnip" else "system")
+                    prefPatch.put("vulkanDriver", if (allowTurnip) "turnip" else "system")
                     notes.add("vulkan-driver-fallback")
                 }
             }

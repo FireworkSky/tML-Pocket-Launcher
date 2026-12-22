@@ -449,12 +449,13 @@ internal object RustSettingsPacker {
         }
         if (renderer == "vulkan" || dxvk || isAngle) {
             val compat = ui.state.optBoolean("customVulkanSupported")
+            val adrenoTurnip = ui.state.optBoolean("bundledTurnipSupported")
             val drivers = linkedMapOf("system" to ui.t("System driver (default)"))
-            if (compat) drivers["turnip"] = ui.t("Turnip (experimental, Adreno only)")
+            if (compat && adrenoTurnip) drivers["turnip"] = ui.t("Turnip (experimental, Adreno only)")
             if (compat) ui.state.optJSONArray("customVulkanDrivers").objects().forEach { drivers[it.getString("id")] = it.getString("name") }
             val selDrv = p.optString("vulkanDriver", "system").takeIf { it in drivers } ?: "system"
             driversPanel.blocks.add(BlockOut.ChipsRow(ui.t("Vulkan driver"), chips = drivers.map { (id, lbl) -> ChipOut(lbl, "pref.set:vulkanDriver=$id", selDrv == id) }))
-            if (compat && selDrv != "system") {
+            if (compat && adrenoTurnip && selDrv != "system") {
                 val sysmem = p.optBoolean("turnipSysmem", false)
                 driversPanel.blocks.add(BlockOut.ToggleRow(ui.t("Turnip system memory rendering (experimental)"), checked = sysmem, action = "pref.bool:turnipSysmem=${if (sysmem) 0 else 1}"))
             }
