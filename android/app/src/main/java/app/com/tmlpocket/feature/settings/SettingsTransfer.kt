@@ -158,6 +158,7 @@ internal object SettingsTransfer {
                 "customResolutionHeight",
                 preferences.optInt("customResolutionHeight", LauncherSettings.DEFAULT_CUSTOM_RESOLUTION_HEIGHT),
             )
+            .put("keepAspectRatio", preferences.optBoolean("keepAspectRatio", false))
             .put("worldUpscaleFilter", preferences.optString("worldUpscaleFilter", "smooth"))
             .put("decoupledWorldScale", preferences.optBoolean("decoupledWorldScale", false))
             .put("dynamicResolutionScale", preferences.optBoolean("dynamicResolutionScale", false))
@@ -579,6 +580,7 @@ internal object SettingsTransfer {
         }
 
         for (key in listOf(
+            "keepAspectRatio",
             "highRefreshRate",
             "decoupledWorldScale",
             "dynamicResolutionScale",
