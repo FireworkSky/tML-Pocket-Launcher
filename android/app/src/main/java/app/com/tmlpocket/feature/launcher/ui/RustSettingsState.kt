@@ -171,9 +171,10 @@ internal class RustSettingsState(
     var overlayControlNew by mutableStateOf(false)
     var overlayControlFileMode by mutableStateOf<String?>(null) // "import" | "export"
     var overlayNotice by mutableStateOf(false)
+    var overlayDeleteTranslation by mutableStateOf(false)
 
     val hasComposeOverlay: Boolean
-        get() = appearanceSheet != null || overlayRendererPlugins ||
+        get() = overlayDeleteTranslation || appearanceSheet != null || overlayRendererPlugins ||
             overlayCustomResolution ||
             overlaySpritesheetBg != null ||
             overlayTintDialog ||
@@ -286,6 +287,16 @@ internal class RustSettingsState(
                     loadedControlsInstance = ""
                 }
             }
+        }
+    }
+
+    fun handleTranslationAction(ui: LauncherUi, lib: RustLibraryState, action: String) {
+        if (WorkshopTranslation.changingPack || overlayDeleteTranslation) return
+        when (action) {
+            "settings.translation.delete" -> if (WorkshopTranslation.ready && !ui.state.optBoolean("busy")) overlayDeleteTranslation = true
+            "settings.translation.import" -> if (!ui.state.optBoolean("busy")) lib.overlayImportKind = "translation"
+            "settings.translation.enable" -> if (WorkshopTranslation.ready) WorkshopTranslation.setEnabled(true)
+            "settings.translation.disable" -> WorkshopTranslation.setEnabled(false)
         }
     }
 

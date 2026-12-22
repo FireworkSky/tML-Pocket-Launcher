@@ -265,6 +265,11 @@ class MainActivity : ComponentActivity() {
         applyOrientation()
         noticeAccepted = controller.settings.hasAcceptedNotice()
         ui = LauncherUi(this, session, ::request)
+        WorkshopTranslation.init(this)
+        WorkshopTranslation.followLanguage(ui.language)
+        lifecycleScope.launch {
+            snapshotFlow { ui.language }.collect { WorkshopTranslation.followLanguage(it) }
+        }
         rustLib = RustLibraryState(this, lifecycleScope) { tid, w, h, rgba ->
             rustView?.uploadThumb(tid, w, h, rgba)
         }
@@ -449,6 +454,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         if (::ui.isInitialized) {
+            WorkshopTranslation.setForeground(true)
             session.attach(ui)
             if (ui.launching) launchMusicPlayer?.resume()
         }
@@ -495,6 +501,15 @@ class MainActivity : ComponentActivity() {
 
     private fun startRustUiSync() {
         if (!RustUiBridge.isLoaded) return
+        lifecycleScope.launch {
+            snapshotFlow {
+                when {
+                    rustLib.overlayModDetail != null -> null
+                    rustLib.overlayTexture != null -> "texture:${rustLib.overlayTexture?.optString("file")}"
+                    else -> "list:${ui.page}"
+                }
+            }.collect { key -> if (key != null) WorkshopTranslation.enter(key) }
+        }
         lifecycleScope.launch {
             // Replacing the file while already in video mode must also refresh the decoder.
             snapshotFlow {
@@ -1135,7 +1150,7 @@ class MainActivity : ComponentActivity() {
             handleModAction(action, ui, rustLib) -> Unit
             handleLibraryFileAction(action, ui, rustLib) -> Unit
             handlePromptAction(action) -> Unit
-            handlePreferenceAction(action, ui, rustCfg) -> Unit
+            handlePreferenceAction(action, ui, rustCfg, rustLib) -> Unit
             action == "settings.copyDeviceSpecs" -> copyDeviceSpecsFromRust()
             handleRenderingAction(action, ui, rustCfg) -> Unit
             handleAppearanceAction(action) -> Unit
@@ -1739,6 +1754,7 @@ class MainActivity : ComponentActivity() {
     private fun enterImmersiveMode() = applyLauncherImmersiveMode(window)
 
     override fun onStop() {
+        if (::ui.isInitialized) WorkshopTranslation.setForeground(false)
         if (launchMusicPlayer?.isFading != true) {
             launchMusicPlayer?.pause()
         }

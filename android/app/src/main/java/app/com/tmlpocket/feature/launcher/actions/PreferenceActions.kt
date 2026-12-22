@@ -1,11 +1,15 @@
 package app.com.tmlpocket.feature.launcher.actions
 
 import app.com.tmlpocket.feature.launcher.ui.LauncherUi
+import app.com.tmlpocket.feature.launcher.ui.RustLibraryState
+import app.com.tmlpocket.feature.launcher.ui.WorkshopTranslation
 import app.com.tmlpocket.feature.launcher.ui.RustSettingsState
 import app.com.tmlpocket.feature.launcher.ui.params
 
-internal fun handlePreferenceAction(action: String, ui: LauncherUi, rustCfg: RustSettingsState): Boolean {
+internal fun handlePreferenceAction(action: String, ui: LauncherUi, rustCfg: RustSettingsState, rustLib: RustLibraryState): Boolean {
     when {
+        action.startsWith("settings.translation.") -> rustCfg.handleTranslationAction(ui, rustLib, action)
+        action == "translation.toggle" -> WorkshopTranslation.toggleOriginal()
         action.startsWith("pref.set:") -> {
             val rest = action.removePrefix("pref.set:")
             val eq = rest.indexOf('=')

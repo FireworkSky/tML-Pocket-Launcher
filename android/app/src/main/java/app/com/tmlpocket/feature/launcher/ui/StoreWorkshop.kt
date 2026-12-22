@@ -26,6 +26,19 @@ private val workshopId = Regex("[0-9]{1,20}")
 private val workshopWhitespace = Regex("\\s+")
 private val workshopSeparators = Regex("[\\p{P}\\p{Z}\\s]+")
 
+// Display only: never send translated titles or internal-name fallbacks to Workshop queries.
+internal fun workshopDisplayTitle(
+    raw: String,
+    fallback: String,
+    description: String = "",
+    inDetail: Boolean = false,
+): String {
+    val title = stripTerrariaAndBbCode(raw)
+    if (title.isBlank() || title == fallback) return fallback
+    return if (inDetail) WorkshopTranslation.title(title, description)
+    else WorkshopTranslation.listTitle(title, description)
+}
+
 private fun normalize(text: String) =
     Normalizer.normalize(text, Normalizer.Form.NFKC)
         .lowercase(Locale.ROOT)
@@ -229,8 +242,11 @@ internal fun StoreWorkshopDownload(
                 Column {
                     if (failed.isNotBlank()) Text(ui.t(failed))
                     else {
-                        Text(ui.t("{name} lists the following workshop dependencies.").replace("{name}", title))
-                        dependencies.forEach { Text(it.title) }
+                        val displayTitle = workshopDisplayTitle(title, id, inDetail = true)
+                        Text(ui.t("{name} lists the following workshop dependencies.").replace("{name}", displayTitle))
+                        dependencies.forEach { dep ->
+                            Text(workshopDisplayTitle(dep.title, dep.name.ifBlank { dep.workshopId }, inDetail = true))
+                        }
                     }
                 }
             },

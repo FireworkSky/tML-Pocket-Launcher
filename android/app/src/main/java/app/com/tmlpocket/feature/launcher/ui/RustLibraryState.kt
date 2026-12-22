@@ -101,6 +101,7 @@ internal class RustLibraryState(
     // ---- Transient Compose Sub-Sheet Overlays (file picker, mod details, QR share, patch settings) ----
     var overlayImportMenu by mutableStateOf(false)
     var overlayImportKind by mutableStateOf<String?>(null)
+    var overlayTexture by mutableStateOf<JSONObject?>(null)
     var overlayModDetail by mutableStateOf<ModDetailTarget?>(null)
     var overlaySharePack by mutableStateOf<SharedPack?>(null)
     var overlayImportShareCode by mutableStateOf(false)
@@ -115,7 +116,7 @@ internal class RustLibraryState(
     val hasComposeOverlay: Boolean
         get() = overlayImportMenu ||
             overlayImportKind != null ||
-            overlayModDetail != null ||
+            overlayModDetail != null || overlayTexture != null ||
             overlaySharePack != null ||
             overlayImportShareCode ||
             overlayExportPack != null ||

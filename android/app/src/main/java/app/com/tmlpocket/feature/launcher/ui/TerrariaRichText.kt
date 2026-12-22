@@ -1,5 +1,7 @@
 package app.com.tmlpocket.feature.launcher.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -13,6 +15,11 @@ import androidx.compose.ui.unit.em
 private val terrariaItemOrGlyphTag = Regex("""\[(?:i|g)(?:/[^\]]+)?:[^\]]+\]""", RegexOption.IGNORE_CASE)
 private val terrariaUnwrapTag = Regex("""\[(?:n|a):([^\]]*)\]""", RegexOption.IGNORE_CASE)
 private val bbImgBlock = Regex("""\[img\][\s\S]*?\[/img\]""", RegexOption.IGNORE_CASE)
+private const val PROFILE_TAG = "profile"
+private val playerProfile = Regex(
+    """(?:https?://)?(?:www\.)?(?:steamcommunity\.com/(?:id|profiles)/[^/?#]+|github\.com/[\w-]+|(?:twitter|x)\.com/[\w-]+)/?(?:[?#].*)?""",
+    RegexOption.IGNORE_CASE,
+)
 private val githubVersionSummary = Regex(
     """\[quote=GithubActions\(Don't Modify\)\]Version Summary:[\s\S]*?\[/quote\]""",
     RegexOption.IGNORE_CASE,
@@ -66,6 +73,7 @@ internal fun formatTerrariaRichText(
     val builder = AnnotatedString.Builder()
     // Unified stack for both Terraria [c/...] ("#c") and Steam BBCode tags so interleaved tags never desync.
     val styleStack = ArrayDeque<Triple<String, Int, SpanStyle>>()
+    val profileStarts = ArrayDeque<Int>()
     var i = 0
     val len = normalized.length
     var consecutiveNewlines = 0
@@ -141,6 +149,10 @@ internal fun formatTerrariaRichText(
                     "b", "i", "u", "strike", "h1", "h2", "h3", "url", "code" -> {
                         if (!closing) {
                             if (tag.startsWith("h") && builder.length > 0 && consecutiveNewlines == 0) appendChar('\n')
+                            if (tag == "url") {
+                                val url = bbMatch.groupValues[3].trim(' ', '\'', '"')
+                                profileStarts.addLast(if (playerProfile.matches(url)) builder.length else -1)
+                            }
                             val style = when (tag) {
                                 "b" -> SpanStyle(fontWeight = FontWeight.Bold)
                                 "i" -> SpanStyle(fontStyle = FontStyle.Italic)
@@ -157,6 +169,12 @@ internal fun formatTerrariaRichText(
                             styleStack.addLast(Triple(tag, idx, style))
                         } else {
                             popMatching(tag)
+                            if (tag == "url" && profileStarts.isNotEmpty()) {
+                                val start = profileStarts.removeLast()
+                                if (start >= 0 && start < builder.length) {
+                                    builder.addStringAnnotation(PROFILE_TAG, "", start, builder.length)
+                                }
+                            }
                             if (tag.startsWith("h") && builder.length > 0 && consecutiveNewlines == 0) appendChar('\n')
                         }
                     }
@@ -189,3 +207,95 @@ internal fun formatTerrariaRichText(
 
 internal fun stripTerrariaAndBbCode(raw: String): String =
     formatTerrariaRichText(raw).text
+
+@Composable
+internal fun rememberWorkshopRichText(
+    raw: String,
+    darkSurface: Boolean,
+    accent: Color,
+    limit: Int = Int.MAX_VALUE,
+    titleDescription: String? = null,
+    topic: String = "",
+    protectCredits: Boolean = false,
+): AnnotatedString {
+    val source = remember(raw, darkSurface, accent, limit) {
+        val parsed = formatTerrariaRichText(raw, darkSurface, accent)
+        if (parsed.length > limit) parsed.subSequence(0, limit) else parsed
+    }
+    if (!WorkshopTranslation.enabled || source.text.isBlank()) return source
+    val credits = remember(source, protectCredits) {
+        val ranges = if (protectCredits) WorkshopCredits.ranges(source.text) else mutableMapOf<Int, Int>()
+        for (link in source.getStringAnnotations(PROFILE_TAG, 0, source.length)) {
+            ranges[link.start] = maxOf(ranges[link.start] ?: 0, link.end)
+        }
+        ranges
+    }
+    return remember(source, titleDescription, topic, credits, WorkshopTranslation.revision) {
+        translateWorkshopRuns(source, credits) { run ->
+            if (titleDescription != null) WorkshopTranslation.title(run, titleDescription)
+            else WorkshopTranslation.description(run, topic)
+        }
+    }
+}
+
+// Translate visible text, not markup. Rebase each style on the resulting character offsets.
+internal fun translateWorkshopRuns(
+    source: AnnotatedString,
+    credits: Map<Int, Int>,
+    translate: (String) -> String,
+): AnnotatedString {
+    if (source.spanStyles.isEmpty() && credits.isEmpty()) return AnnotatedString(translate(source.text))
+    val offsets = sortedMapOf(0 to 0, source.length to 0)
+    val profiles = source.getStringAnnotations(PROFILE_TAG, 0, source.length)
+    for (profile in profiles) {
+        offsets[profile.start] = 0
+        offsets[profile.end] = 0
+    }
+    val code = java.util.TreeMap<Int, Int>()
+    for ((start, end) in credits) {
+        offsets[start] = 0
+        offsets[end] = 0
+    }
+    for (span in source.spanStyles) {
+        offsets[span.start] = 0
+        offsets[span.end] = 0
+        if (span.item.fontFamily == FontFamily.Monospace && span.end > span.start) {
+            code[span.start] = maxOf(code[span.start] ?: 0, span.end)
+        }
+    }
+    return buildAnnotatedString {
+        var start = 0
+        var codeEnd = 0
+        var creditEnd = 0
+        var nameStart = 0
+        var nameEnd = 0
+        var nameOffset = 0
+        for (end in offsets.keys) {
+            if (end == 0) continue
+            codeEnd = maxOf(codeEnd, code[start] ?: 0)
+            creditEnd = maxOf(creditEnd, credits[start] ?: 0)
+            if (start >= nameEnd && start < creditEnd && start >= codeEnd) {
+                // Resolve a whole nickname across bold/link boundaries, but never translate code.
+                nameStart = start
+                nameEnd = minOf(creditEnd, code.higherKey(start) ?: creditEnd)
+                nameOffset = length
+                append(WorkshopTranslation.credit(source.text.substring(start, nameEnd)))
+            }
+            if (start < nameEnd) {
+                val relative = (length - nameOffset).toLong() * (end - nameStart) / (nameEnd - nameStart)
+                offsets[end] = nameOffset + relative.toInt()
+            } else {
+                val run = source.text.substring(start, end)
+                append(if (start < codeEnd || run.isBlank()) run else translate(run))
+                offsets[end] = length
+            }
+            start = end
+        }
+        for (span in source.spanStyles) {
+            addStyle(span.item, offsets.getValue(span.start), offsets.getValue(span.end))
+        }
+        for (link in profiles) {
+            addStringAnnotation(PROFILE_TAG, link.item, offsets.getValue(link.start), offsets.getValue(link.end))
+        }
+    }
+}

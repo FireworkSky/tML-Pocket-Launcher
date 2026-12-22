@@ -189,6 +189,7 @@ internal class FileBrowserRepository(private val roots: List<BrowserRoot>) {
                 "control-layout" -> setOf("zip", "ralpack", "json")
                 "terraria-gog" -> setOf("sh")
                 "backup-import" -> emptySet() // Archive contents determine validity, including renamed ZIPs.
+                "translation" -> setOf("zip")
                 "mod" -> setOf("tmod")
                 "patch" -> setOf("json", "cs", "tmlpatch")
                 "pack",

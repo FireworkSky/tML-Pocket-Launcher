@@ -10,6 +10,10 @@ internal fun handleLibraryFileAction(action: String, ui: LauncherUi, rustLib: Ru
     when {
         // Local Textures
         action == "textures.refresh" -> rustLib.loadTextures(ui)
+        action.startsWith("textures.detail:") -> {
+            val file = action.removePrefix("textures.detail:")
+            rustLib.overlayTexture = rustLib.texturesEntries.firstOrNull { it.optString("file") == file }
+        }
         action.startsWith("textures.manage:") -> {
             val rest = action.removePrefix("textures.manage:")
             val opSep = rest.lastIndexOf('|')

@@ -155,6 +155,18 @@ internal fun LibraryImportButton(ui: LauncherUi, kind: String, label: String = "
 @Composable
 internal fun LibraryImportPicker(ui: LauncherUi, kind: String, dismiss: () -> Unit, onComplete: () -> Unit) {
     val t = ui::t
+    if (kind == "translation") {
+        val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+        LibraryFilePicker(ui, kind, dismiss) { files, _ ->
+            val selected = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                app.com.tmlpocket.feature.files.FileBrowserAccess(context).repository()
+                    .selection(kind, files).single()
+            }
+            // Use the same verified importer, not the game/mod archive pipeline.
+            WorkshopTranslation.importPack(selected)
+        }
+        return
+    }
     val queue = LocalStoreDownloads.current
     LibraryFilePicker(ui, kind, dismiss) { files, _ ->
         if (kind == "backup-import") ui.request("backups.import", params("files" to files))
@@ -279,6 +291,7 @@ internal fun SharedFilePicker(
             "terraria-steam" -> "Steam files · ZIP"
             "terraria-gog" -> "GOG installer · .sh"
             "image" -> "Background · PNG / JPG / WebP"
+            "translation" -> "Translation pack · ZIP"
             "vulkan-driver" -> "Vulkan driver · ZIP"
             "backup-import" -> "Import saves · ZIP or folder"
             "backup-export" -> "Export save backup · ZIP"
@@ -440,7 +453,7 @@ internal fun SharedFilePicker(
                     val confirm = when {
                         pending -> t("Processing…")
                         destinationMode -> t("Save to this folder")
-                        mixed -> t("Import")
+                        mixed || kind == "translation" -> t("Import")
                         kind == "image" -> t("Use this image")
                         selected.isNotEmpty() -> t("Import files ({count})").replace("{count}", selected.size.toString())
                         else -> t("Import")

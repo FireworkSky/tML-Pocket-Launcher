@@ -122,7 +122,7 @@ internal fun DependencyDialog(
                         .padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) {
-                            Text(stripTerrariaAndBbCode(dep.title).ifBlank { dep.name.ifEmpty { dep.workshopId } } + " ↗",
+                            Text(workshopDisplayTitle(dep.title, dep.name.ifEmpty { dep.workshopId }) + " ↗",
                                 color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                             if (dep.minimumVersion.isNotBlank()) Text(ui.t("Requires {version} or later").replace("{version}", dep.minimumVersion),
                                 style = MaterialTheme.typography.bodySmall)
