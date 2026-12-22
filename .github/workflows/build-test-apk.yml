@@ -91,6 +91,7 @@ jobs:
           TML_REFERENCE_ROOT: ${{ runner.temp }}/tml-ref
         shell: bash
         run: |
+          rustup target add aarch64-linux-android
           chmod +x android/gradlew
           cd android
           ./gradlew :app:assembleDebug --no-daemon --stacktrace
