@@ -46,7 +46,7 @@ def main():
             manifest = dict(format=2, apiVersion=1, id="pocket.bosseffects." + name.lower(),
                             name=title, version="1.0.0", scope="mod", targetMod=mod,
                             description=description, assembly=dll.name,
-                            patches=[dict(id="main", entryPoint=entry, targetModVersions=[version],
+                            patches=[dict(id="main", entryPoint=entry, targetModVersions=[],
                                           settings=settings)])
             archive = root / (name + ".tmlpatch")
             with ZipFile(archive, "w", ZIP_DEFLATED) as out:

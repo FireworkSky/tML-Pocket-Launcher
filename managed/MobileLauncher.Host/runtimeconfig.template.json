@@ -1,6 +1,11 @@
 {
   "configProperties": {
     "DEFAULT_STACK_SIZE": "800000",
-    "System.GC.ConserveMemory": 9
+    "System.GC.ConserveMemory": 9,
+    "System.GC.Server": false,
+    "System.GC.Concurrent": true,
+    "System.GC.DynamicAdaptationMode": 1,
+    "System.Runtime.TieredCompilation": true,
+    "System.Runtime.TieredPGO": true
   }
 }
