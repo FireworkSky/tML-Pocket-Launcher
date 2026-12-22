@@ -29,3 +29,6 @@
 
 ## 5. 五语本地化词条补全
 - `android/app/src/main/assets/launcher-strings.xz`：在 0.2.1.5 原有 2814 条词条基础上，补入 55 条 0.3.5 与极致/自定义性能相关多语言词条（总计 2869 条，覆盖中/英/俄/西/葡五语）。
+
+## 6. 解除非 Adreno 设备自定义 Vulkan 驱动限制
+- `android/app/src/main/java/app/com/tmlpocket/feature/renderers/TurnipDriver.kt`：解除 `compatible` 仅限 Adreno GPU 的限制，允许所有 ARM64（4 KiB / 16 KiB 页）设备在「设置 → 游戏渲染」中显示并导入自定义 Vulkan 驱动（如 PanVK 等 ZIP 驱动包）及切换「Turnip 系统内存渲染（实验）」。
