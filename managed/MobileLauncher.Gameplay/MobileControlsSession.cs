@@ -85,7 +85,8 @@ public sealed class MobileControlsSession : IDisposable
             PeTextureSource.Install(textureDirectory, hooks);
 
         // The touch patch asks for this sample even before mod content finishes loading.
-        AppContext.SetData(SdlInputKey, (Func<(Vector2 Position, bool Pressed)?>)MobileTouchInput.SamplePointer);
+        AppContext.SetData(SdlInputKey, (Func<bool, (bool UseHardware, (Vector2 Position, bool Pressed)? Touch)>)MobileTouchInput.SamplePointer);
+        AppContext.SetData("MobileLauncher.PointerDeviceActive", (Func<bool>)(() => MobileTouchInput.UsingKeyboardMouse || InputDeviceHud.MouseVisible));
         AppContext.SetData("MobileLauncher.MapRightClick", (Func<Vector2?>)MobileJoystickInput.ConsumeMapRightClick);
         hooks.Add(MobileItemDrawing.HookBatchBegin());
         // Install before the first LoadSettings, ahead of mod and mobile UI initialization.
@@ -173,7 +174,6 @@ public sealed class MobileControlsSession : IDisposable
     {
         // Publish HUD buttons and gestures before mods poll the ordinary mouse state.
         if (ready) {
-            MobileTouchInput.RefreshInputMode();
             if (TryGet<MobileNpcDialogSystem>(out var npcDialog)) npcDialog.PostUpdateInput();
             if (TryGet<MobileExternalUiSystem>(out var externalUi)) externalUi.PostUpdateInput();
             if (TryGet<MobileJoystickSystem>(out var joystick)) joystick.PostUpdateInput();
@@ -291,6 +291,7 @@ public sealed class MobileControlsSession : IDisposable
     public void Dispose()
     {
         AppContext.SetData(SdlInputKey, null);
+        AppContext.SetData("MobileLauncher.PointerDeviceActive", null);
         AppContext.SetData("MobileLauncher.MapRightClick", null);
         Stop();
         for (int index = hooks.Count - 1; index >= 0; index--) hooks[index].Dispose();

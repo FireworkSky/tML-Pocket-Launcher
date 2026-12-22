@@ -137,7 +137,7 @@ public partial class MobileJoystickSystem : MobileSystem
 	private static bool HideNativeCursor => !PlayerInput.UsingGamepad && !MobileTouchInput.UsingKeyboardMouse
 		&& (MobileJoystickInput.EnabledThisFrame && !Main.mapFullscreen && !Main.hideUI && !MobileMenuSystem.DrawingEditorHud
 			&& (MobileJoystickInput.ShowTouchCrosshair || MobileJoystickInput.GrappleOwnsCursor || MobileJoystickInput.AimOnlyWorld || MobileJoystickInput.KeepPrecisionAim)
-			|| !InputDeviceHud.MouseVisible && (MobileJoystickConfig.Instance?.ShowMouseCursor != true || MobileJoystickInput.AimOnlyWorld || MobileJoystickInput.HasButtonAimContact));
+			|| !InputDeviceHud.MouseVisible);
 	private static bool drawTitleCursor;
 	private static bool CanDrawNativeCursor => !HideNativeCursor && (!Main.gameMenu || drawTitleCursor);
 	private static void CaptureNativeCursor(On_Main.orig_DrawInterface_36_Cursor orig)
@@ -209,9 +209,9 @@ public partial class MobileJoystickSystem : MobileSystem
 		bool trim = UiTextureAssets.UseCalamityTextures && Main.menuMode == 0;
 		bool cursorVisible = !HideNativeCursor && !PlayerInput.UsingGamepad && TextureAssets.Cursors[0]?.IsLoaded == true;
 		if (!trim && !cursorVisible) return;
-		Vector2 cursor = MobileTouchInput.UsingKeyboardMouse && !MobileTrackpad.Enabled
+		Vector2 cursor = MobileTouchInput.UsingKeyboardMouse
 			? new Vector2(Main.mouseX, Main.mouseY)
-			: MobileTrackpad.ScreenPosition;
+			: MobileDirectPointer.ScreenPosition;
 		int oldX = Main.mouseX, oldY = Main.mouseY;
 		Main.spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp,
 			DepthStencilState.None, RasterizerState.CullCounterClockwise);
@@ -260,7 +260,7 @@ public partial class MobileJoystickSystem : MobileSystem
 		if (HideNativeCursor) foreach (var layer in layers)
 			if (layer.Name == "Vanilla: Cursor") layer.Active = false;
 		MobileJoystickConfig config = MobileJoystickConfig.Instance;
-		if (config != null && config.EnableMobileControls && !PlayerInput.UsingGamepad && !MobileJoystickInput.AutoHiddenForKeyboardMouse && (!Main.playerInventory || MobileMenuSystem.DrawingEditorHud) && !Main.gameMenu) {
+		if (config != null && config.EnableMobileControls && !MobileJoystickInput.UseNativeInterface && (!Main.playerInventory || MobileMenuSystem.DrawingEditorHud) && !Main.gameMenu) {
 			int hotbarIndex = layers.FindIndex(layer => layer.Name.Equals("Vanilla: Hotbar"));
 			if (hotbarIndex != -1 && layers[hotbarIndex].Active) {
 				mobileHotbarLayer ??= new LegacyGameInterfaceLayer(
@@ -336,7 +336,7 @@ public partial class MobileJoystickSystem : MobileSystem
 	{
 		MobileJoystickConfig config = MobileJoystickConfig.Instance;
 		bool editingHud = MobileMenuSystem.DrawingEditorHud;
-		bool telescope = !editingHud && !PlayerInput.UsingGamepad && !MobileJoystickInput.AutoHiddenForKeyboardMouse && StargazingTouch.ShowMoveSticks;
+		bool telescope = !editingHud && !MobileJoystickInput.UseNativeInterface && StargazingTouch.ShowMoveSticks;
 		if (config == null || !editingHud && (!config.EnableMobileControls || !MobileJoystickInput.EnabledThisFrame && !inventoryOverlay && !telescope)
 			|| MobileMenuSystem.UsesDirectEditorTouch && !MobileMenuSystem.EditingInterfaceLayout
 			|| editingHud && (Main.LocalPlayer.dead || Main.LocalPlayer.ghost || Main.LocalPlayer.talkNPC >= 0)) {
@@ -355,6 +355,8 @@ public partial class MobileJoystickSystem : MobileSystem
 			if (stick.Role == MobileJoystickRole.Grapple || MobileExternalUiSystem.ControlGap(stick.Id) != gap) continue;
 			bool moving = stick.Role == MobileJoystickRole.Move;
 			if (telescope ? !moving || stick.Radius <= 0 : !MobileJoystickInput.IsStickAvailable(stick)) continue;
+			if (editingHud && stick.Id != null)
+				MobileMenuSystem.RecordInterfaceControl(new(MobileControlAction.Unbound, stick.TextureName, stick.Center, stick.Radius, stick.Id));
 			if (gap != ControlLayerPlan.Default) MobileExternalUiSystem.RecordLowered(stick);
 			bool active = telescope ? StargazingTouch.MoveStick == stick : (moving ? MobileJoystickInput.IsMoveStickActive(stick) : MobileJoystickInput.IsAimStickActive(stick));
 			Vector2 offset = !active ? Vector2.Zero : telescope ? StargazingTouch.Movement : moving ? MobileJoystickInput.MoveKnobOffset : MobileJoystickInput.AttackKnobOffset;
@@ -376,6 +378,7 @@ public partial class MobileJoystickSystem : MobileSystem
 			if (MobileExternalUiSystem.ControlGap(button.Id) != gap) continue;
 			if (inventoryOverlay ? !MobileJoystickInput.ShowOnInventoryOverlay(button)
 				: !MobileJoystickInput.IsButtonAvailable(button, gap != ControlLayerPlan.Default && hotbarScheduled)) continue;
+			if (editingHud && button.Id != null) MobileMenuSystem.RecordInterfaceControl(button);
 			if (gap != ControlLayerPlan.Default) MobileExternalUiSystem.RecordLowered(button);
 			var grapple = MobileJoystickInput.ActiveGrapple;
 			bool aimingHook = button.Action == MobileControlAction.Grapple && grapple.Active

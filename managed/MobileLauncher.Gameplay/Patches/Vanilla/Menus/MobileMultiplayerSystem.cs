@@ -53,7 +53,7 @@ internal sealed partial class MobileMultiplayerSystem : MobileSystem
 	internal static bool Active => !Main.dedServ && Main.gameMenu && Main.menuMode == MobileMenuMode && Enabled;
 	internal static bool HostWorldSelection => session && Main.menuMultiplayer && Main.menuServer;
 	private static bool Enabled => UiTextureAssets.Available
-		&& MobileJoystickConfig.Instance?.EnableMobileControls == true && !PlayerInput.UsingGamepad;
+		&& MobileJoystickConfig.Instance?.EnableMobileControls == true && !MobileJoystickInput.UseNativeInterface;
 	private static string T(string key) => MobileSettingsCatalog.Text(key);
 	private string EndpointPath => Path.Combine(Main.SavePath, "ModConfigs", "MobileJoystick_Servers.json");
 

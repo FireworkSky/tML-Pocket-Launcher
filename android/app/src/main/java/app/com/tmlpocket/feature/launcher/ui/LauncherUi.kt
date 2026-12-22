@@ -275,7 +275,7 @@ internal class LauncherUi(
     val pages = mutableStateListOf("home")
     val page get() = pages.last()
     val preferences get() = state.optJSONObject("preferences") ?: JSONObject()
-    val language get() = preferences.resolvedLanguage(activity.resources.configuration.locales[0].language)
+    val language get() = preferences.resolvedLanguage(activity.resources.configuration.locales[0].toLanguageTag())
     private val strings = LauncherStrings(activity.resources)
     override fun t(source: String): String = strings.translate(language, source)
     var toast by mutableStateOf("")

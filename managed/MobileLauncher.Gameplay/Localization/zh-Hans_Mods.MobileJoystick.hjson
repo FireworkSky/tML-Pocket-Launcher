@@ -19,16 +19,6 @@ Configs: {
 			Tooltip: 使用移动端背包、制作、装备、房屋和 PvP 页面。特殊编辑器与原版扩展入口继续保留。
 		}
 
-		EnableTouchInput: {
-			Label: 启用触摸输入
-			// Tooltip: ""
-		}
-
-		EnableMouseFallback: {
-			Label: 允许鼠标操作按钮
-			// Tooltip: ""
-		}
-
 		EnablePinchZoom: {
 			Label: 双指缩放
 			Tooltip: 在游戏画面空白处用两根手指张开或捏合，放大或缩小视野。
@@ -925,7 +915,7 @@ UI: {
 	MoreControlProperties: 更多属性
 	InterfaceLayoutEditor: 界面布局编辑器
 	InterfaceEditTitle: 界面编辑
-	InterfaceHudScene: 游戏中
+	VanillaUI: 原版 UI
 	InterfacePauseScene: 暂停
 	InventoryCameraShift: 打开背包或对话时移动镜头
 	InvasionProgress: 入侵进度条
@@ -987,11 +977,6 @@ UI: {
 	CalamitySummon: 灾厄 · 星流巨械召唤
 	CalamityEnchant: 灾厄 · 女巫注炼
 	ModdedEquipmentExtensionsAreUnavailable: 模组装备扩展暂不可用
-	MouseTouchSimulation: 鼠标模拟触摸
-	ShowMouseCursor: 显示鼠标光标（触控板模式）
-	TogglePointerMode: 切换触屏和鼠标
-	DirectTouchMode: 已切换到触屏模式
-	TrackpadMode: 已切换到鼠标模式
 	ShowKeyboard: 弹出输入法
 	PreviousHotbarSlot: 鼠标滚轮向上
 	NextHotbarSlot: 鼠标滚轮向下
@@ -1279,7 +1264,6 @@ UI: {
 	TopShortcuts: 显示顶部快捷按钮
 	Touch: 触摸
 	TouchControls: 触摸控件
-	TouchInput: 触摸输入
 	TryTheseControlsAndMoveThemWhereTheyFeelComfortableOrEditYourOwnCustomLayout:
 		'''
 		试试这些控制键吧，哪里舒服挪到哪里，

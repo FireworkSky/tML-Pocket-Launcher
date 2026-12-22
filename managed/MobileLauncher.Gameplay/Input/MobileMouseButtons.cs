@@ -1,5 +1,4 @@
 using System;
-using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 using MonoMod.RuntimeDetour;
@@ -56,38 +55,25 @@ internal static class MobileMouseButtons
 			Main.hoverItemName = hoverName;
 		}
 	}
-	private static readonly FieldInfo fnaWheel = typeof(Mouse).GetField("INTERNAL_MouseWheel", BindingFlags.Static | BindingFlags.NonPublic);
-	private static Action<int> notifySyntheticWheel;
+	// FNA owns the hardware counter. Keep a separate cumulative offset for readers of
+	// Mouse.GetState so switching devices never produces an inverse wheel delta.
+	private static int wheelOffset;
+
+	internal static MouseState WithWheelOffset(MouseState state, int delta) => delta == 0 ? state
+		: new MouseState(state.X, state.Y, unchecked(state.ScrollWheelValue + delta),
+			state.LeftButton, state.MiddleButton, state.RightButton, state.XButton1, state.XButton2);
 
 	internal static void Scroll(int notches)
 	{
 		if (notches == 0) return;
 		int delta = unchecked(notches * 120);
-		notifySyntheticWheel ??= AppContext.GetData("MobileLauncher.NotifySyntheticWheel") as Action<int>;
-		notifySyntheticWheel?.Invoke(delta);
-		if (fnaWheel?.GetValue(null) is int total) {
-			// Hardware was sampled before PostUpdateInput. Publish this notch to the
-			// same cumulative counter and to the snapshots mods will read this tick.
-			fnaWheel.SetValue(null, unchecked(total + delta));
-			var mouse = PlayerInput.MouseInfo;
-			PlayerInput.MouseInfo = new MouseState(mouse.X, mouse.Y, unchecked(mouse.ScrollWheelValue + delta),
-				mouse.LeftButton, mouse.MiddleButton, mouse.RightButton, mouse.XButton1, mouse.XButton2);
-			PlayerInput.ScrollWheelValue += delta;
-			PlayerInput.ScrollWheelDelta += delta;
-			PlayerInput.ScrollWheelDeltaForUI += delta;
-			return;
-		}
-		// Other FNA builds can still consume a wheel event during their next SDL poll.
-		var wheelEvent = new SDL2.SDL.SDL_Event {
-			wheel = new SDL2.SDL.SDL_MouseWheelEvent {
-				type = SDL2.SDL.SDL_EventType.SDL_MOUSEWHEEL,
-				windowID = SDL2.SDL.SDL_GetWindowID(Main.instance.Window.Handle),
-				y = notches,
-				preciseY = notches
-			}
-		};
-		SDL2.SDL.SDL_PushEvent(ref wheelEvent);
+		wheelOffset = unchecked(wheelOffset + delta);
+		PlayerInput.MouseInfo = WithWheelOffset(PlayerInput.MouseInfo, delta);
+		PlayerInput.ScrollWheelValue += delta;
+		PlayerInput.ScrollWheelDelta += delta;
+		PlayerInput.ScrollWheelDeltaForUI += delta;
 	}
+
 	private static Vector2? lastPointer, controlPointer;
 	internal static Vector2 LastPointer => lastPointer ?? new Vector2(PlayerInput.MouseInfoOld.X, PlayerInput.MouseInfoOld.Y);
 
@@ -152,7 +138,7 @@ internal static class MobileMouseButtons
 		{
 			left = Main.mouseLeft; release = Main.mouseLeftRelease; outer = worldLeft;
 			current = PlayerInput.MouseInfo; previousMouse = PlayerInput.MouseInfoOld;
-			bool effective = down || (active & Buttons.Left) != 0 || MobileTouchInput.UsingKeyboardMouse && left;
+			bool effective = down || (active & Buttons.Left) != 0;
 			worldLeft = Main.mouseLeft = effective;
 			bool oldLeft = wasDown && !MobileJoystickInput.FreshPrimary;
 			Main.mouseLeftRelease = !effective || !oldLeft;
@@ -160,7 +146,7 @@ internal static class MobileMouseButtons
 			PlayerInput.MouseInfoOld = WithUiPointer(previousMouse, new Vector2(previousMouse.X, previousMouse.Y), oldLeft);
 			right = Main.mouseRight;
 			rightRelease = Main.mouseRightRelease;
-			overrideRight = alt || wasAlt && !right && !MobileTouchInput.UsingKeyboardMouse;
+			overrideRight = alt || wasAlt && !right;
 			if (overrideRight) {
 				bool oldRight = wasAlt && !MobileWorldInteraction.RightJustPressed;
 				Main.mouseRight = alt;
@@ -179,7 +165,7 @@ internal static class MobileMouseButtons
 		}
 	}
 
-	private static bool WorldInputEligible => Main.hasFocus && !Main.gameMenu && !Main.playerInventory && Main.LocalPlayer.talkNPC < 0
+	private static bool WorldInputEligible => MobileTouchInput.UsingTouch && Main.hasFocus && !Main.gameMenu && !Main.playerInventory && Main.LocalPlayer.talkNPC < 0
 		&& MobileJoystickInput.CanUseWorldItem && !MobileExternalUiSystem.BlocksWorldClickThrough;
 	private static bool WorldLeftDown => (MobileWorldInteraction.DirectUseHeld || MobileWorldInteraction.LeftControlHeld)
 		&& (!MobileWorldInteraction.UsesRightTrigger || MobileWorldInteraction.ControlMouseChord);
@@ -188,7 +174,9 @@ internal static class MobileMouseButtons
 	private static MouseState ReadMouse(Func<MouseState> original)
 	{
 		if (ScopedUiMouse is { } ui) return ui;
-		var state = Merge(original(), SnapshotButtons);
+		var state = WithWheelOffset(original(), wheelOffset);
+		if (!MobileTouchInput.UsingTouch) return state;
+		state = Merge(state, SnapshotButtons);
 		return worldLeft is { } down ? WithUiPointer(state, new Vector2(state.X, state.Y), down) : state;
 	}
 
@@ -238,6 +226,7 @@ internal static class MobileMouseButtons
 
 	internal static void Apply(bool middle, bool both)
 	{
+		if (!MobileTouchInput.UsingTouch) return;
 		// Once the two fingers form a chord, keep each mouse button down until its own finger lifts.
 		if (MobileWorldInteraction.ControlMouseChord) heldControlButtons = Buttons.Left | Buttons.Right;
 		else if (heldControlButtons != Buttons.None) {

@@ -16,6 +16,21 @@ class ControlPackStyleTest {
     private fun ZipFile.json(name: String) =
         getInputStream(getEntry(name)).bufferedReader().use { JSONObject(it.readText()) }
 
+    @Test fun retiredInputSettingsAndBindingsCannotBeReactivatedByOldProfiles() {
+        val settings = MobileControlsSettings(folder.root)
+        val file = File(folder.root, "MobileControls.json")
+        file.writeText("""{"EnableTouchInput":false,"ShowMouseCursor":true,"EnableMouseFallback":true,
+            "EnablePinchZoom":false,"EditedSimple":{"Controls":[{"Kind":1,"Action":36},
+            {"Kind":2,"RadialActions":["TogglePointerMode",37]}]}}""")
+        val controls = settings.read().getJSONObject("EditedSimple").getJSONArray("Controls")
+        assertEquals(22, controls.getJSONObject(0).getInt("Action"))
+        assertEquals("[22,37]", controls.getJSONObject(1).getJSONArray("RadialActions").toString())
+        settings.applyPack(JSONObject(), "classic")
+        val saved = JSONObject(file.readText())
+        for (key in listOf("EnableTouchInput", "EnableMouseFallback", "ShowMouseCursor")) assertFalse(saved.has(key))
+        assertFalse(saved.getBoolean("EnablePinchZoom"))
+    }
+
     @Test fun customStylesRemainDistinctFromTheThreeClassicThemes() {
         val packs = File("src/main/assets/control-layouts").let { if (it.isDirectory) it else File("app", it.path) }
         assertFalse(File(packs, "svg-dual-stick.zip").exists())

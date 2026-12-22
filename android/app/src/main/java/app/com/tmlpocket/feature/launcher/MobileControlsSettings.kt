@@ -38,6 +38,9 @@ internal class MobileControlsSettings(val userData: File) {
         require(file.length() <= MAX_BYTES) { "The touch configuration file is too large" }
         return JSONObject(file.readText().removePrefix("\uFEFF")).apply {
             remove("SingleTapLeftClick")
+            remove("EnableTouchInput")
+            remove("EnableMouseFallback")
+            remove("ShowMouseCursor")
         }
     }
 
@@ -112,6 +115,12 @@ internal class MobileControlsSettings(val userData: File) {
                 if (kind !in SUPPORTED_KINDS) continue
                 val launcher = control.optJSONObject("Launcher")
                 val action = control.optString("Action")
+                if (action in RETIRED_ACTIONS) control.put("Action", 22)
+                control.optJSONArray("RadialActions")?.let { actions ->
+                    for (slot in 0 until actions.length()) {
+                        if (actions.optString(slot) in RETIRED_ACTIONS) actions.put(slot, 22)
+                    }
+                }
                 if (launcher == null && kind in setOf("1", "button") &&
                     when (control.optString("Id")) {
                         "button-KeyboardPanel" -> action == "KeyboardPanel" || action == "46"
@@ -164,12 +173,13 @@ internal class MobileControlsSettings(val userData: File) {
         }
         private val SUPPORTED_TYPES = setOf("joystick", "button", "radialmenu", "touchpad")
         private val SUPPORTED_KINDS = SUPPORTED_TYPES + setOf("0", "1", "2", "4")
-        private val REMOVED_BINDINGS = setOf("SPECIAL_TOUCHPAD_RIGHT_BUTTON")
+        private val RETIRED_ACTIONS = setOf("36", "TogglePointerMode")
+        private val REMOVED_BINDINGS = setOf("SPECIAL_TOUCHPAD_RIGHT_BUTTON", "ACTION_TogglePointerMode")
         private val CONTROL_FIELDS = setOf(
             "ControlLayout", "ActiveCustomPresetIndex", "CustomPresets", "EditedSimple", "EditedAdvanced", "ControlScale",
             "LeftStickOffsetX", "LeftStickOffsetY", "RightStickOffsetX", "RightStickOffsetY",
             "Opacity", "JoystickDeadzone", "JoystickUpJumps", "MoveStickAim", "EnablePinchZoom", "ShowTopButtons",
-            "EnableTouchInput", "HideGameControls",
+            "HideGameControls",
             "AutoHideControlsForKeyboardMouse", "ShowModHotkeyWheel",
         )
         private val INTERFACE_FIELDS = setOf("UIFontScale", "HotbarOrientation", "InterfaceLayout", "InterfaceLayouts", "EdgePadding")

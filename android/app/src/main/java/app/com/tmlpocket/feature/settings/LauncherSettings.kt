@@ -37,12 +37,12 @@ internal val JSONObject.launcherThemeMode: String
 private val launcherLanguages = setOf("system", "zh-CN", "en", "ru", "es", "pt")
 
 internal val JSONObject.launcherLanguage: String
-    get() = optString("language").takeIf { it in launcherLanguages } ?: "en"
+    get() = optString("language").takeIf { it in launcherLanguages } ?: "system"
 
 internal fun JSONObject.resolvedLanguage(systemLanguage: String): String {
     val selected = launcherLanguage
     val tag = if (selected == "system") systemLanguage else selected
-    return when (val language = tag.substringBefore('-')) {
+    return when (val language = tag.substringBefore('-').substringBefore('_').lowercase(Locale.ROOT)) {
         "zh", "ru", "es", "pt" -> language
         else -> "en"
     }
@@ -127,7 +127,7 @@ class LauncherSettings(private val context: Context) {
             }
 
     fun localizedContext(preferences: JSONObject = read()): Context {
-        val tag = preferences.resolvedLanguage(context.resources.configuration.locales[0].language)
+        val tag = preferences.resolvedLanguage(context.resources.configuration.locales[0].toLanguageTag())
         val language = when (tag) {
             "zh" -> Locale.SIMPLIFIED_CHINESE
             "ru", "es", "pt" -> Locale.forLanguageTag(tag)

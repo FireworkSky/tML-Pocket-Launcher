@@ -72,7 +72,7 @@ public partial class MobileMenuSystem
 		bool details = touchEditorView == TouchEditorView.Properties;
 		bool propertyInput = false, dragThresholdReached = false;
 		bool editingCustom = touchEditorTab == 2 && touchEditorView != TouchEditorView.Overview;
-		editorInputBlocked = touchEditorView is TouchEditorView.ActionPicker or TouchEditorView.CopyPicker or TouchEditorView.PanelColorPicker or TouchEditorView.ModUiLayerPicker || presetPickerOpen;
+		editorInputBlocked = touchEditorView is TouchEditorView.ActionPicker or TouchEditorView.CopyPicker or TouchEditorView.PanelColorPicker || presetPickerOpen;
 		bool modalBlocked = editorInputBlocked;
 		MobileJoystickConfig config = MobileJoystickConfig.Instance;
 		var drawnDraft = editorDraft;
@@ -166,7 +166,6 @@ public partial class MobileMenuSystem
 				if (touchEditorView == TouchEditorView.ActionPicker) DrawActionPicker(sb, width, height);
 				else if (touchEditorView == TouchEditorView.CopyPicker) DrawCopyPicker(sb, width, height);
 				else if (touchEditorView == TouchEditorView.PanelColorPicker) DrawPanelColorPicker(sb, width, height);
-				else if (touchEditorView == TouchEditorView.ModUiLayerPicker) DrawModUiLayerPicker(sb, width, height);
 			}
 			else if (touchEditorView == TouchEditorView.Overview) {
 				DrawEditorPreset(sb);

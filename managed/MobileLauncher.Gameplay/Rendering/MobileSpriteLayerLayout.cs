@@ -136,7 +136,7 @@ internal static class MobileSpriteLayerLayout
 		LayerState previous = active;
 		active = null;
 		HasActiveLayer = false;
-		if ((!discover && !hasLayouts && !trackControls) || !layer.Active || layer.ScaleType == InterfaceScaleType.Game || Main.gameMenu
+		if ((!discover && !hasLayouts && !trackControls) || MobileJoystickInput.UseNativeInterface || !layer.Active || layer.ScaleType == InterfaceScaleType.Game || Main.gameMenu
 			|| MobileJoystickConfig.Instance?.EnableMobileControls != true) return new Scope(previous, null);
 		bool observe = trackControls && MobileExternalUiSystem.NeedsSpriteHits(layer);
 		if (!observe && !discover && !hasLayouts) return new Scope(previous, null);
@@ -208,7 +208,8 @@ internal static class MobileSpriteLayerLayout
 			// ObserveState advances the binding before Finish updates LastVisible.
 			// Use this layer's live transform throughout that draw, including ItemSlot.Draw.
 			|| binding.Frame != layer.LastVisible && !(binding.Frame == frame && ReferenceEquals(active, layer))
-			|| MobileJoystickConfig.Instance?.EnableMobileControls != true || ExternalUiLayoutRegistry.Layout(layer.Id) == null) return null;
+			|| MobileJoystickConfig.Instance?.EnableMobileControls != true || MobileJoystickInput.UseNativeInterface
+			|| ExternalUiLayoutRegistry.Layout(layer.Id) == null) return null;
 		return layer;
 	}
 
@@ -224,7 +225,7 @@ internal static class MobileSpriteLayerLayout
 	// input territory. The rest of the screen retains its original routing.
 	internal static MobileModPopupTouch.Route? SpriteAt(Vector2 screen, Dictionary<string, int> order, HashSet<string> finished)
 	{
-		if ((!hasLayouts && !trackControls) || Main.gameMenu || Main.hideUI || Main.mapFullscreen || MobileMenuSystem.DrawingEditorScene) return null;
+		if ((!hasLayouts && !trackControls) || MobileJoystickInput.UseNativeInterface || Main.gameMenu || Main.hideUI || Main.mapFullscreen || MobileMenuSystem.DrawingEditorScene) return null;
 		MobileModPopupTouch.Route? found = null;
 		int highest = -1;
 		foreach (var (key, layer) in layers) {
@@ -244,7 +245,7 @@ internal static class MobileSpriteLayerLayout
 	internal static bool MapCustom(MobileModPopupTouch.Route route, ref Vector2 current, ref Vector2 previous, out bool unscaled)
 	{
 		unscaled = false;
-		if (!hasLayouts || route.Mod == null || route.Layer == null || !layers.TryGetValue((route.Mod, route.Layer), out var layer)
+		if (!hasLayouts || MobileJoystickInput.UseNativeInterface || route.Mod == null || route.Layer == null || !layers.TryGetValue((route.Mod, route.Layer), out var layer)
 			|| !layer.DrewPlaced || layer.LastVisible < frame - 1 || ExternalUiLayoutRegistry.Layout(layer.Id) == null) return false;
 		unscaled = layer.Unscaled;
 		current = layer.Inverse(current); previous = layer.Inverse(previous);

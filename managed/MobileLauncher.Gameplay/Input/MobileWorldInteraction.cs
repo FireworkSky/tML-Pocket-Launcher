@@ -176,7 +176,7 @@ internal static partial class MobileWorldInteraction
 		placementHeld = directToolStarted = false;
 		LeftControlHeld = rightDown = rightPressed = false;
 		bool mobileBag = MobileJoystickInput.InventoryGameplayControls;
-		if (!MobileJoystickInput.CanUseWorldItem || MobileJoystickInput.WasActionPressed(MobileControlAction.Inventory)) {
+		if (!MobileTouchInput.UsingTouch || !MobileJoystickInput.CanUseWorldItem || MobileJoystickInput.WasActionPressed(MobileControlAction.Inventory)) {
 			Reset();
 			return;
 		}
@@ -235,7 +235,7 @@ internal static partial class MobileWorldInteraction
 		if (!found) { contactId = NoContact; tilePending = rightOnlyContact = worldAltUse = directToolPress = false; }
 
 		bool startedContact = false;
-		if (!stickHeld && !aimOnly && !mobileBag && !npcPanel && !MobileTrackpad.Enabled && contactId == NoContact) foreach (MobileTouchContact contact in MobileJoystickInput.ActiveContacts) {
+		if (!stickHeld && !aimOnly && !mobileBag && !npcPanel && contactId == NoContact) foreach (MobileTouchContact contact in MobileJoystickInput.ActiveContacts) {
 			if (contact.State != TouchPhase.Pressed || MobileJoystickInput.ContactBelongsToControl(contact)
 				|| contact.Position.X < 0 || contact.Position.Y < 0 || contact.Position.X >= PlayerInput.RealScreenWidth || contact.Position.Y >= PlayerInput.RealScreenHeight
 				|| MobileInventorySystem.OwnsContact(contact.Id) || MobileInventorySystem.BlocksControl(contact.Position)

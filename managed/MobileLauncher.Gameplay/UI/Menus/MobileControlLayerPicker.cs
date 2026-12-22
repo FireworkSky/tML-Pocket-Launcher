@@ -99,27 +99,6 @@ public partial class MobileMenuSystem
         ? LayerModLabel(target.Mod) + " / " + WindowLabel(target)
         : T(choice == null ? "ModLayerDefaultHint" : "ModLayerAll");
 
-    private void DrawModUiLayerRow(SpriteBatch sb, Rectangle panel, int y, MobileCustomControl control)
-    {
-        var row = PropertyAt(panel, 10, y, 420, ControlPropertyLayout.LayerHeight);
-        var choice = control.ModUiLayer;
-        DrawEditorSurface(sb, row, choice != null);
-        Label(sb, T("ModUiLayer"), PropertyAt(panel, 24, y + 3, 200, 30), .68f);
-        Label(sb, DirectionLabel(choice), PropertyAt(panel, 226, y + 3, 146, 30), .65f,
-            right: true, color: choice == null ? InterfaceMuted : InterfaceAccent);
-        LayerLabel(sb, TargetLabel(choice), PropertyAt(panel, 24, y + 32, 354, 27), .56f, InterfaceMuted);
-        DrawEditorDropdownArrow(sb, row);
-        if (!Hit(row)) return;
-
-        FinishModName(true);
-        var choices = MobileExternalUiSystem.WindowChoices();
-        if (choice?.Target is { } saved) choices.Add(saved);
-        layerPicker = new ControlLayerPicker(choices.Select(t => new ControlLayerPicker.WindowRow(
-            t, WindowLabel(t), LayerModLabel(t.Mod), MobileExternalUiSystem.WasObserved(t))), choice);
-        choosingLayerMod = false;
-        touchEditorView = TouchEditorView.ModUiLayerPicker;
-    }
-
     private void FinishLayerSearch()
     {
         if (!editingLayerSearch) return;
@@ -139,7 +118,16 @@ public partial class MobileMenuSystem
         FinishLayerSearch();
         layerPicker = null;
         choosingLayerMod = false;
-        touchEditorView = TouchEditorView.Edit;
+    }
+
+    private void OpenInterfaceLayerPicker(MobileCustomControl control)
+    {
+        if (control == null) return;
+        var choices = MobileExternalUiSystem.WindowChoices();
+        if (control.ModUiLayer?.Target is { } saved) choices.Add(saved);
+        layerPicker = new ControlLayerPicker(choices.Select(t => new ControlLayerPicker.WindowRow(
+            t, WindowLabel(t), LayerModLabel(t.Mod), MobileExternalUiSystem.WasObserved(t))), control.ModUiLayer);
+        choosingLayerMod = false;
     }
 
     private void DrawLayerSearch(SpriteBatch sb, PickerLayout box)
@@ -302,7 +290,8 @@ public partial class MobileMenuSystem
 
     private void DrawModUiLayerPicker(SpriteBatch sb, int width, int height)
     {
-        if (SelectedCustomControl() is not { } control || layerPicker == null) { DismissLayerPicker(); return; }
+        MobileCustomControl control = interfaceEditor.Control(interfaceControlId);
+        if (control == null || layerPicker == null) { DismissLayerPicker(); return; }
         var box = new PickerLayout(width, height, layout.Scale);
         if (box.Split) choosingLayerMod = false;
         var oldLayout = layout;
@@ -337,7 +326,7 @@ public partial class MobileMenuSystem
             DrawEditorFooterButton(sb, apply, "EditorApply", T("Apply"));
             if (Hit(apply))
             {
-                if (layerPicker.ApplyTo(control)) RecordCustomEdit();
+                interfaceEditor.SetControlLayer(control.Id, layerPicker.Draft);
                 DismissLayerPicker();
             }
             else if (Hit(cancel) || (released && !consumed && !box.Panel.Contains(clickPressPosition.ToPoint())

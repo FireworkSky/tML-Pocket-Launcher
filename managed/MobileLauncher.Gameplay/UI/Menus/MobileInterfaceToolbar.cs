@@ -35,6 +35,7 @@ public partial class MobileMenuSystem
 		int width = PlayerInput.RealScreenWidth, height = PlayerInput.RealScreenHeight;
 		float s = Math.Min(layout.Scale, width / 900f);
 		if (ModUiPickerOpen) { DrawModUiPicker(sb, width, height, s); return; }
+		if (layerPicker != null) { DrawModUiLayerPicker(sb, width, height); return; }
 		if (inventoryTexturesOpen) { DrawInventoryTextures(sb, width, height, s); return; }
 		if (inventoryPagePickerOpen) { DrawInventoryPagePicker(sb, width, height, s); return; }
 
@@ -138,7 +139,7 @@ public partial class MobileMenuSystem
 		int current = interfaceEditor.ExternalView ? 3 : pauseEditorView ? 2 : interfaceEditor.InventoryView ? 1 : 0;
 		for (int i = 0; i < 4; i++) {
 			var (key, glyph) = i switch {
-				0 => ("InterfaceHudScene", "MenuChrome/Tab1"),
+				0 => ("VanillaUI", "MenuChrome/Tab1"),
 				1 => ("Inventory", "MobileInventory/Bag"),
 				2 => ("InterfacePauseScene", null),
 				_ => ("ModUI", "MobileMenu/EditorGear")
@@ -169,6 +170,7 @@ public partial class MobileMenuSystem
 			if (!enabled || !Hit(tab)) continue;
 			if (i == 3) { OpenModUiPicker(); return true; }
 			if (active) continue;
+			ClearInterfaceControlSelection();
 			pauseEditorView = i == 2;
 			interfaceEditor.ExternalView = false;
 			interfaceEditor.InventoryView = i == 1;
@@ -246,9 +248,13 @@ public partial class MobileMenuSystem
 		}
 		else {
 			var choices = interfaceEditor.SceneRegions;
-			string name = choices.Length == 0 ? "—" : InterfaceRegionName(interfaceEditor.Selected);
-			Label(sb, name + (choices.Length > 1 ? "  ›" : ""), box, .84f, true, InterfaceAccent);
-			if (choices.Length > 1 && Hit(box))
+			var control = interfaceEditor.Control(interfaceControlId);
+			string name = control == null
+				? choices.Length == 0 ? "—" : InterfaceRegionName(interfaceEditor.Selected)
+				: PropertyControlName(control);
+			Label(sb, name + (control == null && choices.Length > 1 ? "  ›" : ""), box, .75f, true, InterfaceAccent);
+			if (control != null && Hit(box)) ClearInterfaceControlSelection();
+			if (control == null && choices.Length > 1 && Hit(box))
 				interfaceEditor.Selected = choices[(Array.IndexOf(choices, interfaceEditor.Selected) + 1) % choices.Length];
 		}
 		return false;
@@ -256,6 +262,13 @@ public partial class MobileMenuSystem
 
 	private void DrawInterfaceScale(SpriteBatch sb, InterfaceToolbarLayout bar, int width, int height, bool beginScale, float contactX)
 	{
+		if (interfaceEditor.Control(interfaceControlId) is { } control) {
+			var button = Rectangle.Union(bar.Size, bar.Factor);
+			DrawEditorSurface(sb, button, control.ModUiLayer != null);
+			Label(sb, T("ModUiLayer") + " · " + DirectionLabel(control.ModUiLayer) + "  ›", button, .74f, true, InterfaceAccent);
+			if (Hit(button)) OpenInterfaceLayerPicker(control);
+			return;
+		}
 		var adapter = interfaceEditor.ExternalView ? interfaceEditor.SelectedExternalUi : null;
 		bool enabled = CanScaleInterfaceSelection;
 		if (!enabled) {
@@ -289,6 +302,7 @@ public partial class MobileMenuSystem
 
 	private bool DrawInterfaceReset(SpriteBatch sb, InterfaceToolbarLayout bar, int width, int height)
 	{
+		if (interfaceControlId != null) return false;
 		bool hasTarget = EditingElements ? selectedElementId != null :
 			interfaceEditor.ExternalView ? interfaceEditor.SelectedExternalUi != null : interfaceEditor.SceneRegions.Length != 0;
 		if (hasTarget && EditorPressed(bar.Reset)) sb.Draw(TextureAssets.MagicPixel.Value, bar.Reset, InterfaceAccent * .18f);

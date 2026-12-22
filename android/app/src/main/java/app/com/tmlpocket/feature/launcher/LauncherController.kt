@@ -1167,7 +1167,7 @@ internal class LauncherController(private val context: Context) {
             }
             "storage.enable" -> {
                 progress("Preparing the shared game folder…", -1)
-                gameStorage.enableShared(cancelled)
+                gameStorage.enableShared(cancelled, ::gameAndServerStopped)
                 gameStorage.preparePackages(cancelled, ::progress)
                 storage()
             }
@@ -1239,7 +1239,7 @@ internal class LauncherController(private val context: Context) {
                     try {
                         task.beginInstall()
                         report(if (name == "workshop.download") "Installing Workshop content…" else "Installing release package…", -1)
-                        if (!gameStorage.sharedEnabled && gameStorage.granted) gameStorage.enableShared(cancelled)
+                        if (!gameStorage.sharedEnabled && gameStorage.granted) gameStorage.enableShared(cancelled, ::gameAndServerStopped)
                         gameStorage.preparePackages(cancelled, report)
                         val installed = staged.install()
                         // Post under the install lock so an older scan cannot overwrite a newer one.
@@ -1640,7 +1640,7 @@ internal class LauncherController(private val context: Context) {
                 if (!gameRunning() && !gameStorage.sharedEnabled && gameStorage.granted && name != "storage.enable") {
                     progress("Preparing the shared game folder…", -1)
                     refreshModsOnly = false
-                    gameStorage.enableShared(cancelled)
+                    gameStorage.enableShared(cancelled, ::gameAndServerStopped)
                 }
                 if (!refreshModsOnly && !gameRunning() && name != "storage.enable") gameStorage.preparePackages(cancelled, ::progress)
                 action(cancelled)

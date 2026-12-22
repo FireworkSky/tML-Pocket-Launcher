@@ -405,7 +405,7 @@ internal object RustStorePacker {
                 ui.t("Usage notes"),
                 listOf(
                     "• ${ui.t("Check that your Terraria, tModLoader, and mod versions are compatible before importing them.")}",
-                    "• ${ui.t("Back up your characters and worlds before updating the game, changing mods, or clearing app data.")}",
+                    "• ${ui.t("Export backups outside the launcher folder before reinstalling or clearing app data. Shared storage keeps only characters, worlds and mod files.")}",
                 ).joinToString("\n"),
                 emptyList(),
             ),

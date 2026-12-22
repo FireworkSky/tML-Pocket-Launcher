@@ -14,6 +14,8 @@ import java.util.zip.ZipFile
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal const val PE_TEXTURES_UNAVAILABLE = "The game needs to load Terraria Mobile assets on first launch."
+
 // These are the original native themes, independent of the custom layout named
 // Compact Calamity layout. These packs use the same archive, preview and apply path.
 internal enum class ClassicLayout(val source: String, val title: String, val description: String) {
@@ -150,7 +152,7 @@ internal class ControlLayoutPacks(
         val live = settings.snapshot()
         if (activeId(live) != id) {
             val next = resolvePack(settings, file, live)
-            check(next.textureSource != "pe" || hasPeTextures()) { "PE textures (import mobile assets first)" }
+            check(next.textureSource != "pe" || hasPeTextures()) { PE_TEXTURES_UNAVAILABLE }
             preserveActive(settings, live)
             settings.applyPack(next.profile, id, next.textureSource)
         }

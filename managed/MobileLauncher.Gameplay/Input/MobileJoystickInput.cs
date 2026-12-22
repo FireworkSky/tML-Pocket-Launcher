@@ -16,7 +16,6 @@ internal static partial class MobileJoystickInput
 	internal static MobileControlAction SecondaryButton => UseInteractSwapped ? MobileControlAction.UseItem : MobileControlAction.Interact;
 	private const int AimDoubleTapMilliseconds = 280;
 	private static long? pendingAimTap;
-	private const int MouseContactId = -1000;
 	private const int StatusTextFrames = 150;
 	private const int HotbarInspectMilliseconds = 400;
 	private static (int Finger, int Slot, Item Item, Vector2 Start, long Time)? hotbarPress;
@@ -53,8 +52,6 @@ internal static partial class MobileJoystickInput
 	private static Vector2? previousAimOrigin;
 	private static bool hasTouchAimPosition;
 	private static int statusTextTime;
-	private static bool mouseWasDown;
-	private static bool waitForMouseRelease;
 	private static bool gameplayUseWasDown;
 	private static readonly Dictionary<int, MobileRadialControl> radialsByContact = new();
 	// Keep released contacts reserved until all input handlers have finished this frame.
@@ -82,7 +79,7 @@ internal static partial class MobileJoystickInput
 	internal static bool MoveStickAiming => JoystickVector != Vector2.Zero && MobileJoystickConfig.Instance?.MoveStickAim == true
 		&& !DirectAimActive && !Grapple.Dragging && !HasInteractDirection
 		&& !ControlsHidden && CanUseWorldItem && !Main.playerInventory && Main.LocalPlayer.talkNPC < 0
-		&& !MobileWorldInteraction.OwnsWorldPress && !MobileTrackpad.Enabled && !MobileTouchInput.UsingKeyboardMouse
+		&& !MobileWorldInteraction.OwnsWorldPress && !MobileTouchInput.UsingKeyboardMouse
 		&& !(InputDeviceHud.MouseVisible && InputDeviceHud.CapturedThisSample)
 		&& !HasExternalUiTouch && !MobileExternalUiSystem.BlocksWorldClickThrough && MobileTargetLock.ActiveTarget == null;
 	private static bool MainAimActive => DirectAimActive || MoveStickAiming;
@@ -131,9 +128,17 @@ internal static partial class MobileJoystickInput
 
 	public static bool HasAnyControlTouch { get; private set; }
 	internal static bool ControlsHidden => MobileJoystickConfig.Instance?.HideGameControls == true;
+	// UI visibility is independent of which input source is allowed to synthesize actions.
 	internal static bool AutoHiddenForKeyboardMouse => MobileTouchInput.UsingKeyboardMouse
 		&& MobileJoystickConfig.Instance?.AutoHideControlsForKeyboardMouse == true
 		&& !MobileMenuSystem.DrawingEditorHud;
+
+	internal static bool UseNativeInterface => PreferNativeInterface(PlayerInput.UsingGamepad,
+		MobileTouchInput.UsingKeyboardMouse, MobileJoystickConfig.Instance?.AutoHideControlsForKeyboardMouse == true)
+		&& !MobileTitleEditor.Active && !(Main.ingameOptionsWindow && MobileMenuSystem.DrawingEditorScene);
+
+	internal static bool PreferNativeInterface(bool gamepad, bool keyboardMouse, bool autoHide) =>
+		gamepad || keyboardMouse && autoHide;
 
 	public static bool EnabledThisFrame { get; private set; }
 
@@ -223,8 +228,6 @@ internal static partial class MobileJoystickInput
 		InputReset?.Invoke();
 		StatusText = string.Empty;
 		statusTextTime = 0;
-		mouseWasDown = false;
-		waitForMouseRelease = true;
 		ResetTouchAim();
 		MobileTargetLock.Reset();
 	}
@@ -240,7 +243,6 @@ internal static partial class MobileJoystickInput
 		}
 
 		MobileJoystickConfig config = MobileJoystickConfig.Instance;
-		if (!Main.hasFocus) waitForMouseRelease = true;
 		EnabledThisFrame = ShouldUseControls(config);
 		if (!Main.hasFocus) externalUiContacts.Clear();
 		MobileModKeybinds.BeginFrame();
@@ -259,7 +261,9 @@ internal static partial class MobileJoystickInput
 		HasAnyControlTouch = false;
 		radialContactsThisFrame.Clear();
 
-		if (!EnabledThisFrame) {
+		if (!EnabledThisFrame || !MobileTouchInput.UsingTouch) {
+			// Auto-hide can be disabled. Keep the layout drawable without running its gestures or toggles.
+			if (EnabledThisFrame) Layout = CreateLayout(config);
 			precisionAimFinger = int.MinValue;
 			MobileResourceLayoutSystem.ResetBuffTouch();
 			MobileControlsSession.Get<MobileMinimapSystem>().ResetButtonTouch();
@@ -276,12 +280,8 @@ internal static partial class MobileJoystickInput
 			pendingGrappleDirection = null;
 			grappleContactThisFrame = int.MinValue;
 			radialsByContact.Clear();
-			if (Main.hasFocus && config?.EnableMobileControls == true && (MobileInventorySystem.Active || MobileChatSystem.Enabled && (MobileChatSystem.IsOpen || Main.drawingPlayerChat)) && !Main.gameMenu && !Main.dedServ && !Main.ingameOptionsWindow && !Main.inFancyUI)
-				ReadTouchContacts(config);
-			else {
-				mouseWasDown = false;
-				waitForMouseRelease = !Main.hasFocus || PlayerInput.MouseInfo.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Pressed;
-			}
+			if (MobileTouchInput.UsingTouch && Main.hasFocus && config?.EnableMobileControls == true && (MobileInventorySystem.Active || MobileChatSystem.Enabled && (MobileChatSystem.IsOpen || Main.drawingPlayerChat)) && !Main.gameMenu && !Main.dedServ && !Main.ingameOptionsWindow && !Main.inFancyUI)
+				ReadTouchContacts();
 			MobileChatSystem.UpdateInput();
 			joystickFingerId = attackFingerId = int.MinValue;
 			activeMoveStick = activeAimStick = default;
@@ -301,7 +301,7 @@ internal static partial class MobileJoystickInput
 			if ((uint)local.selectedItem < 50) lastHotbarSlot = local.selectedItem;
 			else if (HasHeldOnlyMouseItem && (uint)lastHotbarSlot < 50) local.oldSelectItem = lastHotbarSlot;
 		}
-		ReadTouchContacts(config);
+		ReadTouchContacts();
 		bool buffTouch = MobileResourceLayoutSystem.ReadBuffTouches(Contacts);
 		CaptureButtons();
 		bool minimapTouch = MobileControlsSession.Get<MobileMinimapSystem>().ReadButtonTouches(Contacts);
@@ -326,7 +326,7 @@ internal static partial class MobileJoystickInput
 		else npcHudContacts.Clear();
 		MobileChatSystem.UpdateInput();
 		Contacts.RemoveAll(contact => MobileChatSystem.OwnsContact(contact.Id));
-		externalUiContacts.RemoveWhere(id => id == MouseContactId ? !mouseWasDown : !currentTouchFingerIds.Contains(id));
+		externalUiContacts.RemoveWhere(id => !currentTouchFingerIds.Contains(id));
 		Contacts.RemoveAll(contact => {
 			if (ButtonOwnsContact(contact.Id) || npcHudContacts.Contains(contact.Id) || IsStickFinger(contact.Id) || launcherGestures.ContainsKey(contact.Id) || MobileInventorySystem.OwnsContact(contact.Id))
 				return false;
@@ -367,14 +367,13 @@ internal static partial class MobileJoystickInput
 		ApplyImmediateActions();
 		if (!CanUseWorldItem || AimOnlyMode || ControlsHidden || Main.playerInventory || Main.LocalPlayer.talkNPC >= 0
 			|| MobileTouchInput.UsingKeyboardMouse || HasExternalUiTouch || launcherCursorActive || TargetLockEnabled && MobileTargetLock.ActiveTarget != null
-			|| !AimStickHeld && (HasButtonAimContact || DirectionalCursor || MoveStickAiming || MobileTrackpad.Enabled))
+			|| !AimStickHeld && (HasButtonAimContact || DirectionalCursor || MoveStickAiming))
 			weaponAim = default;
 		else weaponOffset = weaponAim.Take(Main.LocalPlayer.HeldItem.type, AttackHeld);
 		ResolveInteractTap();
 		// Cache the logical aim before native world/UI zoom contexts restore the
 		// input. A HUD contact's raw screen position is never the world aim.
-		if ((!MobileTrackpad.Enabled && (HasAnyControlTouch || hasTouchAimPosition && Contacts.Count == 0 && MobileTouchInput.UsingTouch)
-			|| MobileTrackpad.Enabled && (AttackHeld || HasExplicitTouchAim))
+		if ((HasAnyControlTouch || hasTouchAimPosition && Contacts.Count == 0 && MobileTouchInput.UsingTouch)
 			&& !Main.playerInventory && !Main.mapFullscreen && Main.LocalPlayer.talkNPC < 0
 			&& !HasExternalUiTouch && !MobileExternalUiSystem.BlocksInventory(new Vector2(Main.mouseX, Main.mouseY))) {
 			if (!IsActionDown(MobileControlAction.PreviousHotbarSlot) && !IsActionDown(MobileControlAction.NextHotbarSlot))

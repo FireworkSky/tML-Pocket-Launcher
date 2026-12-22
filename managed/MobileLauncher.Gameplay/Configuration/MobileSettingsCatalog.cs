@@ -196,9 +196,6 @@ internal static class MobileSettingsCatalog
 			case 5:
 				Action("TouchControls", () => MobileMenuSystem.OpenTouchEditor());
 				Action("LauncherControlPacks", MobileMenuSystem.OpenLauncherControlPacks);
-				Toggle("TouchInput", () => c.EnableTouchInput, v => c.EnableTouchInput = v, true);
-				Toggle("MouseTouchSimulation", () => c.EnableMouseFallback, v => c.EnableMouseFallback = v, true);
-				Toggle("ShowMouseCursor", () => c.ShowMouseCursor, v => c.ShowMouseCursor = v, true);
 				Toggle("PinchZoom", () => c.EnablePinchZoom, v => c.EnablePinchZoom = v, true);
 				Toggle("HideGameControls", () => c.HideGameControls, v => c.HideGameControls = v, true);
 				Toggle("AutoHideControlsForKeyboardMouse", () => c.AutoHideControlsForKeyboardMouse, v => c.AutoHideControlsForKeyboardMouse = v, true);

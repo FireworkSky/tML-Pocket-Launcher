@@ -5,8 +5,8 @@ namespace MobileJoystick;
 
 internal readonly struct ControlPropertyLayout
 {
-    internal const int Width = 440, Header = 48, LayerHeight = 64;
-    internal readonly int InventoryY, LayerY, BindingY, DeleteY;
+    internal const int Width = 440, Header = 48;
+    internal readonly int InventoryY, BindingY, DeleteY;
     internal int Height => Header + DeleteY + 48 + 42 + 8;
 
     internal ControlPropertyLayout(MobileCustomControl control, MobileControlAction? device, bool modName)
@@ -21,8 +21,7 @@ internal readonly struct ControlPropertyLayout
         if (modName) extra += 48;
         if (modName || radial) extra += 48;
         InventoryY = 58 + extra;
-        LayerY = InventoryY + 48;
-        BindingY = LayerY + LayerHeight + 6;
+        BindingY = InventoryY + 48;
         DeleteY = BindingY + (control.Launcher != null ? (control.Launcher.Type == "button" ? 48 : 0)
             : radial ? 176 : 48);
     }

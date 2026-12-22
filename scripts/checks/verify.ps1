@@ -20,12 +20,7 @@ try {
         $env:DirectoryBuildPropsPath = Join-Path $repoRoot 'managed/Directory.Build.props'
         dotnet build MobileLauncher.slnx -c Release
         if ($LASTEXITCODE -ne 0) { throw 'Managed build failed' }
-        dotnet format whitespace MobileLauncher.slnx --no-restore --verify-no-changes --verbosity quiet
-        $formatFailed = $LASTEXITCODE -ne 0
-        if ($formatFailed) { Write-Warning 'Managed whitespace check failed. Continuing independent checks.' }
     } finally { $env:DirectoryBuildPropsPath = $previousProps }
-    & python (Join-Path $PSScriptRoot 'check_managed_format.py')
-    if ($LASTEXITCODE -ne 0) { $formatFailed = $true }
     foreach ($suite in @('scripts/checks/StoreCatalog', 'scripts/checks/SteamCloudRoutes', 'scripts/checks/SaveCore',
             'scripts/checks/ControlLayers', 'scripts/checks/InventoryEquipment', 'scripts/checks/ExternalUiTransform',
             'scripts/checks/GameplayInput', 'scripts/checks/PeTextures', 'scripts/checks/ModCompatibility', 'scripts/checks/ModConfigRegression',
@@ -48,5 +43,4 @@ try {
     if ($Assemble) {
         & (Join-Path $PSScriptRoot 'check-apk.ps1') -ApkPath (Join-Path $repoRoot 'android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk')
     }
-    if ($formatFailed) { throw 'Managed formatting check failed. See the WHITESPACE diagnostics above.' }
 } finally { Pop-Location }

@@ -350,7 +350,6 @@ public partial class MobileMenuSystem
 		MobileControlAction.PreviousHotbarSlot => T("PreviousHotbarSlot"),
 		MobileControlAction.NextHotbarSlot => T("NextHotbarSlot"),
 		MobileControlAction.ToggleGameControls => T("ToggleGameControls"),
-		MobileControlAction.TogglePointerMode => T("TogglePointerMode"),
 		MobileControlAction.PerformanceDisplay => T("PerformanceDisplay"),
 		MobileControlAction.ShowKeyboard => T("ShowKeyboard"),
 		MobileControlAction.KeyboardPanel => T("KeyboardPanel"),

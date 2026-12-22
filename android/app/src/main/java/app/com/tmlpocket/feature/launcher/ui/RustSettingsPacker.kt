@@ -11,6 +11,7 @@ import app.com.tmlpocket.core.config.EngineEffectsConfig
 import app.com.tmlpocket.core.config.PerfCustomConfig
 import app.com.tmlpocket.core.runtime.GameRuntime
 import app.com.tmlpocket.feature.launcher.LoadingArtwork
+import app.com.tmlpocket.feature.launcher.PE_TEXTURES_UNAVAILABLE
 import app.com.tmlpocket.feature.launcher.protocol.LauncherStateWriter
 import app.com.tmlpocket.feature.renderers.Fna3dVersion
 import app.com.tmlpocket.feature.settings.LauncherSettings
@@ -1512,7 +1513,7 @@ internal object RustSettingsPacker {
         w.bool(busy)
         w.bool(cfg.controlLoading || cfg.controlArtworkLoading || (selected != null && preview == null && cfg.controlError.isEmpty()))
         w.str(cfg.controlError)
-        w.str(if (missingPe) ui.t("PE textures (import mobile assets first)") else "")
+        w.str(if (missingPe) ui.t(PE_TEXTURES_UNAVAILABLE) else "")
         w.bool(selected?.optBoolean("classic") != true)
         w.bool(cfg.controlShowBg)
         w.u64(cfg.controlBgThumbId)

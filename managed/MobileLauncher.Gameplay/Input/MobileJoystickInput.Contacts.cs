@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Terraria;
-using Terraria.GameInput;
 
 namespace MobileJoystick;
 
@@ -44,7 +43,7 @@ internal static partial class MobileJoystickInput
 	internal static bool StartsOnHudControl(MobileTouchContact touch)
 	{
 		var config = MobileJoystickConfig.Instance;
-		if (touch.State != TouchPhase.Pressed || !ShouldUseControls(config) || !config.EnableTouchInput) return false;
+		if (touch.State != TouchPhase.Pressed || !ShouldUseControls(config)) return false;
 		var point = touch.Position;
 		var layout = CreateLayout(config);
 		return ForegroundControlAt(point, layout)
@@ -85,7 +84,7 @@ internal static partial class MobileJoystickInput
 	internal static bool StartsOnDirectControl(MobileTouchContact contact, bool pointerControlsOnly = false)
 	{
 		var config = MobileJoystickConfig.Instance;
-		if (!ShouldUseControls(config) || !config.EnableTouchInput) return false;
+		if (!ShouldUseControls(config)) return false;
 		var layout = CreateLayout(config);
 		if ((!Main.drawingPlayerChat || MobileChatSystem.IsOpen)
 			&& ForegroundControlAt(contact.Position, layout)) return true;
@@ -127,40 +126,24 @@ internal static partial class MobileJoystickInput
 		return false;
 	}
 
-	private static void ReadTouchContacts(MobileJoystickConfig config)
+	private static void ReadTouchContacts()
 	{
 		currentTouchFingerIds.Clear();
-		if (config.EnableTouchInput) {
-			List<MobileTouchContact> touches = MobileTrackpad.Enabled ? MobileTrackpad.ControlContacts : MobileTouchInput.GetState();
-			for (int i = 0; i < touches.Count; i++) {
-				MobileTouchContact touch = touches[i];
-				TouchPhase state = touch.State;
-				Vector2 position = touch.Position;
-				if (state is TouchPhase.Pressed or TouchPhase.Moved) {
-					currentTouchFingerIds.Add(touch.Id);
-					// A render-only poll may advance Pressed to Moved; catch-up
-					// updates may also read the same Pressed sample more than once.
-					state = touchFingerIds.Contains(touch.Id) ? TouchPhase.Moved : TouchPhase.Pressed;
-				}
-				Contacts.Add(new MobileTouchContact(touch.Id, position, state));
+		List<MobileTouchContact> touches = MobileTouchInput.GetState();
+		for (int i = 0; i < touches.Count; i++) {
+			MobileTouchContact touch = touches[i];
+			TouchPhase state = touch.State;
+			Vector2 position = touch.Position;
+			if (state is TouchPhase.Pressed or TouchPhase.Moved) {
+				currentTouchFingerIds.Add(touch.Id);
+				// A render-only poll may advance Pressed to Moved; catch-up
+				// updates may also read the same Pressed sample more than once.
+				state = touchFingerIds.Contains(touch.Id) ? TouchPhase.Moved : TouchPhase.Pressed;
 			}
+			Contacts.Add(new MobileTouchContact(touch.Id, position, state));
 		}
 		touchFingerIds.Clear();
 		touchFingerIds.UnionWith(currentTouchFingerIds);
-
-		bool mouseLeft = Main.hasFocus && PlayerInput.MouseInfo.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Pressed;
-		if (!mouseLeft) waitForMouseRelease = false;
-		// The launcher maps a real touch to MouseInfo.LeftButton. Do not add it twice,
-		// or let that synthetic hold become a fallback finger after touch-up.
-		if (config.EnableTouchInput && MobileTouchInput.HasRawContacts && mouseLeft) waitForMouseRelease = true;
-		bool fallbackDown = !MobileTrackpad.Enabled && !MobileTouchInput.UsingKeyboardMouse && config.EnableMouseFallback && mouseLeft && !waitForMouseRelease && Contacts.Count == 0;
-		if (fallbackDown || mouseWasDown) {
-			var mouse = PlayerInput.MouseInfo;
-			var state = !fallbackDown ? TouchPhase.Released : mouseWasDown ? TouchPhase.Moved : TouchPhase.Pressed;
-			Vector2 position = new Vector2(mouse.X, mouse.Y);
-			Contacts.Add(new MobileTouchContact(MouseContactId, position, state));
-		}
-		mouseWasDown = fallbackDown;
 	}
 
 	private static void UpdateFingerAssignments()

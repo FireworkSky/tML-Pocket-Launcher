@@ -27,7 +27,7 @@ namespace MobileJoystick;
 public partial class MobileMenuSystem : MobileSystem
 {
 	private enum Page { Pause, Settings, TouchEditor, InterfaceEditor }
-	private enum TouchEditorView { Overview, Edit, ActionPicker, CopyPicker, PanelColorPicker, ModUiLayerPicker, Properties }
+	private enum TouchEditorView { Overview, Edit, ActionPicker, CopyPicker, PanelColorPicker, Properties }
 	private enum BindingCategory { Basic, Mod, Keyboard }
 	private Page page;
 	private bool hasEditorArtwork;
@@ -80,6 +80,9 @@ public partial class MobileMenuSystem : MobileSystem
 	private readonly Dictionary<string, MobileControlButton> editorControls = new(StringComparer.Ordinal);
 	private readonly MobileInterfaceLayoutEditor interfaceEditor = new();
 	private bool interfaceRegionDragging, interfaceRegionSizing, interfaceGestureChanged;
+	private bool interfaceControlDragging;
+	private string interfaceControlId;
+	private readonly List<MobileControlButton> renderedInterfaceControls = new();
 	private enum DockGesture { None, Pressed, SliderPressed, Moving, Scaling }
 	private DockGesture dockGesture;
 	private Vector2 dockGrabOffset;
@@ -185,7 +188,7 @@ public partial class MobileMenuSystem : MobileSystem
 	private float interfaceGestureScale;
 	private int interfaceGestureWidth;
 	private bool CanScaleInterfaceSelection => EditingElements ? selectedElementId != null
-		: interfaceEditor.ExternalView ? interfaceEditor.SelectedExternalUi?.CanScale == true : interfaceEditor.SceneRegions.Length > 0;
+		: interfaceEditor.ExternalView ? interfaceEditor.SelectedExternalUi?.CanScale == true : interfaceControlId == null && interfaceEditor.SceneRegions.Length > 0;
 	private Rectangle interfaceToolbarArea;
 	private static readonly MobileControlAction[] BindingActions = {
 		MobileControlAction.Interact, MobileControlAction.SwapUseInteract, MobileControlAction.SmartCursor,
@@ -196,7 +199,7 @@ public partial class MobileMenuSystem : MobileSystem
 		MobileControlAction.Mana, MobileControlAction.QuickMount, MobileControlAction.Loadout2,
 		MobileControlAction.AutoSelect, MobileControlAction.ZoomIn, MobileControlAction.Loadout3,
 		MobileControlAction.Unbound, MobileControlAction.ZoomOut, MobileControlAction.SwitchLoadout,
-		MobileControlAction.ToggleGameControls, MobileControlAction.TogglePointerMode, MobileControlAction.PerformanceDisplay, MobileControlAction.ShowKeyboard,
+		MobileControlAction.ToggleGameControls, MobileControlAction.PerformanceDisplay, MobileControlAction.ShowKeyboard,
 		MobileControlAction.PreviousHotbarSlot, MobileControlAction.NextHotbarSlot,
 		MobileControlAction.MouseMiddle, MobileControlAction.MouseLeftAndRight, MobileControlAction.Dash,
 		MobileControlAction.KeyboardPanel, MobileControlAction.MousePanel, MobileControlAction.EditCurrentPage
@@ -249,6 +252,8 @@ public partial class MobileMenuSystem : MobileSystem
 			return menu.interfaceEditor.Draft ?? (TouchEditorOpen ? menu.editorHotbarProfile : null);
 		}
 	}
+	internal static MobileCustomPreset InterfaceControlDraft
+		=> MobileControlsSession.Get<MobileMenuSystem>().interfaceEditor.ControlDraft;
 
 	public override void Load()
 	{
@@ -263,7 +268,7 @@ public partial class MobileMenuSystem : MobileSystem
 	public override void Unload()
 	{
 		modIconChoices = null;
-		FinishLayerSearch();
+		DismissLayerPicker();
 		FinishModName(false);
 		if (Main.dedServ) return;
 		PollControlEditor(0);
@@ -278,6 +283,7 @@ public partial class MobileMenuSystem : MobileSystem
 
 	public override void OnWorldUnload()
 	{
+		DismissLayerPicker();
 		FinishModName(false);
 		PollControlEditor(0);
 		MobileInventorySystem.EndEditorInventory();
@@ -290,6 +296,14 @@ public partial class MobileMenuSystem : MobileSystem
 
 	public override void PostUpdateInput()
 	{
+		if (MobileJoystickInput.UseNativeInterface && !DrawingEditorScene) {
+			PollControlEditor(0);
+			if (session && Save()) {
+				session = returningFromFancy = false;
+				ResetInput();
+			}
+			return;
+		}
 		bool canOpen = hasEditorArtwork && MobileJoystickConfig.Instance?.EnableMobileControls == true
 			&& !Main.gameMenu && !Main.inFancyUI && !Main.mapFullscreen && !Main.hideUI && Main.LocalPlayer.active
 			&& (!Main.ingameOptionsWindow || session && page == Page.Pause);
@@ -330,6 +344,7 @@ public partial class MobileMenuSystem : MobileSystem
 		if (!EditingInterfaceLayout && !TouchEditorOpen) return;
 		touchHotbarDrawn = false;
 		interfaceEditor.RenderedRegions.Clear();
+		renderedInterfaceControls.Clear();
 		inventoryPreviewElements.Clear();
 		// Vanilla options draws a second minimap and stops the remaining HUD layers.
 		layers.RemoveAll(layer => layer.Name is "Vanilla: Ingame Options" or "Vanilla: Interface Logic 3"
@@ -372,7 +387,7 @@ public partial class MobileMenuSystem : MobileSystem
 
 	private void Open(On_IngameOptions.orig_Open orig)
 	{
-		if (!UiTextureAssets.Available || MobileJoystickConfig.Instance?.EnableMobileControls != true || PlayerInput.UsingGamepad) { orig(); return; }
+		if (!UiTextureAssets.Available || MobileJoystickConfig.Instance?.EnableMobileControls != true || MobileJoystickInput.UseNativeInterface) { orig(); return; }
 		inventoryBeforePause = Main.playerInventory;
 		string npcText = Main.npcChatText;
 		bool editingChest = Main.editChest;
@@ -403,6 +418,7 @@ public partial class MobileMenuSystem : MobileSystem
 		if (!returningFromFancy || Main.gameMenu) return;
 		returningFromFancy = false;
 		IngameOptions.Open();
+		if (MobileJoystickInput.UseNativeInterface) return;
 		// Preserve the current session even if its enable switch was turned off.
 		session = true;
 		page = Page.Pause;
@@ -454,7 +470,10 @@ public partial class MobileMenuSystem : MobileSystem
 		interfaceEditorReturnPage = page;
 		pauseEditorView = false;
 		MobileInventorySystem.BeginEditorInventory();
-		interfaceEditor.Open(MobileJoystickConfig.Instance?.InterfaceLayout);
+		MobileJoystickConfig config = MobileJoystickConfig.Instance;
+		MobileCustomPreset controls = MobileJoystickLayout.GetCustomPreset(config)
+			?? MobileCustomControls.Snapshot(config, PlayerInput.RealScreenWidth, PlayerInput.RealScreenHeight);
+		interfaceEditor.Open(config?.InterfaceLayout, controls);
 		interfaceEditor.InventoryView = inventory && MobileInventorySystem.CanEditMobileInventory;
 		if (interfaceEditor.InventoryView) {
 			interfaceEditor.Selected = MobileInterfaceRegion.InventoryLeftPanel;
@@ -467,6 +486,8 @@ public partial class MobileMenuSystem : MobileSystem
 		SetCurrentInventoryEditorPage();
 		editorInputBlocked = false;
 		interfaceRegionDragging = interfaceRegionSizing = false;
+		ClearInterfaceControlSelection();
+		DismissLayerPicker();
 		dockGesture = DockGesture.None;
 		interfaceToolbarHidden = false;
 		inventoryTexturesOpen = inventoryTextureError = false;
@@ -483,6 +504,8 @@ public partial class MobileMenuSystem : MobileSystem
 		MobileInventorySystem.EndEditorInventory();
 		interfaceEditor.Close(keepExternalChanges: applied);
 		interfaceRegionDragging = interfaceRegionSizing = false;
+		ClearInterfaceControlSelection();
+		DismissLayerPicker();
 		dockGesture = DockGesture.None;
 		if (returnEditorToGame) {
 			returnEditorToGame = false;
@@ -492,6 +515,13 @@ public partial class MobileMenuSystem : MobileSystem
 		}
 		if (interfaceEditorReturnPage == Page.Settings) Settings(1);
 		else { page = Page.Pause; ResetInput(); }
+	}
+
+	private void ClearInterfaceControlSelection()
+	{
+		interfaceControlDragging = false;
+		interfaceControlId = null;
+		interfaceGestureChanged = false;
 	}
 
 	private void OpenTouchEditorPage()
@@ -515,6 +545,7 @@ public partial class MobileMenuSystem : MobileSystem
 	private void Back()
 	{
 		if (namingControl != null) { PollModName(); FinishModName(true); return; }
+		if (page == Page.InterfaceEditor && layerPicker != null) { CloseLayerPicker(); ResetInput(); return; }
 		if (page == Page.InterfaceEditor && ModUiPickerOpen) { CloseModUiPicker(); return; }
 		if (page == Page.InterfaceEditor && inventoryPagePickerOpen) { inventoryPagePickerOpen = false; return; }
 		if (page == Page.InterfaceEditor && inventoryTexturesOpen) {
@@ -522,9 +553,8 @@ public partial class MobileMenuSystem : MobileSystem
 			return;
 		}
 		if (page == Page.InterfaceEditor) { LeaveInterfaceEditor(); return; }
-		if (page == Page.TouchEditor && touchEditorView is TouchEditorView.PanelColorPicker or TouchEditorView.ModUiLayerPicker) {
-			if (touchEditorView == TouchEditorView.ModUiLayerPicker) CloseLayerPicker();
-			else touchEditorView = TouchEditorView.Edit;
+		if (page == Page.TouchEditor && touchEditorView == TouchEditorView.PanelColorPicker) {
+			touchEditorView = TouchEditorView.Edit;
 			ResetInput();
 			return;
 		}
@@ -594,7 +624,7 @@ public partial class MobileMenuSystem : MobileSystem
 		touchId = -1;
 		slider = dropdown = null;
 		scrolling = false;
-		interfaceRegionDragging = interfaceRegionSizing = false;
+		interfaceControlDragging = interfaceRegionDragging = interfaceRegionSizing = false;
 		dockGesture = DockGesture.None;
 		toolbarPressed = toolbarMoving = toolbarOwnsPointer = false;
 	}
@@ -633,7 +663,6 @@ public partial class MobileMenuSystem : MobileSystem
 
 	private void Draw(On_IngameOptions.orig_Draw orig, Main main, SpriteBatch sb)
 	{
-		if (session && !DrawingEditorScene && PlayerInput.UsingGamepad) { session = false; ResetInput(); }
 		if (!session) { orig(main, sb); return; }
 		DrawMenu(sb);
 	}
@@ -765,9 +794,14 @@ public partial class MobileMenuSystem : MobileSystem
 			var regions = interfaceEditor.SceneRegions;
 			if (regions.Length > 0 && Array.IndexOf(regions, interfaceEditor.Selected) < 0) interfaceEditor.Selected = regions[0];
 			foreach (var region in regions)
-				if (region != interfaceEditor.Selected)
+				if (interfaceControlId != null || region != interfaceEditor.Selected)
 					DrawInterfaceRegion(sb, null, EditorRegionBounds(region, width, height), false, false);
-			if (regions.Length > 0) {
+			if (interfaceEditor.Control(interfaceControlId) is { } control) {
+				foreach (var button in renderedInterfaceControls)
+					if (button.Id == interfaceControlId)
+						DrawInterfaceRegion(sb, PropertyControlName(control), button.Bounds, true, false);
+			}
+			else if (regions.Length > 0) {
 				var selected = interfaceEditor.Selected;
 				DrawInterfaceRegion(sb, InterfaceRegionName(selected), EditorRegionBounds(selected, width, height), true, true,
 					resizeFromLeft: selected == MobileInterfaceRegion.InventoryRightPanel);
@@ -867,6 +901,22 @@ public partial class MobileMenuSystem : MobileSystem
 		=> interfaceEditor.RenderedRegions.TryGetValue(region, out var bounds) && !bounds.IsEmpty
 			? bounds : interfaceEditor.Bounds(region, width, height);
 
+	internal static void RecordInterfaceControl(MobileControlButton button)
+	{
+		var menu = MobileControlsSession.Get<MobileMenuSystem>();
+		if (menu.interfaceEditor.IsOpen && !menu.interfaceEditor.InventoryView && !menu.interfaceEditor.ExternalView && !menu.pauseEditorView)
+			menu.renderedInterfaceControls.Add(button);
+	}
+
+	private MobileControlButton? InterfaceControlAt(Vector2 point)
+	{
+		// Only controls actually drawn in this scene participate, in reverse draw order.
+		for (int i = renderedInterfaceControls.Count - 1; i >= 0; i--) {
+			var button = renderedInterfaceControls[i];
+			if (button.Contains(point) && interfaceEditor.Control(button.Id) != null) return button;
+		}
+		return null;
+	}
 
 	private Rectangle RegionResizeHandle(Rectangle bounds, bool resizeFromLeft)
 	{
@@ -895,6 +945,38 @@ public partial class MobileMenuSystem : MobileSystem
 			UpdateExternalUiGesture(width, height, scale);
 			return;
 		}
+		if (pressed && !consumed && !pauseEditorView && !interfaceToolbarArea.Contains(pressPosition.ToPoint())
+			&& InterfaceControlAt(pressPosition) is { } button) {
+			interfaceControlId = button.Id;
+			interfaceControlDragging = true;
+			interfaceGestureCenter = button.Center;
+			interfaceGestureStart = pressPosition;
+			interfaceGestureChanged = false;
+			consumed = true;
+		}
+		if (interfaceControlDragging) {
+			var contact = released ? clickReleasePosition : pointer;
+			var delta = contact - interfaceGestureStart;
+			float threshold = Math.Max(3f, scale * 4f);
+			if ((down || released) && (interfaceGestureChanged || delta.LengthSquared() >= threshold * threshold)
+				&& interfaceEditor.Control(interfaceControlId) is { } control) {
+				if (!interfaceGestureChanged) interfaceEditor.BeginGesture();
+				var preset = interfaceEditor.ControlDraft;
+				if (MobileJoystickLayout.IsHotbarButton(preset, control)) {
+					interfaceEditor.Move(MobileInterfaceRegion.Hotbar, delta, width, height, false);
+					interfaceGestureStart = contact;
+				}
+				else {
+					var config = MobileJoystickConfig.Instance;
+					MaterializeControlPositions(config, preset, width, height);
+					MobileJoystickLayout.SetCustomControlCenter(config, preset, control, width, height, interfaceGestureCenter + delta);
+				}
+				interfaceGestureChanged = true;
+				consumed = true;
+			}
+			if (released || !down) interfaceControlDragging = false;
+			return;
+		}
 		var regions = interfaceEditor.SceneRegions;
 		if (pressed && !consumed) {
 			if (interfaceToolbarArea.Contains(pressPosition.ToPoint())) return;
@@ -902,6 +984,7 @@ public partial class MobileMenuSystem : MobileSystem
 				Rectangle bounds = EditorRegionBounds(region, width, height);
 				Rectangle handle = RegionResizeHandle(bounds, region == MobileInterfaceRegion.InventoryRightPanel);
 				if (!bounds.Contains(pressPosition.ToPoint())) continue;
+				ClearInterfaceControlSelection();
 				interfaceRegionSizing = interfaceEditor.Selected == region && handle.Contains(pressPosition.ToPoint());
 				interfaceEditor.Selected = region;
 				interfaceGestureStart = pressPosition;
@@ -978,14 +1061,11 @@ public partial class MobileMenuSystem : MobileSystem
 	private void ApplyInterfaceLayout()
 	{
 		MobileJoystickConfig config = MobileJoystickConfig.Instance;
-		MobileInterfaceLayoutProfile previous = config.InterfaceOverride;
 		try {
-			config.InterfaceLayout = interfaceEditor.Apply();
-			config.SaveFromMobileMenu();
+			interfaceEditor.Save(config, config.SaveFromMobileMenu);
 			LeaveInterfaceEditor(applied: true);
 		}
 		catch (Exception ex) {
-			config.InterfaceLayout = previous;
 			MobileControlsSession.Logger.Error("Could not save interface layout", ex);
 			Main.NewText(T("InterfaceLayoutCouldNotBeSavedCheckFilePermissionsAndRetry"), Color.OrangeRed);
 		}

@@ -52,7 +52,6 @@ internal static class MobileModPopupTouch
     private static Route custom;
     private static Vector2 lastHeldPoint;
     private static bool heldSampleSent, dragging;
-    private static bool AllowFallback => MobileJoystickInput.AimOnlyMode || !MobileTrackpad.Enabled;
     private static MobileExternalUiSystem.StorageHit? storageStart;
     private static MobileExternalUiSystem.DrawnCell? drawnStart;
     private static MobileExternalUiSystem.SilkySlotHit? silkyStart;
@@ -149,7 +148,7 @@ internal static class MobileModPopupTouch
     {
         if (Main.gameMenu || Main.hideUI || !Main.hasFocus || Main.mapFullscreen || Main.ingameOptionsWindow || Main.inFancyUI
             || MobileChatSystem.IsOpen || MobileTouchInput.UsingKeyboardMouse || PlayerInput.UsingGamepad
-            || MobileJoystickConfig.Instance is not { EnableMobileControls: true, EnableTouchInput: true }) {
+            || MobileJoystickConfig.Instance is not { EnableMobileControls: true }) {
             Reset();
             return;
         }
@@ -162,7 +161,6 @@ internal static class MobileModPopupTouch
         Previous = Current;
         WandPoint = null;
         var touches = MobileTouchInput.GetState();
-        if (finger >= 0 && untargeted && !AllowFallback) Cancel();
         if (finger >= 0) {
             bool found = false;
             foreach (var touch in touches) {
@@ -212,7 +210,7 @@ internal static class MobileModPopupTouch
                     || MobileJoystickInput.ButtonOwnsContact(touch.Id) || MobileInventorySystem.OwnsContact(touch.Id) || Reserved(touch.Id)) continue;
                 var hit = touch.Position;
                 bool knownPanel = touch.Id == panelFinger;
-                if (!knownPanel && (panelFinger >= 0 || !AllowFallback || !MobileJoystickInput.EnabledThisFrame || Main.hideUI
+                if (!knownPanel && (panelFinger >= 0 || !MobileJoystickInput.EnabledThisFrame || Main.hideUI
                     || MobileExternalUiSystem.BlocksInventory(hit)
                     || Main.LocalPlayer.talkNPC >= 0 || MobileJoystickInput.StartsOnDirectControl(touch)
                     || MobileChatSystem.BlocksControl(hit) || MobileInventorySystem.BlocksControl(hit)

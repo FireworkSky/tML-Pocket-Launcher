@@ -19,16 +19,6 @@ Configs: {
 			Tooltip: Use mobile inventory, crafting, equipment, housing and PvP pages. Native special editors and the native extension view remain available.
 		}
 
-		EnableTouchInput: {
-			Label: Enable Touch Input
-			Tooltip: ""
-		}
-
-		EnableMouseFallback: {
-			Label: Enable Mouse Fallback
-			Tooltip: ""
-		}
-
 		EnablePinchZoom: {
 			Label: Pinch to zoom
 			Tooltip: Spread or pinch two fingers on the gameplay view to zoom in or out.
@@ -924,7 +914,7 @@ UI: {
 	MoreControlProperties: More properties
 	InterfaceLayoutEditor: Interface layout editor
 	InterfaceEditTitle: Edit UI
-	InterfaceHudScene: HUD
+	VanillaUI: Vanilla UI
 	InterfacePauseScene: Pause
 	InventoryCameraShift: Shift camera when bag or NPC opens
 	InvasionProgress: Invasion progress
@@ -986,11 +976,6 @@ UI: {
 	CalamitySummon: Calamity · Exo Mech Summoning
 	CalamityEnchant: Calamity · Calamitas Enchantments
 	ModdedEquipmentExtensionsAreUnavailable: Modded equipment extensions are unavailable
-	MouseTouchSimulation: Mouse touch simulation
-	ShowMouseCursor: Show mouse cursor (trackpad mode)
-	TogglePointerMode: Switch between touch and mouse
-	DirectTouchMode: Touchscreen mode
-	TrackpadMode: Mouse mode
 	ShowKeyboard: Show keyboard
 	PreviousHotbarSlot: Scroll wheel up
 	NextHotbarSlot: Scroll wheel down
@@ -1278,7 +1263,6 @@ UI: {
 	TopShortcuts: Top shortcuts
 	Touch: Touch
 	TouchControls: Touch controls
-	TouchInput: Touch input
 	TryTheseControlsAndMoveThemWhereTheyFeelComfortableOrEditYourOwnCustomLayout:
 		'''
 		Try these controls and move them where they feel comfortable,

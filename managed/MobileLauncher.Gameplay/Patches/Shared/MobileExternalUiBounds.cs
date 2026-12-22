@@ -19,7 +19,7 @@ public sealed partial class MobileExternalUiSystem
 	internal static void CollectBounds(List<ExternalUiBounds> result)
 	{
 		result.Clear();
-		if (Main.gameMenu || Main.mapFullscreen || Main.hideUI || MobileJoystickConfig.Instance?.EnableMobileControls != true) return;
+		if (MobileJoystickInput.UseNativeInterface || Main.gameMenu || Main.mapFullscreen || Main.hideUI || MobileJoystickConfig.Instance?.EnableMobileControls != true) return;
 		var screen = new Rectangle(0, 0, PlayerInput.RealScreenWidth, PlayerInput.RealScreenHeight);
 		if (screen.Width <= 0 || screen.Height <= 0) return;
 

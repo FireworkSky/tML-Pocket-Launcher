@@ -6,8 +6,9 @@ namespace MobileJoystick;
 
 internal sealed class MobileInterfaceLayoutEditor
 {
-	private readonly List<MobileInterfaceLayoutProfile> undo = new();
-	private readonly List<MobileInterfaceLayoutProfile> redo = new();
+	private sealed record BaseEdit(MobileInterfaceLayoutProfile Layout, MobileCustomPreset Controls);
+	private readonly List<BaseEdit> undo = new();
+	private readonly List<BaseEdit> redo = new();
 	private const MobileInterfaceRegion ModLayoutRegion = MobileInterfaceRegion.CalamityDifficulty;
 	private const string CalamityModName = "CalamityMod";
 	private sealed record ExternalEdit(string ModName, MobileInterfaceRegionLayout ModLayout,
@@ -27,6 +28,8 @@ internal sealed class MobileInterfaceLayoutEditor
 
 	public MobileInterfaceLayoutProfile Draft { get; private set; }
 	public MobileInterfaceLayoutProfile Opening { get; private set; }
+	public MobileCustomPreset ControlDraft { get; private set; }
+	public MobileCustomPreset OpeningControls { get; private set; }
 	public MobileInterfaceRegion Selected { get; set; } = MobileInterfaceRegion.Hotbar;
 	public bool InventoryView { get; set; }
 	private static readonly MobileInterfaceRegion[] InventoryPanels = {
@@ -66,10 +69,12 @@ internal sealed class MobileInterfaceLayoutEditor
 
 	private bool IsSelectedMod(string name) => SelectedModName != null && string.Equals(name, SelectedModName, StringComparison.OrdinalIgnoreCase);
 
-	public void Open(MobileInterfaceLayoutProfile profile)
+	public void Open(MobileInterfaceLayoutProfile profile, MobileCustomPreset controls = null)
 	{
 		Opening = profile?.Clone() ?? new MobileInterfaceLayoutProfile();
 		Draft = Opening.Clone();
+		OpeningControls = MobileCustomControls.Clone(controls);
+		ControlDraft = MobileCustomControls.Clone(controls);
 		Selected = MobileInterfaceRegion.Hotbar;
 		InventoryView = false;
 		ExternalView = false;
@@ -95,6 +100,8 @@ internal sealed class MobileInterfaceLayoutEditor
 		IsOpen = false;
 		Draft = null;
 		Opening = null;
+		ControlDraft = null;
+		OpeningControls = null;
 		undo.Clear(); redo.Clear();
 		modHistories.Clear();
 		selectedModHistory = null;
@@ -232,6 +239,7 @@ internal sealed class MobileInterfaceLayoutEditor
 	public void RestoreDefaults()
 	{
 		PushUndo();
+		ControlDraft = MobileCustomControls.Clone(OpeningControls);
 		RestoreBaseLayout(new MobileInterfaceLayoutProfile {
 			Style = Draft.Style, InventoryTextures = Draft.InventoryTextures, InventoryElementTextures = Draft.InventoryElementTextures
 		});
@@ -244,8 +252,8 @@ internal sealed class MobileInterfaceLayoutEditor
 			RestoreHistory(selectedModHistory.Undo, selectedModHistory.Redo);
 			return;
 		}
-		redo.Add(Draft.Clone());
-		RestoreBaseLayout(undo[^1]);
+		redo.Add(CaptureBaseEdit());
+		RestoreBaseEdit(undo[^1]);
 		undo.RemoveAt(undo.Count - 1);
 	}
 
@@ -256,8 +264,8 @@ internal sealed class MobileInterfaceLayoutEditor
 			RestoreHistory(selectedModHistory.Redo, selectedModHistory.Undo);
 			return;
 		}
-		undo.Add(Draft.Clone());
-		RestoreBaseLayout(redo[^1]);
+		undo.Add(CaptureBaseEdit());
+		RestoreBaseEdit(redo[^1]);
 		redo.RemoveAt(redo.Count - 1);
 	}
 
@@ -268,6 +276,54 @@ internal sealed class MobileInterfaceLayoutEditor
 		SaveEditedPanels();
 		return Draft.Clone();
 	}
+
+	private bool ControlsChanged()
+	{
+		if (ControlDraft == null) return false;
+		if (ControlDraft.UseMobileLayoutPositions != OpeningControls.UseMobileLayoutPositions) return true;
+		for (int i = 0; i < ControlDraft.Controls.Count; i++) {
+			var current = ControlDraft.Controls[i];
+			var previous = OpeningControls.Controls[i];
+			if (current.X != previous.X || current.Y != previous.Y || current.ModUiLayer != previous.ModUiLayer) return true;
+		}
+		return false;
+	}
+
+	internal void Save(MobileJoystickConfig config, Action save)
+	{
+		var previousLayout = config.InterfaceOverride;
+		bool changed = ControlsChanged();
+		var previousControls = MobileJoystickLayout.GetCustomPreset(config);
+		void SetControls(MobileCustomPreset preset)
+		{
+			if (config.ControlLayout == MobileControlLayoutMode.Custom)
+				config.CustomPresets[Math.Clamp(config.ActiveCustomPresetIndex, 0, config.CustomPresets.Count - 1)] = preset;
+			else config.SetEditedLayout(config.ControlLayout, preset);
+		}
+
+		try {
+			config.InterfaceLayout = Apply();
+			if (changed) SetControls(MobileCustomControls.Clone(ControlDraft));
+			save();
+		}
+		catch {
+			config.InterfaceLayout = previousLayout;
+			if (changed) SetControls(previousControls);
+			throw;
+		}
+	}
+
+	internal bool SetControlLayer(string id, ModUiLayerPreference preference)
+	{
+		var control = Control(id);
+		if (control == null || control.ModUiLayer == preference) return false;
+		PushUndo();
+		control.ModUiLayer = preference;
+		return true;
+	}
+
+	internal MobileCustomControl Control(string id)
+		=> id == null ? null : ControlDraft?.Controls?.Find(control => control?.Id == id);
 
 	private void SaveEditedPanels()
 	{
@@ -373,6 +429,14 @@ internal sealed class MobileInterfaceLayoutEditor
 		Draft = profile;
 	}
 
+	private BaseEdit CaptureBaseEdit() => new(Draft?.Clone(), MobileCustomControls.Clone(ControlDraft));
+
+	private void RestoreBaseEdit(BaseEdit edit)
+	{
+		RestoreBaseLayout(edit.Layout);
+		ControlDraft = MobileCustomControls.Clone(edit.Controls);
+	}
+
 	private void RestoreHistory(List<ExternalEdit> source, List<ExternalEdit> destination)
 	{
 		destination.Add(CaptureExternalEdit(SelectedModName));
@@ -405,7 +469,7 @@ internal sealed class MobileInterfaceLayoutEditor
 	private void PushUndo()
 	{
 		if (Draft == null) return;
-		undo.Add(Draft.Clone());
+		undo.Add(CaptureBaseEdit());
 		if (undo.Count > HistoryLimit) undo.RemoveAt(0);
 		redo.Clear();
 	}

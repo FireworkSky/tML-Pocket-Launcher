@@ -1,5 +1,6 @@
 package app.com.tmlpocket.core.localization
 
+import app.com.tmlpocket.feature.launcher.PE_TEXTURES_UNAVAILABLE
 import java.io.BufferedInputStream
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
@@ -55,6 +56,26 @@ class LauncherStringsLocaleTest {
         for (locale in listOf("zh", "ru", "es", "pt")) {
             val translated = strings.translate(locale, message)
             assertTrue(translated.contains("v1.0") && translated.contains("Example"))
+        }
+    }
+
+    @Test
+    fun sharedStorageNoticesAreTranslated() {
+        val strings = LauncherCatalog(catalog)
+        for (notice in listOf(
+            "Grant access to use shared storage. After a reinstall or clearing app data, only characters, worlds and mod files are kept. Settings and backups are deleted.",
+            "Export backups outside the launcher folder before reinstalling or clearing app data. Shared storage keeps only characters, worlds and mod files.",
+        )) {
+            for (locale in listOf("zh-CN", "ru", "es", "pt")) assertTrue(locale, strings.translate(locale, notice) != notice)
+        }
+    }
+
+    @Test
+    fun missingPeTexturesHintIsLocalizedForEveryLauncherLanguage() {
+        val strings = LauncherCatalog(catalog)
+        for (locale in listOf("zh-CN", "ru", "es", "pt")) {
+            val hint = strings.translate(locale, PE_TEXTURES_UNAVAILABLE)
+            assertTrue(locale, hint != PE_TEXTURES_UNAVAILABLE && "Terraria Mobile" in hint)
         }
     }
 

@@ -19,7 +19,7 @@ diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
  static bool VULKAN_Submit(SDL_GPUCommandBuffer *commandBuffer);
  static SDL_GPUCommandBuffer *VULKAN_AcquireCommandBuffer(SDL_GPURenderer *driverData);
 @@ -5589,12 +5592,14 @@
-
+ 
      if (result == VK_INCOMPLETE) {
          size_t retrySize = 0;
 -        result = renderer->vkGetPipelineCacheData(
@@ -36,17 +36,17 @@ diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
              if (resized != NULL) {
                  buffer = resized;
 @@ -5999,6 +6004,7 @@
-
+ 
      VULKAN_Wait(device->driverData);
-
+ 
 +    VULKAN_INTERNAL_DiscardPending(renderer);
      SDL_free(renderer->submittedCommandBuffers);
-
+ 
      for (Uint32 i = 0; i < renderer->uniformBufferPoolCount; i += 1) {
 @@ -12105,37 +12111,39 @@
-
+ 
  static void VULKAN_INTERNAL_ReleaseCommandBuffer(VulkanCommandBuffer *vulkanCommandBuffer);
-
+ 
 -static bool VULKAN_INTERNAL_FlushPendingSubmitsLocked(VulkanRenderer *renderer)
 -{
 -    VulkanCommandBuffer *batchObjs[17];
@@ -112,10 +112,10 @@ diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
 +    for (Uint32 i = 0; i < batchCount; ++i) {
 +        batchVk[i] = renderer->pendingSubmitCommandBuffers[i]->commandBuffer;
      }
-
+ 
      if (batchCount == 0) {
 @@ -12155,16 +12163,53 @@
-
+ 
      VkResult res = renderer->vkQueueSubmit(renderer->unifiedQueue, 1, &submitInfo, fence->fence);
      if (res != VK_SUCCESS) {
 +        if (res == VK_ERROR_DEVICE_LOST) {
@@ -125,7 +125,7 @@ diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
 +        }
          CHECK_VULKAN_ERROR_AND_RETURN(res, vkQueueSubmit, false);
      }
-
+ 
 +    for (Uint32 i = 0; i < batchCount; ++i) {
 +        VulkanCommandBuffer *cmd = renderer->pendingSubmitCommandBuffers[i];
 +        cmd->inFlightFence = fence;
@@ -171,12 +171,12 @@ diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
 +{
 +    return VULKAN_INTERNAL_StageInitLocked(renderer) && VULKAN_INTERNAL_SubmitPendingLocked(renderer);
  }
-
+ 
  static bool VULKAN_Wait(
 @@ -12288,19 +12333,12 @@
          return false;
      }
-
+ 
 -    VulkanCommandBuffer *initCmd = NULL;
 -    if (renderer->pendingInitBarrierCmdBuf != NULL &&
 -        SDL_GetCurrentThreadID() == renderer->createDeviceThreadId) {
@@ -212,7 +212,7 @@ diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
          SDL_UnlockMutex(renderer->submitLock);
          return true;
      }
-
+ 
 -    if (initCmd != NULL && renderer->pendingSubmitCount < 16) {
 -        renderer->pendingSubmitCommandBuffers[renderer->pendingSubmitCount++] = initCmd;
 -        initCmd = NULL;
@@ -240,7 +240,7 @@ diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
 +        submitCmdBufs[i] = renderer->pendingSubmitCommandBuffers[i]->commandBuffer;
 +    }
      submitCmdBufs[prefixCount] = vulkanCommandBuffer->commandBuffer;
-
+ 
      vulkanCommandBuffer->inFlightFence = VULKAN_INTERNAL_AcquireFenceFromPool(renderer);
      if (vulkanCommandBuffer->inFlightFence == NULL) {
 +        VULKAN_INTERNAL_DiscardUnsubmitted(renderer, vulkanCommandBuffer);
@@ -249,7 +249,7 @@ diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
      }
 @@ -12367,15 +12387,22 @@
          vulkanCommandBuffer->inFlightFence->fence);
-
+ 
      if (vulkanResult != VK_SUCCESS) {
 +        if (vulkanResult == VK_ERROR_DEVICE_LOST) {
 +            renderer->lostSubmitFence = vulkanCommandBuffer->inFlightFence;
@@ -261,7 +261,7 @@ diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
          SDL_UnlockMutex(renderer->submitLock);
          CHECK_VULKAN_ERROR_AND_RETURN(vulkanResult, vkQueueSubmit, false);
      }
-
+ 
      renderer->pendingSubmitCount = 0;
      for (Uint32 i = 0; i < prefixCount; i += 1) {
 -        batchedPrefix[i]->inFlightFence = vulkanCommandBuffer->inFlightFence;
@@ -270,7 +270,7 @@ diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
 -        VULKAN_INTERNAL_ReleaseCommandBuffer(batchedPrefix[i]);
 +        VULKAN_INTERNAL_ReleaseCommandBuffer(renderer->pendingSubmitCommandBuffers[i]);
      }
-
+ 
      // Present, if applicable
 diff --git a/src/video/SDL_egl.c b/src/video/SDL_egl.c
 --- a/src/video/SDL_egl.c
@@ -281,7 +281,7 @@ diff --git a/src/video/SDL_egl.c b/src/video/SDL_egl.c
  #include <unistd.h>
 +#include <time.h>
 +#include <utime.h>
-
+ 
  #ifndef EGL_ANDROID_blob_cache
  typedef intptr_t EGLsizeiANDROID;
 @@ -551,6 +553,143 @@
@@ -425,7 +425,7 @@ diff --git a/src/video/SDL_egl.c b/src/video/SDL_egl.c
 +        tml_egl_record_blob(name, st.st_size, st.st_mtime, access);
 +    }
 +}
-
+ 
  static Uint64 tml_egl_fnv64(Uint64 h, const void *data, size_t len)
  {
 @@ -583,19 +722,15 @@
@@ -473,7 +473,7 @@ diff --git a/src/video/SDL_egl.c b/src/video/SDL_egl.c
 -    if (tml_egl_blob_mutex) SDL_UnlockMutex(tml_egl_blob_mutex);
 +    SDL_UnlockMutex(tml_egl_blob_mutex);
  }
-
+ 
  static EGLsizeiANDROID tml_egl_get_blob(const void *key, EGLsizeiANDROID keySize, void *value, EGLsizeiANDROID valueSize)
  {
      char path[640];
@@ -514,7 +514,7 @@ diff --git a/src/video/SDL_egl.c b/src/video/SDL_egl.c
 +    SDL_UnlockMutex(tml_egl_blob_mutex);
      return result;
  }
-
+ 
 @@ -670,24 +822,31 @@
      if (!setBlobFuncs) {
          return;
@@ -562,3 +562,4 @@ diff --git a/src/video/SDL_egl.c b/src/video/SDL_egl.c
      setBlobFuncs(_this->egl_data->egl_display, tml_egl_set_blob, tml_egl_get_blob);
  }
  #endif
+ 

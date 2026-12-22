@@ -16,14 +16,6 @@
         "Label": "Мобильный инвентарь",
         "Tooltip": "Использовать мобильные страницы инвентаря, создания предметов, экипировки, жилья и PvP. Специальные редакторы и дополнительные панели по-прежнему доступны."
       },
-      "EnableTouchInput": {
-        "Label": "Включить сенсорный ввод",
-        "Tooltip": ""
-      },
-      "EnableMouseFallback": {
-        "Label": "Нажимать сенсорные кнопки мышью",
-        "Tooltip": ""
-      },
       "EnablePinchZoom": {
         "Label": "Масштабирование двумя пальцами",
         "Tooltip": "Разведите два пальца на игровом экране, чтобы приблизить изображение, или сведите их, чтобы отдалить."
@@ -808,7 +800,7 @@
     "MoreControlProperties": "Дополнительные свойства",
     "InterfaceLayoutEditor": "Редактор макета интерфейса",
     "InterfaceEditTitle": "Интерфейс",
-    "InterfaceHudScene": "Игра",
+    "VanillaUI": "Оригинальный интерфейс",
     "InterfacePauseScene": "Пауза",
     "InventoryCameraShift": "Сдвигать камеру при открытии инвентаря или НИП",
     "InvasionProgress": "Ход вторжения",
@@ -864,11 +856,6 @@
     "CalamityDifficulty": "Calamity · Сложность",
     "CalamityFlightBar": "Calamity · Время полёта",
     "ModdedEquipmentExtensionsAreUnavailable": "Дополнительные ячейки экипировки модов недоступны",
-    "MouseTouchSimulation": "Эмуляция мыши касанием",
-    "ShowMouseCursor": "Показывать курсор мыши в режиме тачпада",
-    "TogglePointerMode": "Переключить сенсорный ввод и мышь",
-    "DirectTouchMode": "Режим сенсорного экрана",
-    "TrackpadMode": "Режим мыши",
     "ShowKeyboard": "Показать клавиатуру",
     "PreviousHotbarSlot": "Колесо мыши вверх",
     "NextHotbarSlot": "Колесо мыши вниз",
@@ -1154,7 +1141,6 @@
     "TopShortcuts": "Верхняя панель команд",
     "Touch": "Касание",
     "TouchControls": "Сенсорное управление",
-    "TouchInput": "Сенсорный ввод",
     "TryTheseControlsAndMoveThemWhereTheyFeelComfortableOrEditYourOwnCustomLayout": "Попробуйте эти элементы управления и переместите их, как вам удобно,\nили настройте собственную раскладку.",
     "UIFontSize": "Размер шрифта интерфейса",
     "UIScale": "Масштаб интерфейса",

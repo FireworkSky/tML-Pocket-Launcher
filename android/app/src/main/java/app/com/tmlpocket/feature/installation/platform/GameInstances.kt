@@ -11,6 +11,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -18,9 +19,9 @@ internal class GameInstances(private val root: File) {
     private val catalog = File(root, "instances.json")
 
     private fun read(): JSONObject {
-        if (!catalog.exists()) return JSONObject().put("active", DEFAULT).put("entries", JSONArray()
+        if (Files.notExists(catalog.toPath(), NOFOLLOW_LINKS)) return JSONObject().put("active", DEFAULT).put("entries", JSONArray()
             .put(JSONObject().put("id", DEFAULT).put("name", "Default instance")))
-        require(!Files.isSymbolicLink(catalog.toPath()) && catalog.length() <= 1024 * 1024) { "Invalid instance directory record." }
+        require(Files.isRegularFile(catalog.toPath(), NOFOLLOW_LINKS) && catalog.length() <= 1024 * 1024) { "Invalid instance directory record." }
         return JSONObject(catalog.readText()).also { state ->
             val entries = state.getJSONArray("entries")
             require(entries.length() in 1..100) { "Invalid instance count." }
@@ -44,6 +45,62 @@ internal class GameInstances(private val root: File) {
     }
 
     fun userData(): File = directory(activeId())
+
+    /** The private shared-storage flag is committed only after all instances have been cleaned. */
+    internal fun resetForFreshInstall(cancelled: () -> Boolean) {
+        check(SharedGameMigration.isManaged(root.toPath())) { "Invalid instance directory record." }
+        val backups = File(root, "backups")
+        require(!Files.isSymbolicLink(backups.toPath())) { "The backup directory cannot be a symbolic link." }
+        val entries = read().getJSONArray("entries")
+        val retained = JSONArray()
+        val data = (0 until entries.length()).map { index ->
+            val entry = entries.getJSONObject(index)
+            val id = entry.getString("id")
+            retained.put(JSONObject().put("id", id).put("name", entry.getString("name")))
+            val folder = directory(id)
+            for (name in listOf("Players", "Worlds", "Mods")) {
+                val path = folder.toPath().resolve(name)
+                require(Files.notExists(path, NOFOLLOW_LINKS) || Files.isDirectory(path, NOFOLLOW_LINKS)) {
+                    "Invalid game settings file. Reset canceled."
+                }
+            }
+            val backup = File(backups, id)
+            require(!Files.isSymbolicLink(backup.toPath())) { "The backup directory cannot be a symbolic link." }
+            androidSaveBackups(folder, backup)
+        }
+        // Check recovery for every instance before removing any settings or backups.
+        for (saves in data) {
+            if (cancelled()) throw CancellationException("Operation canceled.")
+            saves.recover()
+        }
+        for (saves in data) {
+            if (cancelled()) throw CancellationException("Operation canceled.")
+            saves.withSaveAccess { path -> clearInstanceSettings(path) }
+        }
+        if (cancelled()) throw CancellationException("Operation canceled.")
+        deleteTree(backups)
+        ModRepository.write(catalog, JSONObject().put("active", DEFAULT).put("entries", retained).toString(2))
+    }
+
+    private fun clearInstanceSettings(data: Path) {
+        Files.newDirectoryStream(data).use { entries ->
+            for (path in entries) {
+                when (path.fileName.toString().lowercase(Locale.ROOT)) {
+                    "players", "worlds", ".save-backup.lock" -> continue
+                    "mods" -> {
+                        check(Files.isDirectory(path, NOFOLLOW_LINKS)) { "Symbolic links are not allowed for mod directories." }
+                        Files.newDirectoryStream(path).use { mods ->
+                            for (mod in mods) {
+                                if (Files.isRegularFile(mod, NOFOLLOW_LINKS) && mod.fileName.toString().endsWith(".tmod", true)) continue
+                                deleteTree(mod.toFile())
+                            }
+                        }
+                    }
+                    else -> deleteTree(path.toFile())
+                }
+            }
+        }
+    }
 
     /** Move only tML's own preferences. The launcher layout and mod configs are independent. */
     fun resetGameConfig(id: String, includeSettings: Boolean): Boolean {

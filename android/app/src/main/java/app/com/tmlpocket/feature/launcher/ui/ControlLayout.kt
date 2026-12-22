@@ -13,11 +13,12 @@ import kotlin.math.min
 import org.json.JSONArray
 import org.json.JSONObject
 
+// Index 36 stays unbound to preserve action IDs in saved layouts.
 internal val gameActions =
-    """Jump Grapple Heal Mana Buff Mount SmartInteract SmartCursor AimModeToggle TargetLockToggle Interact UseItem Inventory Map MapStyle Settings Chat ZoomIn ZoomOut QuickPotions Zoom RadialMenu Unbound SwapUseInteract CycleUseProfile QuickMount AutoSelect Loadout1 Loadout2 Loadout3 SwitchLoadout ModKeybind LauncherControl KeyboardKey ToggleGameControls MapAlphaCycle TogglePointerMode PerformanceDisplay ShowKeyboard PreviousHotbarSlot NextHotbarSlot MouseMiddle MouseLeftAndRight MapAlphaDown MapAlphaUp Dash KeyboardPanel MousePanel EditCurrentPage"""
+    """Jump Grapple Heal Mana Buff Mount SmartInteract SmartCursor AimModeToggle TargetLockToggle Interact UseItem Inventory Map MapStyle Settings Chat ZoomIn ZoomOut QuickPotions Zoom RadialMenu Unbound SwapUseInteract CycleUseProfile QuickMount AutoSelect Loadout1 Loadout2 Loadout3 SwitchLoadout ModKeybind LauncherControl KeyboardKey ToggleGameControls MapAlphaCycle Unbound PerformanceDisplay ShowKeyboard PreviousHotbarSlot NextHotbarSlot MouseMiddle MouseLeftAndRight MapAlphaDown MapAlphaUp Dash KeyboardPanel MousePanel EditCurrentPage"""
         .split(" ")
 internal val actionLabels =
-    "Jump|Grapple|Heal|Mana|Buff|Mount|Smart interact|Smart cursor|Aim mode|Lock on|Interact|Use item|Inventory|Map|Map style|Settings|Chat|Zoom in|Zoom out|Potion|Zoom|Radial menu|Unbound|Use / interact|Toggle use mode|Quick mount|Automatic|Loadout 1|Loadout 2|Loadout 3|Switch loadout|Mod keybind|Extended control|Keyboard key|Hide / show game controls|Cycle map opacity|Switch between touch and mouse|Performance display|Show keyboard|Scroll wheel up|Scroll wheel down|Middle mouse button|Both mouse buttons|Decrease map opacity|Increase map opacity|Dash|Keyboard panel|Mouse panel|Edit current page"
+    "Jump|Grapple|Heal|Mana|Buff|Mount|Smart interact|Smart cursor|Aim mode|Lock on|Interact|Use item|Inventory|Map|Map style|Settings|Chat|Zoom in|Zoom out|Potion|Zoom|Radial menu|Unbound|Use / interact|Toggle use mode|Quick mount|Automatic|Loadout 1|Loadout 2|Loadout 3|Switch loadout|Mod keybind|Extended control|Keyboard key|Hide / show game controls|Cycle map opacity|Unbound|Performance display|Show keyboard|Scroll wheel up|Scroll wheel down|Middle mouse button|Both mouse buttons|Decrease map opacity|Increase map opacity|Dash|Keyboard panel|Mouse panel|Edit current page"
         .split('|')
 private val controlKinds = mapOf("Joystick" to 0, "Button" to 1, "RadialMenu" to 2, "Touchpad" to 4)
 internal val stickRoles = listOf("Move", "Aim", "Grapple", "Unbound")

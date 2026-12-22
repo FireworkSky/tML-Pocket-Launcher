@@ -46,7 +46,7 @@ public class MobileSelectionSystem : MobileSystem
 	private bool IsHostBrowser => Main.MenuUI?.CurrentState is UIWorldSelect && MobileMultiplayerSystem.HostWorldSelection;
 	private bool IsSelection => Main.gameMenu && Main.menuMode == 888 && Main.MenuUI?.CurrentState is UICharacterSelect or UIWorldSelect;
 	private bool Enabled => UiTextureAssets.Available && PlayerList != null && WorldList != null && WorldIcon != null && WorldDifficulty != null
-		&& MobileJoystickConfig.Instance?.EnableMobileControls == true && !PlayerInput.UsingGamepad;
+		&& MobileJoystickConfig.Instance?.EnableMobileControls == true && !MobileJoystickInput.UseNativeInterface;
 	internal static bool Active => !Main.dedServ && Main.MenuUI != null
 		&& MobileControlsSession.Get<MobileSelectionSystem>() is { } instance
 		&& instance.Enabled && instance.IsSelection && !instance.nativeView;

@@ -185,7 +185,6 @@ public partial class MobileMenuSystem
 			RecordCustomEdit();
 		}
 
-		DrawModUiLayerRow(sb, panel, rows.LayerY, control);
 		int firstRow = rows.BindingY;
 		if (control.Launcher != null) {
 			if (control.Launcher.Type == "button") {

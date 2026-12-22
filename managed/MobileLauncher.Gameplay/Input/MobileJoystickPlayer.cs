@@ -17,10 +17,13 @@ public class MobileJoystickPlayer
 	{
 		if (player.whoAmI != Main.myPlayer) return;
 		CursorUseApplied = false;
+		if (!MobileTouchInput.UsingTouch) {
+			hadWorldItemUse = false;
+			lastUsedItemSlot = -1;
+			return;
+		}
 		bool npcHud = MobileJoystickInput.ShowNpcControls;
 		if (MobileJoystickConfig.Instance?.EnableMobileControls == true
-			&& !PlayerInput.UsingGamepad
-			&& !MobileTouchInput.UsingKeyboardMouse
 			&& (Main.mapFullscreen || player.talkNPC >= 0 && !npcHud
 				|| Main.ingameOptionsWindow || Main.inFancyUI || Main.playerInventory && !npcHud && !MobileJoystickInput.InventoryGameplayControls)) {
 			if (!MobileKeyboardBindings.HasPhysicalKeyDown()) {
@@ -60,7 +63,7 @@ public class MobileJoystickPlayer
 		if ((MobileJoystickInput.HasAnyControlTouch && !MobileJoystickInput.TouchpadLeft || MobileJoystickInput.HasExternalUiTouch) && !KeyboardUseItemHeld()) {
 			player.controlUseItem = false;
 		}
-		if (mobileBag && (!MobileTouchInput.UsingKeyboardMouse || MobileInventorySystem.BlocksWorldUse))
+		if (mobileBag)
 			player.controlUseItem = player.controlUseTile = false;
 
 		bool canUseWorldItem = MobileJoystickInput.CanUseWorldItem;
@@ -108,7 +111,7 @@ public class MobileJoystickPlayer
 
 		// Keep smart cursor active when mining with touch sticks while the mobile bag is open,
 		// without overwriting keyboard/mouse smart cursor state or mutating it while unfocused.
-		if (!MobileTouchInput.UsingKeyboardMouse && Main.hasFocus) {
+		if (Main.hasFocus) {
 			Main.SmartCursorWanted_Mouse = MobileJoystickInput.SmartCursorEnabled
 				&& (!Main.playerInventory || MobileJoystickInput.InventoryGameplayControls && MobileJoystickInput.ItemUseControlHeld);
 			player.controlSmart = Main.SmartCursorWanted_Mouse;
@@ -207,10 +210,7 @@ public class MobileJoystickPlayer
 		float aimDistance = config?.AimDistance ?? 440f;
 		Vector2 playerScreenCenter = MobileWorldInteraction.ToScreen(player.MountedCenter);
 		Vector2 cursor;
-		if (MobileTrackpad.Enabled && !MobileJoystickInput.AttackHeld && !MobileJoystickInput.HasExplicitTouchAim) {
-			cursor = MobileTrackpad.ScreenPosition;
-		}
-		else if (MobileJoystickInput.HasTouchAimPosition) {
+		if (MobileJoystickInput.HasTouchAimPosition) {
 			cursor = MobileJoystickInput.TouchAimPosition;
 		}
 		else if (Main.playerInventory && MobileWorldInteraction.IsPrecisionItem(player.HeldItem)) {

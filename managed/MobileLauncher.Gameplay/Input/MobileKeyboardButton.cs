@@ -34,9 +34,8 @@ internal static class MobileKeyboardButton
         prepared = true;
         buttons.Clear();
         var config = MobileJoystickConfig.Instance;
-        if (config?.EnableMobileControls != true || !config.EnableTouchInput || config.HideGameControls ||
-            MobileJoystickInput.AutoHiddenForKeyboardMouse ||
-            PlayerInput.UsingGamepad || !Main.hasFocus || MobileMenuSystem.UsesDirectEditorTouch) return;
+        if (config?.EnableMobileControls != true || config.HideGameControls ||
+            MobileJoystickInput.UseNativeInterface || !Main.hasFocus || MobileMenuSystem.UsesDirectEditorTouch) return;
         var preset = MobileJoystickLayout.GetCustomPreset(config);
         if (preset?.Controls == null) return;
         int width = PlayerInput.RealScreenWidth, height = PlayerInput.RealScreenHeight;

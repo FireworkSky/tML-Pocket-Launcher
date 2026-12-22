@@ -57,25 +57,19 @@ import android.view.SurfaceView
 
 /** Owns the SDL process; installation and downloads stay in the launcher Activity. */
 abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
-    private external fun nativeSetHardwareInput(active: Boolean)
+    private external fun nativeSetHardwareKeyboard(active: Boolean)
     private external fun nativeSurfaceMouse(x: Float, y: Float, buttons: Int)
-    private var hardwareDeviceId: Int? = null
+    private val inputDevices = GameInputDevices(::nativeSetHardwareKeyboard) {
+        nativeSurfaceMouse(0f, 0f, MOUSE_DISCONNECTED)
+    }
     private var ignoringEdgeTouch = false
     private var edgeTouchDownX = 0f
     private var edgeTouchDownY = 0f
 
-    private fun selectHardwareDevice(id: Int?) {
-        if (!bridgeAttached || id == hardwareDeviceId) return
-        hardwareDeviceId = id
-        nativeSetHardwareInput(id != null)
-    }
-
     override fun onInputDeviceAdded(id: Int) = Unit
-    override fun onInputDeviceRemoved(id: Int) {
-        if (hardwareDeviceId == id) selectHardwareDevice(null)
-    }
+    override fun onInputDeviceRemoved(id: Int) = inputDevices.remove(id)
     override fun onInputDeviceChanged(id: Int) {
-        if (hardwareDeviceId == id && InputDevice.getDevice(id) == null) selectHardwareDevice(null)
+        if (InputDevice.getDevice(id) == null) inputDevices.remove(id)
     }
 
     private fun isSystemEdgeGestureStart(event: MotionEvent): Boolean {
@@ -87,61 +81,38 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
         return y < edgeSlopPx || y > height - edgeSlopPx || x < edgeSlopPx || x > width - edgeSlopPx
     }
 
-    private fun observePointer(event: MotionEvent) {
-        if (!activityResumed || !hasWindowFocus() || event.pointerCount == 0) {
-            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+    // Only the finger branch of SDLSurface can request the touch UI. Hover, wheel,
+    // pen and overlay events never reach this handoff.
+    fun recordSurfaceTouch(event: MotionEvent) {
+        if (!bridgeAttached || !activityResumed || !hasWindowFocus()) return
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                ignoringEdgeTouch = inputDevices.active && isSystemEdgeGestureStart(event)
+                if (ignoringEdgeTouch) {
+                    edgeTouchDownX = event.rawX
+                    edgeTouchDownY = event.rawY
+                } else inputDevices.reset()
+            }
+            MotionEvent.ACTION_UP -> {
+                if (ignoringEdgeTouch && shouldClearHardwareOnEdgeTapUp(
+                        edgeTouchDownX, edgeTouchDownY, event.rawX, event.rawY, 20f * resources.displayMetrics.density,
+                    )) inputDevices.reset()
                 ignoringEdgeTouch = false
             }
-            return
+            MotionEvent.ACTION_CANCEL -> ignoringEdgeTouch = false
         }
-        val tool = event.getToolType(0)
-        val isTouchOrStylus =
-            (tool == MotionEvent.TOOL_TYPE_FINGER && event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)) ||
-            ((tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER) &&
-                (event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN) || event.isFromSource(InputDevice.SOURCE_STYLUS)))
-        if (isTouchOrStylus) {
-            val rawX = event.rawX.takeIf { it > 0f || event.x == 0f } ?: event.x
-            val rawY = event.rawY.takeIf { it > 0f || event.y == 0f } ?: event.y
-            when (event.actionMasked) {
-                MotionEvent.ACTION_CANCEL -> {
-                    ignoringEdgeTouch = false
-                    return
-                }
-                MotionEvent.ACTION_DOWN -> {
-                    // Track system-edge gesture swipes (e.g. pulling down the notification shade or
-                    // edge-back swipes) across the gesture so Android-cancelled swipes don't drop KBM mode,
-                    // while non-cancelled taps near screen edges still exit KBM on ACTION_UP.
-                    if (hardwareDeviceId != null && isSystemEdgeGestureStart(event)) {
-                        ignoringEdgeTouch = true
-                        edgeTouchDownX = rawX
-                        edgeTouchDownY = rawY
-                        return
-                    }
-                    ignoringEdgeTouch = false
-                }
-                MotionEvent.ACTION_UP -> {
-                    if (ignoringEdgeTouch) {
-                        ignoringEdgeTouch = false
-                        val tapSlopPx = 20f * resources.displayMetrics.density
-                        if (!shouldClearHardwareOnEdgeTapUp(edgeTouchDownX, edgeTouchDownY, rawX, rawY, tapSlopPx)) {
-                            return
-                        }
-                    }
-                }
-                else -> {
-                    if (ignoringEdgeTouch) return
-                }
-            }
-            selectHardwareDevice(null)
-        }
+    }
+
+    private fun resetInputDevices() {
+        ignoringEdgeTouch = false
+        inputDevices.reset()
     }
 
     fun recordSurfaceMouse(view: View, event: MotionEvent, index: Int, relative: Boolean) {
         if (!bridgeAttached || !activityResumed || !hasWindowFocus() || view.width <= 0 || view.height <= 0) return
-        ignoringEdgeTouch = false
-        selectHardwareDevice(event.deviceId)
+        inputDevices.mouse(event.deviceId)
         if (relative) {
-            nativeSurfaceMouse(0f, 0f, -1)
+            nativeSurfaceMouse(0f, 0f, MOUSE_RELATIVE)
             return
         }
         val buttons = when (event.actionMasked) {
@@ -157,10 +128,14 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        observePointer(event)
+        // Hover and wheel events bypass dispatchTouchEvent. Send physical mouse
+        // motion to SDL directly while Android overlays are not interactive.
+        if (!startupVisible && !failed && overlay?.interactive != true && event.pointerCount > 0 &&
+            org.libsdl.app.SDLSurface.isMousePointer(event, 0)) {
+            sdlSurface()?.let { return it.dispatchGenericMotionEvent(event) }
+        }
         return super.dispatchGenericMotionEvent(event)
     }
-
 
     protected abstract fun sdlSurface(): SurfaceView?
     protected abstract fun sdlLoadFailed(): Boolean
@@ -857,7 +832,7 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
         modReloadOverlay?.pauseMusic()
         inlineName.close()
         activityResumed = false
-        selectHardwareDevice(null)
+        resetInputDevices()
         if (!sdlLoadFailed() && sdlHasFocus() && !hasWindowFocus()) {
             clearSdlFocus()
             if (bridgeAttached) AndroidBridge.postFocus(false)
@@ -889,7 +864,7 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         val keepFocusForIme = !hasFocus && shouldKeepFocusForTextInput()
         if (!hasFocus && !keepFocusForIme) {
-            selectHardwareDevice(null)
+            resetInputDevices()
         }
         sdlOnWindowFocusChanged(hasFocus)
         if (startupVisible) Log.i(TAG, "Startup window focus=$hasFocus alpha=${window.attributes.alpha} flags=0x${window.attributes.flags.toString(16)}")
@@ -939,7 +914,6 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        observePointer(event)
         if (startupVisible && !failed && overlay?.interactive != true) {
             if (bootModLoadActive) modReloadOverlay?.dispatchTouchEvent(event)
             return true
@@ -953,13 +927,6 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (activityResumed && hasWindowFocus() && event.action == KeyEvent.ACTION_DOWN &&
-            !isSdlJoystick(event.deviceId) &&
-            !isIgnoredHardwareKeyCode(event.keyCode) &&
-            event.isFromSource(InputDevice.SOURCE_KEYBOARD) && (event.flags and KeyEvent.FLAG_SOFT_KEYBOARD) == 0 &&
-            event.device?.let { !it.isVirtual && it.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC } == true) {
-            selectHardwareDevice(event.deviceId)
-        }
         // Android synthesizes KEYCODE_BACK/FORWARD for physical mouse right/side clicks; never treat those as Android Back.
         val isMouseSource = (event.source and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE
         if (isMouseSource && (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_FORWARD)) {
@@ -973,6 +940,13 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
         overlay?.takeIf { it.interactive }?.let { return it.dispatchKeyEvent(event) }
         if (startupVisible && !failed) return true
         if (inlineName.active) return window.superDispatchKeyEvent(event)
+        if (bridgeAttached && activityResumed && hasWindowFocus() && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+            !isSdlJoystick(event.deviceId) &&
+            !isIgnoredHardwareKeyCode(event.keyCode) &&
+            event.isFromSource(InputDevice.SOURCE_KEYBOARD) && (event.flags and KeyEvent.FLAG_SOFT_KEYBOARD) == 0 &&
+            event.device?.let { !it.isVirtual && it.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC } == true) {
+            inputDevices.keyboard(event.deviceId)
+        }
         if (bridgeAttached) AndroidBridge.postKey(event)
         return sdlDispatchKeyEvent(event)
     }
@@ -1082,6 +1056,7 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
     }
 
     override fun onDestroy() {
+        resetInputDevices()
         if (bridgeAttached) getSystemService(InputManager::class.java).unregisterInputDeviceListener(this)
         documentSelection?.complete(null)
         documentSelection = null
@@ -1287,6 +1262,8 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
     }
 
     companion object {
+        private const val MOUSE_RELATIVE = -1
+        private const val MOUSE_DISCONNECTED = -2
         private const val CONTROL_PROPERTIES = 16042
         private const val SELECT_DOCUMENT = 16043
         internal const val EDITOR_REJOIN = "app.com.tmlpocket.REJOIN_LAYOUT_EDITOR"

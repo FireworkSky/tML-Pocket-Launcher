@@ -37,7 +37,7 @@ public sealed partial class MobileExternalUiSystem
 		internal bool TryTransform(out LegacyUiTransform transform)
 		{
 			transform = LegacyUiTransform.Identity;
-			if (!Transformed || MobileJoystickConfig.Instance?.EnableMobileControls != true || Main.UIScale <= 0f
+			if (!Transformed || MobileJoystickConfig.Instance?.EnableMobileControls != true || MobileJoystickInput.UseNativeInterface || Main.UIScale <= 0f
 				|| ExternalUiLayoutRegistry.Layout(Id) is not { } entry) return false;
 			Vector2 screen = new Vector2(PlayerInput.RealScreenWidth, PlayerInput.RealScreenHeight) / Main.UIScale;
 			if (screen.X <= 0 || screen.Y <= 0) return false;
@@ -63,7 +63,8 @@ public sealed partial class MobileExternalUiSystem
 		internal void Apply()
 		{
 			if (Transformed) return;
-			var entry = MobileJoystickConfig.Instance?.EnableMobileControls == true ? ExternalUiLayoutRegistry.Layout(Id) : null;
+			var entry = MobileJoystickConfig.Instance?.EnableMobileControls == true && !MobileJoystickInput.UseNativeInterface
+				? ExternalUiLayoutRegistry.Layout(Id) : null;
 			if (entry == null) { Restore(); return; }
 			float ui = Main.UIScale;
 			Vector2 screen = new(PlayerInput.RealScreenWidth, PlayerInput.RealScreenHeight);

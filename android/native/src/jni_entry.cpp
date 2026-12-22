@@ -8,7 +8,10 @@
 #include "logger.hpp"
 
 namespace {
-std::atomic<bool> g_hardware_input{false};
+// Return values shared with HardwareMouse.Read. A keyboard never supplies mouse buttons.
+enum MouseSource { Touch = 0, Absolute = 1, AbsoluteChanged = 2, Relative = 3, Keyboard = 4 };
+bool keyboard_active = false;
+bool relative_mouse = false;
 struct MouseSample {
     float x, y;
     int buttons;
@@ -83,22 +86,18 @@ extern "C" void rs_bridge_detach_current_thread() {
     mobile_launcher_detach_current_thread();
 }
 
-extern "C" void tml_pocket_clear_sdl_contacts();
-
 extern "C" JNIEXPORT void JNICALL
-Java_app_com_tmlpocket_feature_game_GameHostActivity_nativeSetHardwareInput(JNIEnv*, jobject, jboolean active) {
-    if (active) tml_pocket_clear_sdl_contacts();
+Java_app_com_tmlpocket_feature_game_GameHostActivity_nativeSetHardwareKeyboard(JNIEnv*, jobject, jboolean active) {
     std::lock_guard lock(mouse_mutex);
-    mouse_available = false;
-    mouse_edges.clear();
-    g_hardware_input.store(active == JNI_TRUE, std::memory_order_relaxed);
+    keyboard_active = active == JNI_TRUE;
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_app_com_tmlpocket_feature_game_GameHostActivity_nativeSurfaceMouse(JNIEnv*, jobject, jfloat x, jfloat y, jint buttons) {
     std::lock_guard lock(mouse_mutex);
+    relative_mouse = buttons == -1;
     if (buttons < 0) {
-        mouse_available = false;
+        mouse_available = mouse_changed = false;
         mouse_edges.clear();
         return;
     }
@@ -113,9 +112,9 @@ Java_app_com_tmlpocket_feature_game_GameHostActivity_nativeSurfaceMouse(JNIEnv*,
 }
 
 extern "C" JNIEXPORT int tml_pocket_read_surface_mouse(float* x, float* y, int* buttons) {
-    if (!g_hardware_input.load(std::memory_order_relaxed)) return 0;
     std::lock_guard lock(mouse_mutex);
-    if (!mouse_available) return 0;
+    if (relative_mouse) return Relative;
+    if (!mouse_available) return keyboard_active ? Keyboard : Touch;
     const bool edge = !mouse_edges.empty();
     const auto sample = edge ? mouse_edges.front() : latest_mouse;
     if (edge) mouse_edges.pop_front();
@@ -124,9 +123,5 @@ extern "C" JNIEXPORT int tml_pocket_read_surface_mouse(float* x, float* y, int* 
     *buttons = sample.buttons;
     const bool changed = edge || mouse_changed;
     if (!edge) mouse_changed = false;
-    return changed ? 2 : 1;
-}
-
-extern "C" JNIEXPORT int tml_pocket_hardware_input_active() {
-    return g_hardware_input.load(std::memory_order_relaxed) ? 1 : 0;
+    return changed ? AbsoluteChanged : Absolute;
 }

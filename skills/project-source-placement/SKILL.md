@@ -57,7 +57,7 @@ Determine which repository and assembly consume a change before choosing its dir
 | One mod's HUD, inputs, runtime or performance hooks | In the patch checkout use `Mods/<internal name>/Gameplay/` for gameplay adapters and `Runtime/` for patch hooks. The launcher links Gameplay into its own assembly. Shared game-wide hooks stay in the patch checkout's `Game/`. Test both assemblies and the matching catalog. |
 | C# build tools, regression runners, standalone plugins | `scripts/build/<tool>/`, `scripts/checks/<suite>/` and `plugins/BossEffects/` respectively. Check the plugin packaging inputs separately from solution compilation. |
 
-Run `scripts/checks/verify.ps1` for C# changes. It checks both Git worktrees and all active C# sources, including new files, SDK, tools, plugins and examples. Use `python scripts/checks/check_managed_format.py` for an isolated format check. Generated `bin`, `obj`, dependency downloads, local game files and unrelated worktrees do not belong in source control. Do not rewrite historical commits. Keep a requested current-tree formatting pass separate from functional changes during verification.
+Run `scripts/checks/verify.ps1` for C# changes. It checks source placement in both repositories, builds the managed solution and runs the regression suites. Generated `bin`, `obj`, dependency downloads, local game files and unrelated worktrees do not belong in source control. Do not rewrite historical commits.
 
 ## Other owners
 

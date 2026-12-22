@@ -139,7 +139,7 @@ public sealed partial class MobileExternalUiSystem
 	{
 		if (!ReferenceEquals(state, starsDialogueRoot)) return false;
 		if (!Main.hasFocus || Main.ingameOptionsWindow || Main.playerInventory || Main.mapFullscreen || Main.inFancyUI || MobileChatSystem.IsOpen
-			|| MobileJoystickConfig.Instance is not { EnableMobileControls: true, EnableTouchInput: true } || scale <= 0 || starsDialogueArea?.Parent != state) {
+			|| MobileJoystickConfig.Instance is not { EnableMobileControls: true } || scale <= 0 || starsDialogueArea?.Parent != state) {
 			ResetStarsFinger();
 			return false;
 		}
@@ -335,16 +335,16 @@ public sealed partial class MobileExternalUiSystem
 		string oldMod = drawingSlotMod, oldLayer = drawingSlotLayer;
 		bool modLayer = layer.Active && layer.ScaleType != InterfaceScaleType.Game && modLayers.Contains(layer);
 		drawingUnscaled = modLayer && layer.ScaleType == InterfaceScaleType.None;
-		drawingUiLayer = layer.Active && (layer.ScaleType == InterfaceScaleType.UI || modLayer)
+		drawingUiLayer = !MobileJoystickInput.UseNativeInterface && layer.Active && (layer.ScaleType == InterfaceScaleType.UI || modLayer)
 			&& !string.IsNullOrEmpty(layer.Name) && !Main.gameMenu
 			&& MobileJoystickConfig.Instance?.EnableMobileControls == true ? layer.Name : null;
 		try {
 			drawingSlotLayer = layer.Name;
-			drawingSlotMod = modLayer && !passive && !Main.gameMenu && Main.playerInventory && !string.IsNullOrEmpty(layer.Name)
+			drawingSlotMod = !MobileJoystickInput.UseNativeInterface && modLayer && !passive && !Main.gameMenu && Main.playerInventory && !string.IsNullOrEmpty(layer.Name)
 				? MobileMenuSystem.GetLayerModName(layer) : null;
 			using var viewport = new MobileUiScale.ViewportScope(drawingUnscaled && !Main.gameMenu ? 1f : 0f);
 			// SpriteBatch-only panels often poll their buttons inside the layer's draw callback.
-			var drawInput = layerSample = modLayer && !passive ? MobileModPopupTouch.ForLayer(layer.Name) : null;
+			var drawInput = layerSample = !MobileJoystickInput.UseNativeInterface && modLayer && !passive ? MobileModPopupTouch.ForLayer(layer.Name) : null;
 			using var pointer = new MobileModPopupTouch.PointerScope(drawInput,
 				layer.ScaleType == InterfaceScaleType.UI ? MobileUiScale.GameplayLayerScale : 1f, null, customPanel: true, receiver: new(layer.Name, null, null));
 			using var spriteScope = MobileSpriteLayerLayout.Begin(layer);
@@ -374,6 +374,7 @@ public sealed partial class MobileExternalUiSystem
 
 	private static void RecordDrawnInterface(On_UserInterface.orig_Draw orig, UserInterface ui, SpriteBatch batch, GameTime time)
 	{
+		if (MobileJoystickInput.UseNativeInterface) { orig(ui, batch, time); return; }
 		var previous = drawingInterface;
 		bool previousChild = drewInterfaceChild;
 		var state = ui.CurrentState;

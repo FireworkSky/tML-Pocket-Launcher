@@ -371,7 +371,7 @@ internal fun controlArtwork(c: JSONObject, textures: JSONObject?): ControlArtwor
             toolbar && !shaped -> "HudToolbar"
             toolbar -> "PhoneTealCircle"
             pixelArt && action in listOf(12, 15, 17, 18) -> "PhoneTealCircle"
-            action in listOf(0, 7, 8, 9, 19, 36, 38, 39, 40, 41, 42, 46, 47) -> "PhoneTealCircle"
+            action in listOf(0, 7, 8, 9, 19, 38, 39, 40, 41, 42, 46, 47) -> "PhoneTealCircle"
             action in listOf(1, 5, 25) -> "PhoneGreenCircle"
             else -> "PhonePurpleCircle"
         }
@@ -392,7 +392,6 @@ internal fun controlArtwork(c: JSONObject, textures: JSONObject?): ControlArtwor
             pixelArt && action in 27..30 -> "PhoneLoadoutGlyph"
             pixelArt && action == 34 -> "PhoneMenuGlyph"
             pixelArt && action == 45 -> "DashGlyph"
-            action == 36 -> "DirectTouchGlyph"
             action == 37 -> "PerformanceGlyph"
             action == 48 -> "EditCurrentPageGlyph"
             action == 38 || action == 46 -> "KeyboardGlyph"

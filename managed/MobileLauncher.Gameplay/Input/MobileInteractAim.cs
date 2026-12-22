@@ -187,7 +187,6 @@ internal static partial class MobileJoystickInput
         if (WorldMarker is { } marker) return marker;
         Vector2 panel = default;
         if (InputDeviceHud.ReadPanelPointer(ref panel, out _)) return panel;
-        if (MobileTrackpad.Enabled) return MobileTrackpad.ScreenPosition;
         return Main.playerInventory && !WasActionPressed(MobileControlAction.SmartCursor) ? DrawnCursor : null;
     }
 

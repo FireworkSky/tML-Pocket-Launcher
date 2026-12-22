@@ -82,6 +82,7 @@ public sealed partial class MobileExternalUiSystem : MobileSystem
 
 	private static void UpdateExternalInterface(On_UserInterface.orig_Update orig, UserInterface self, GameTime time)
 	{
+		if (MobileJoystickInput.UseNativeInterface) { orig(self, time); return; }
 		if (Main.ingameOptionsWindow && IsForeignState(self.CurrentState) && MobileMenuSystem.DrawingEditorScene) {
 			if (MobileMenuSystem.EditingInterfaceLayout) {
 				// Refresh visibility and geometry without UserInterface's pointer

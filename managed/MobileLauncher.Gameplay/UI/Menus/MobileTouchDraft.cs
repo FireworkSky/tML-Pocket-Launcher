@@ -97,6 +97,16 @@ public partial class MobileMenuSystem
 
 	private MobileControlLayoutMode? editingBuiltIn;
 
+	private void MaterializeControlPositions(MobileJoystickConfig config, MobileCustomPreset preset, int width, int height)
+	{
+		if (!preset.UseMobileLayoutPositions) return;
+		RefreshEditorControls(config, preset, width, height);
+		preset.UseMobileLayoutPositions = false;
+		foreach (var control in preset.Controls)
+			if (!MobileJoystickLayout.IsHotbarButton(preset, control) && editorControls.TryGetValue(control.Id, out var button))
+				MobileJoystickLayout.SetCustomControlCenter(config, preset, control, width, height, button.Center);
+	}
+
 	private void BeginCustomEdit(MobileCustomPreset current = null)
 	{
 		MobileJoystickConfig config = MobileJoystickConfig.Instance;
@@ -107,14 +117,7 @@ public partial class MobileMenuSystem
 		FinishPropertyDrag();
 		editorHotbarProfile = config.InterfaceLayoutFor(editingBuiltIn ?? MobileControlLayoutMode.Custom, selectedCustomPreset)?.Clone() ?? new();
 		editorDraft = MobileCustomControls.Clone(current ?? CustomOverviewPreset(config));
-		if (editorDraft.UseMobileLayoutPositions) {
-			int width = PlayerInput.RealScreenWidth, height = PlayerInput.RealScreenHeight;
-			RefreshEditorControls(config, editorDraft, width, height);
-			editorDraft.UseMobileLayoutPositions = false;
-			foreach (var control in editorDraft.Controls)
-				if (!MobileJoystickLayout.IsHotbarButton(editorDraft, control) && editorControls.TryGetValue(control.Id, out var button))
-					MobileJoystickLayout.SetCustomControlCenter(config, editorDraft, control, width, height, button.Center);
-		}
+		MaterializeControlPositions(config, editorDraft, PlayerInput.RealScreenWidth, PlayerInput.RealScreenHeight);
 		editorHistory = new MobileControlEditorHistory(editorDraft, editorHotbarProfile);
 		pendingPresetCopies.Clear();
 		selectedControlId = null;
@@ -128,7 +131,6 @@ public partial class MobileMenuSystem
 	private void ResetCustomEditor()
 	{
 		editingBuiltIn = null;
-		DismissLayerPicker();
 		layerModNames.Clear();
 		FinishPropertyDrag();
 		propertyTextureRequest = null;

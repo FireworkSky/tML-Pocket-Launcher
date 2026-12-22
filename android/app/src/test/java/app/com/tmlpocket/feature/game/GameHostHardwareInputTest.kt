@@ -1,12 +1,66 @@
 package app.com.tmlpocket.feature.game
 
+import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
+import org.libsdl.app.SDLSurface
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GameHostHardwareInputTest {
+    @Test fun mouseAndTrackpadEventsBypassTouchRegardlessOfToolReporting() {
+        for (source in listOf(InputDevice.SOURCE_MOUSE, InputDevice.SOURCE_MOUSE_RELATIVE,
+            InputDevice.SOURCE_MOUSE or InputDevice.SOURCE_TOUCHSCREEN)) {
+            for (tool in listOf(MotionEvent.TOOL_TYPE_MOUSE, MotionEvent.TOOL_TYPE_UNKNOWN, MotionEvent.TOOL_TYPE_FINGER)) {
+                assertTrue(SDLSurface.isMouseSource(source, tool))
+            }
+        }
+        assertTrue(SDLSurface.isMouseSource(InputDevice.SOURCE_TOUCHSCREEN, MotionEvent.TOOL_TYPE_MOUSE))
+        assertFalse(SDLSurface.isMouseSource(InputDevice.SOURCE_TOUCHSCREEN, MotionEvent.TOOL_TYPE_FINGER))
+        assertFalse(SDLSurface.isMouseSource(InputDevice.SOURCE_TOUCHSCREEN, MotionEvent.TOOL_TYPE_UNKNOWN))
+        assertFalse(SDLSurface.isMouseSource(InputDevice.SOURCE_MOUSE, MotionEvent.TOOL_TYPE_STYLUS))
+        assertFalse(SDLSurface.isMouseSource(InputDevice.SOURCE_STYLUS, MotionEvent.TOOL_TYPE_ERASER))
+    }
+
+    @Test fun keyboardActivityAndRemovalPreserveMouseEdges() {
+        val keys = mutableListOf<Boolean>()
+        var resets = 0
+        val devices = GameInputDevices({ keys.add(it) }, { resets++ })
+        devices.mouse(10)
+        devices.keyboard(20)
+        devices.mouse(10)
+        devices.keyboard(20)
+        devices.remove(20)
+        assertEquals(listOf(true, false), keys)
+        assertEquals(0, resets)
+        assertTrue(devices.active)
+        devices.remove(10)
+        assertEquals(1, resets)
+        assertFalse(devices.active)
+    }
+
+    @Test fun mouseReplacementAndFocusLossReleaseOnlyTheOwners() {
+        val keys = mutableListOf<Boolean>()
+        var resets = 0
+        val devices = GameInputDevices({ keys.add(it) }, { resets++ })
+        devices.keyboard(9)
+        devices.mouse(12)
+        devices.mouse(13)
+        devices.remove(12)
+        assertEquals(1, resets)
+        devices.remove(13)
+        assertTrue(devices.active)
+        assertEquals(listOf(true), keys)
+        devices.mouse(9)
+        devices.reset()
+        devices.reset()
+        assertEquals(3, resets)
+        assertEquals(listOf(true, false), keys)
+        assertFalse(devices.active)
+    }
+
     @Test fun ignoresMediaHeadsetAndSystemKeyCodesForHardwareKbm() {
         val ignored = listOf(
             KeyEvent.KEYCODE_UNKNOWN,

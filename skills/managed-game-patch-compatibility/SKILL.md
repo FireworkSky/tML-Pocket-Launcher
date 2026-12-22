@@ -32,7 +32,7 @@ Keep launcher-owned adapters compatible with the selected precompiled tModLoader
 .\scripts\checks\verify.ps1
 ```
 
-Check non-solution sources with `python scripts/checks/check_managed_format.py`. Run the following command to reproduce the release build with shared launcher properties. The patch project also supplies its own fallback framework when built directly.
+Run the following command to reproduce the release build with shared launcher properties. The patch project also supplies its own fallback framework when built directly.
 
 ```powershell
 $props = (Resolve-Path managed/Directory.Build.props).Path

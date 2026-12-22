@@ -35,13 +35,6 @@ internal static class MobileControlArtwork
 	internal static bool DrawButton(SpriteBatch batch, MobileControlAction action, Vector2 center,
 		float radius, Color color, bool highlighted = false, Item itemOverride = null, string textureName = null)
 	{
-		if (action == MobileControlAction.TogglePointerMode) {
-			NativeControlTheme.Legacy(batch, highlighted ? "PhonePressedCircle" : "PhoneTealCircle",
-				center, radius * 2f, highlighted ? Color.White : color);
-			DrawPointerModeIcon(batch, center, radius * 1.35f,
-				MobileTrackpad.Enabled ? new Color(244, 218, 106) * (color.A / 255f) : color);
-			return true;
-		}
 		string defaultTexture = MobileJoystickLayout.GetDefaultTexture(action);
 		bool custom = !UsesDefaultTexture(textureName, defaultTexture) && textureName != "HeldItem";
 		ControlTextureEntry entry = custom ? DefaultControlTextures.FindTexture(textureName) : null;
@@ -258,10 +251,6 @@ internal static class MobileControlArtwork
 			return DefaultControlTextures.TryDrawDefault(batch, "KeyboardGlyph", center, size, color);
 		if (action == MobileControlAction.PerformanceDisplay)
 			return DefaultControlTextures.TryDrawDefault(batch, "PerformanceGlyph", center, size, color);
-		if (action == MobileControlAction.TogglePointerMode) {
-			DrawPointerModeIcon(batch, center, size, color);
-			return true;
-		}
 		if ((UiTextureAssets.Source != UiTextureSource.Pc ||
 			action is MobileControlAction.Grapple or MobileControlAction.Mount or MobileControlAction.QuickMount)
 			&& DefaultControlTextures.TryDraw(batch, GetActionGlyph(action), center, size, color)) return true;
@@ -278,10 +267,6 @@ internal static class MobileControlArtwork
 		}
 		return DefaultControlTextures.TryDrawDefault(batch, GetActionGlyph(action), center, size, color);
 	}
-
-	private static void DrawPointerModeIcon(SpriteBatch batch, Vector2 center, float size, Color color)
-		=> DefaultControlTextures.TryDrawDefault(batch, MobileTrackpad.Enabled ? "TrackpadGlyph" : "DirectTouchGlyph",
-			center, size, color);
 
 	internal static void DrawRadialFrame(SpriteBatch batch, Vector2 center, float radius, Color color)
 	{

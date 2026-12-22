@@ -112,8 +112,6 @@ internal static partial class MobileJoystickInput
 			foreach (MobileControlButton button in Layout.Buttons) {
 				if (button.Action is MobileControlAction.LauncherControl or MobileControlAction.Interact or MobileControlAction.QuickPotions or MobileControlAction.Zoom or MobileControlAction.RadialMenu or MobileControlAction.Unbound) continue;
 				if (button.Action == MobileControlAction.Grapple) continue;
-				if (button.Action == MobileControlAction.TogglePointerMode
-					&& (contact.Id < 0 || contact.State != TouchPhase.Pressed)) continue;
 				// Closing the bag exposes this HUD button beneath the same contact.
 				// A held or moved contact must not immediately open it again.
 				if (button.Action is MobileControlAction.Inventory or MobileControlAction.Chat or MobileControlAction.Map or MobileControlAction.MapStyle
@@ -162,6 +160,10 @@ internal static partial class MobileJoystickInput
 
     internal static void ApplyGameplayTriggers()
     {
+        if (!MobileTouchInput.UsingTouch) {
+            synthesizedWorldMouseLeft = mirroredWorldMouseLeft = gameplayUseWasDown = false;
+            return;
+        }
         // Held projectiles (including InnoVault and Calamity holdout weapons) read
         // PlayerInput.Triggers or Main.mouseLeft during Player/Projectile updates.
         // Mirror Main.mouseLeft strictly during non-UI world use and clear it before UI passes.
@@ -252,12 +254,11 @@ internal static partial class MobileJoystickInput
 		int direction = (IsActionDown(MobileControlAction.PreviousHotbarSlot) ? 1 : 0)
 			- (IsActionDown(MobileControlAction.NextHotbarSlot) ? 1 : 0);
 		if (direction != 0)
-			MobileMouseButtons.PositionPointer(MobileTrackpad.WheelPointer);
+			MobileMouseButtons.PositionPointer(MobileDirectPointer.WheelPointer);
 		MobileMouseButtons.Scroll(SampleWheel(direction, Environment.TickCount64));
 		if (WasActionPressed(MobileControlAction.ShowKeyboard)) MobileTextInputSystem.ShowKeyboard();
 		if (WasActionPressed(MobileControlAction.KeyboardPanel)) InputDeviceHud.KeyboardOpen = !InputDeviceHud.KeyboardOpen;
 		if (WasActionPressed(MobileControlAction.MousePanel)) InputDeviceHud.MouseOpen = !InputDeviceHud.MouseOpen;
-		if (WasActionPressed(MobileControlAction.TogglePointerMode)) TogglePointerMode();
 		if (WasActionPressed(MobileControlAction.PerformanceDisplay)) {
 			MobilePerformanceHud.Cycle();
 			SoundEngine.PlaySound(SoundID.MenuTick);
@@ -345,24 +346,6 @@ internal static partial class MobileJoystickInput
 			return;
 		}
 		ShowStatusText(MobileSettingsCatalog.Text(config.TargetLockPriority == MobileTargetLockPriority.Nearest ? "NearestTarget" : "TargetNearCursor"));
-	}
-
-	private static void TogglePointerMode()
-	{
-		var config = MobileJoystickConfig.Instance;
-		bool wasTrackpad = config.ShowMouseCursor;
-		config.ShowMouseCursor = !wasTrackpad;
-		try { config.SaveFromMobileMenu(); }
-		catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException) {
-			config.ShowMouseCursor = wasTrackpad;
-			MobileControlsSession.Logger.Warn("Unable to save pointer mode", error);
-			ShowStatusText(MobileSettingsCatalog.Text("UnableToSaveSettings"));
-			return;
-		}
-		if (wasTrackpad) MobileTrackpad.SuppressDirectPointerUntilRelease();
-		Main.mouseLeft = PlayerInput.Triggers.Current.MouseLeft = PlayerInput.Triggers.JustPressed.MouseLeft = false;
-		ShowStatusText(MobileSettingsCatalog.Text(wasTrackpad ? "DirectTouchMode" : "TrackpadMode"));
-		SoundEngine.PlaySound(SoundID.MenuTick);
 	}
 
 	private static void UpdateAimModeToggle(bool pressed)

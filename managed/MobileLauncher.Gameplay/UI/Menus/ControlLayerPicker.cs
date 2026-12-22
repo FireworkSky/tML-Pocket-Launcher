@@ -76,13 +76,6 @@ internal sealed class ControlLayerPicker
 
     internal void Choose(ModUiLayerPreference preference) => Draft = preference;
     internal void SelectWindow(ModUiTarget target) => Draft = new(Draft?.Above ?? false, target);
-
-    internal bool ApplyTo(MobileCustomControl control)
-    {
-        if (Draft == control.ModUiLayer) return false;
-        control.ModUiLayer = Draft;
-        return true;
-    }
 }
 
 internal readonly struct ControlLayerPickerLayout

@@ -1,6 +1,7 @@
 using MobileJoystick;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Terraria.UI;
@@ -20,6 +21,33 @@ foreach (var locale in new[] { "en-US", "zh-Hans", "ru-RU", "es-ES", "pt-BR" })
     Check(message.Contains("sample.png") && (locale == "en-US" || message != MobileControlsText.Format("en-US", "TextureMissingFile", "sample.png")),
         $"Format texture diagnostics in {locale}");
 }
+
+Check(!MobileTouchInput.SelectHardware(false, false), "A virtual key or wheel cannot activate hardware input");
+Check(!MobileTouchInput.SelectHardware(true, true), "Keep the touch owner until its last release is delivered");
+Check(MobileTouchInput.SelectHardware(true, false), "Hand off to the hardware mouse after the last contact");
+Check(!MobileJoystickInput.PreferNativeInterface(false, false, true), "Virtual input keeps the touch UI");
+Check(MobileJoystickInput.PreferNativeInterface(false, true, true), "Physical keyboard and mouse restore the native UI");
+Check(!MobileJoystickInput.PreferNativeInterface(false, true, false), "Preserve the user's auto-hide opt-out");
+Check(MobileJoystickInput.PreferNativeInterface(true, false, false)
+    && MobileJoystickInput.PreferNativeInterface(true, true, true), "Gamepad navigation always uses the native UI");
+var rawMouse = new MouseState(300, 400, 120, ButtonState.Pressed, default, default, default, ButtonState.Pressed);
+var wheel = MobileMouseButtons.WithWheelOffset(rawMouse, 240);
+Check(wheel.ScrollWheelValue == 360 && rawMouse.ScrollWheelValue == 120 && wheel.X == 300 && wheel.Y == 400
+    && wheel.LeftButton == ButtonState.Pressed && wheel.XButton2 == ButtonState.Pressed,
+    "Virtual scrolling affects only the published wheel counter");
+Check(MobileMouseButtons.WithWheelOffset(wheel, -240) == rawMouse, "Virtual wheel offsets are reversible");
+
+var oldProfile = JsonConvert.DeserializeObject<MobileJoystickConfig>(
+    """{"EnableTouchInput":false,"EnableMouseFallback":true,"ShowMouseCursor":true,"LauncherActiveLayoutPack":"custom","EnablePinchZoom":false}""");
+var savedProfile = JObject.FromObject(oldProfile);
+Check(new[] { "EnableTouchInput", "EnableMouseFallback", "ShowMouseCursor" }.All(key => !savedProfile.ContainsKey(key)),
+    "Retired input switches must not round-trip as extension data");
+Check(!oldProfile.EnablePinchZoom && oldProfile.ActiveLayoutPackId == "custom", "Keep unrelated settings and launcher fields");
+var actions = JsonConvert.DeserializeObject<MobileControlAction[]>("""[35,36,"TogglePointerMode",37,"ShowKeyboard",48]""");
+Check(actions.SequenceEqual(new[] { MobileControlAction.MapAlphaCycle, MobileControlAction.Unbound, MobileControlAction.Unbound,
+    MobileControlAction.PerformanceDisplay, MobileControlAction.ShowKeyboard, MobileControlAction.EditCurrentPage }),
+    "Retired shortcuts become unbound without renumbering later actions");
+Check(JsonConvert.SerializeObject(actions) == "[35,22,22,37,38,48]", "Continue saving numeric action IDs");
 
 var plan = new ControlLayerPlan();
 var craft = new ModUiTarget("MagicStorage", "MagicStorage: StorageAccess", "MagicStorage.UI.States.CraftingUIState");
@@ -80,6 +108,45 @@ Check(!JsonConvert.SerializeObject(new MobileCustomControl()).Contains("ModUiLay
 loaded.Controls[0].ModUiLayer = new(false, new ModUiTarget("Missing", " "));
 MobileCustomControls.Validate(loaded);
 Check(loaded.Controls[0].ModUiLayer == null, "An invalid target cannot silently become a global rule");
+
+var interfaceEditor = new MobileInterfaceLayoutEditor();
+var sourceControls = new MobileCustomPreset { Controls = [new() { Id = "interface-control", Kind = MobileCustomControlKind.Button }] };
+interfaceEditor.Open(new MobileInterfaceLayoutProfile(), sourceControls);
+interfaceEditor.Control("interface-control").ModUiLayer = new(true);
+Check(sourceControls.Controls[0].ModUiLayer == null, "Interface editing keeps control changes in a draft");
+var simple = new MobileJoystickConfig { ControlLayout = MobileControlLayoutMode.Simple };
+try {
+    interfaceEditor.Save(simple, () => throw new IOException("Simulated write failure"));
+    throw new InvalidOperationException("Expected the save failure to propagate");
+}
+catch (IOException) {
+    Check(simple.InterfaceOverride == null && simple.EditedSimple == null, "Failed writes restore the original automatic layout");
+}
+interfaceEditor.Save(simple, () => { });
+Check(simple.EditedSimple.Controls[0].ModUiLayer == new ModUiLayerPreference(true),
+    "Interface editor applies the layer to the selected layout");
+interfaceEditor.SetControlLayer("interface-control", null);
+interfaceEditor.Undo();
+Check(interfaceEditor.Control("interface-control").ModUiLayer == new ModUiLayerPreference(true),
+    "Interface editor undo restores a control draft");
+interfaceEditor.Redo();
+Check(interfaceEditor.Control("interface-control").ModUiLayer == null,
+    "Interface editor redo restores the newer control draft");
+var automatic = new MobileJoystickConfig { ControlLayout = MobileControlLayoutMode.Advanced };
+interfaceEditor.Save(automatic, () => { });
+Check(automatic.EditedAdvanced == null, "A HUD-only change preserves automatic button positions");
+var otherSlot = new MobileCustomPreset { Name = "Other" };
+var customConfig = new MobileJoystickConfig { ControlLayout = MobileControlLayoutMode.Custom,
+    ActiveCustomPresetIndex = 1, CustomPresets = [otherSlot, sourceControls] };
+interfaceEditor.BeginGesture();
+interfaceEditor.Control("interface-control").X = .75f;
+interfaceEditor.Save(customConfig, () => { });
+Check(customConfig.CustomPresets.Count == 2 && ReferenceEquals(otherSlot, customConfig.CustomPresets[0])
+    && customConfig.CustomPresets[1].Controls[0].X == .75f && sourceControls.Controls[0].X != .75f,
+    "Moving a control replaces only the active custom slot");
+interfaceEditor.Undo();
+Check(interfaceEditor.Control("interface-control").X == sourceControls.Controls[0].X, "Undo restores the original button position");
+interfaceEditor.Close();
 
 // Directly painted controls need hit geometry even without a saved UI transform.
 var layer = new MobileSpriteLayerLayout.LayerState("NoLayoutAdapter", "Custom panel");
@@ -146,10 +213,14 @@ picker = new ControlLayerPicker([], null);
 picker.SelectWindow(craft);
 Check(picker.Draft == new ModUiLayerPreference(false, craft), "Selecting the window itself initially puts the control below it");
 picker.Choose(new(false));
-Check(picker.ApplyTo(owner) && !picker.ApplyTo(owner) && owner.ModUiLayer == new ModUiLayerPreference(false),
+interfaceEditor.Open(new MobileInterfaceLayoutProfile(), sourceControls);
+Check(interfaceEditor.SetControlLayer("interface-control", picker.Draft) && !interfaceEditor.SetControlLayer("interface-control", picker.Draft)
+    && interfaceEditor.Control("interface-control").ModUiLayer == new ModUiLayerPreference(false),
     "Global choices work without any windows and applying twice does not duplicate history");
 picker.Choose(null);
-Check(picker.ApplyTo(owner) && owner.ModUiLayer == null, "Default clears the custom override");
+Check(interfaceEditor.SetControlLayer("interface-control", picker.Draft)
+    && interfaceEditor.Control("interface-control").ModUiLayer == null, "Default clears the custom override");
+interfaceEditor.Close();
 
 foreach (var (width, height, split) in new[] { (2400, 1080, true), (1280, 720, true), (854, 480, true),
     (640, 360, true), (1024, 768, false), (540, 960, false), (360, 640, false) })
@@ -167,8 +238,8 @@ foreach (var (width, height, split) in new[] { (2400, 1080, true), (1280, 720, t
 void CheckRows(MobileCustomControl control, MobileControlAction? device, bool modName, int inventoryY, int bindingHeight)
 {
     var rows = new ControlPropertyLayout(control, device, modName);
-    Check(rows.InventoryY == inventoryY && rows.LayerY == inventoryY + 48 &&
-        rows.BindingY >= rows.LayerY + ControlPropertyLayout.LayerHeight + 6 && rows.DeleteY >= rows.BindingY + bindingHeight &&
+    Check(rows.InventoryY == inventoryY &&
+        rows.BindingY >= rows.InventoryY + 48 && rows.DeleteY >= rows.BindingY + bindingHeight &&
         ControlPropertyLayout.Header + rows.DeleteY + 42 <= rows.Height - 56,
         $"Property rows fit for {control.Kind}, {device}, name={modName}");
 }
@@ -224,7 +295,7 @@ foreach (var name in assembly.GetManifestResourceNames().Where(n => n.EndsWith("
 {
     using var reader = new StreamReader(assembly.GetManifestResourceStream(name));
     var ui = JObject.Parse(Hjson.HjsonValue.Parse(reader.ReadToEnd()).ToString())["UI"];
-    string[] required = ["ModUiLayer", "ModLayerBelow", "ModLayerFilter", "ModLayerSearch", "ModLayerDefaultHint",
+    string[] required = ["VanillaUI", "ModUiLayer", "ModLayerBelow", "ModLayerFilter", "ModLayerSearch", "ModLayerDefaultHint",
         "ModLayerWindows", "ModLayerNoMatches", "ModLayerAllAbove", "ModLayerAllBelow", "Apply", "Cancel", "Close",
         "HealthAndManaStyle", "HotbarOrientation", "HotbarVertical", "HotbarHorizontal", "NativeMinimapBorder", "FollowLayout"];
     Check(required.All(key => !string.IsNullOrWhiteSpace((string)ui[key])), name);

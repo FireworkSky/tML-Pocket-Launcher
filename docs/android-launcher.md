@@ -61,6 +61,16 @@ readable. Version changes are blocked while the game process is running.
 Unrecognized tML version labels are not deduplicated: each such import is kept
 independently so an unidentified package cannot replace another by accident.
 
+## Reinstalling the Android launcher
+
+After uninstalling the launcher or clearing its Android app data, the first
+reconnection to its shared game folder keeps each instance's Players, Worlds
+and installed .tmod files. It removes settings, layouts, mod enable lists, mod
+configuration, resource packs, logs, caches and backups. The default instance
+is selected again. Export any backups you want to keep outside the launcher
+folder first. App updates and individual game version changes skip this cleanup.
+Android deletes private app storage on uninstall or data clearing.
+
 ## Game and mod management pages
 
 Games has two tabs: Installed and Add game. Installed shows Terraria's local

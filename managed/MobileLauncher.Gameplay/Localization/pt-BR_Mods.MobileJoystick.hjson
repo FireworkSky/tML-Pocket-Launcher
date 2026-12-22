@@ -16,14 +16,6 @@
         "Label": "Inventário móvel",
         "Tooltip": "Use o inventário móvel, crafting, equipamentos, alojamento e páginas PvP. Editores especiais nativos e a visualização de extensão nativa permanecem disponíveis."
       },
-      "EnableTouchInput": {
-        "Label": "Activar a Entrada de Toque",
-        "Tooltip": ""
-      },
-      "EnableMouseFallback": {
-        "Label": "Activar o Recuo do Rato",
-        "Tooltip": ""
-      },
       "EnablePinchZoom": {
         "Label": "Pinchar para ampliar",
         "Tooltip": "Espalhe ou belisque dois dedos na vista da jogabilidade para ampliar o zoom."
@@ -808,7 +800,7 @@
     "MoreControlProperties": "Mais propriedades",
     "InterfaceLayoutEditor": "Editor de layout de interface",
     "InterfaceEditTitle": "Editar UI",
-    "InterfaceHudScene": "HUD",
+    "VanillaUI": "Interface original",
     "InterfacePauseScene": "Pausa",
     "InventoryCameraShift": "Deslocar câmera ao abrir inventário ou NPC",
     "InvasionProgress": "Progressos na invasão",
@@ -864,11 +856,6 @@
     "CalamityDifficulty": "Calamidade · Dificuldade",
     "CalamityFlightBar": "Calamity · Tempo de voo",
     "ModdedEquipmentExtensionsAreUnavailable": "Extensões de equipamentos modificados não estão disponíveis",
-    "MouseTouchSimulation": "Simulação de toque do mouse",
-    "ShowMouseCursor": "Mostrar o cursor do mouse (modo trackpad)",
-    "TogglePointerMode": "Mudar entre o toque e o rato",
-    "DirectTouchMode": "Modo touchscreen",
-    "TrackpadMode": "Modo do mouse",
     "ShowKeyboard": "Mostrar teclado",
     "PreviousHotbarSlot": "Rolar para cima",
     "NextHotbarSlot": "Rolar para baixo",
@@ -1154,7 +1141,6 @@
     "TopShortcuts": "Atalhos superiores",
     "Touch": "Tocar",
     "TouchControls": "Controles de toque",
-    "TouchInput": "Entrada por toque",
     "TryTheseControlsAndMoveThemWhereTheyFeelComfortableOrEditYourOwnCustomLayout": "Tente estes controles e movê-los para onde eles se sentem confortáveis,\nou editar o seu próprio layout personalizado.",
     "UIFontSize": "Tamanho da fonte UI",
     "UIScale": "Escala de IU",

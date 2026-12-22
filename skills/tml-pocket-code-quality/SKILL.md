@@ -27,7 +27,7 @@ Apply the sections relevant to the changed behavior. Check cleanup and test cove
 
 Keep `installation/domain` and `releases` free of Android and JNI dependencies. Pass ABI lists and package metadata in from Android. Keep platform storage operations in `installation/platform` and PE rendering in `installation/conversion`. Preserve the JNI class path, progress callback signature and matching R8 rules.
 
-Run `scripts/checks/check-layout.ps1` and the installation and release tests when changing these boundaries. Run `python scripts/checks/test_feature_boundaries.py` when changing the checker. Inspect the packaged converter export with `scripts/checks/check-apk.ps1` for ARM64 builds. Report formatting failures even if later checks succeed.
+Run `scripts/checks/check-layout.ps1` and the installation and release tests when changing these boundaries. Run `python scripts/checks/test_feature_boundaries.py` when changing the checker. Inspect the packaged converter export with `scripts/checks/check-apk.ps1` for ARM64 builds.
 
 ## Performance profile invariants
 

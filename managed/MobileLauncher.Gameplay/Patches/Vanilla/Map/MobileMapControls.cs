@@ -70,7 +70,7 @@ internal static partial class MobileJoystickInput
 
 	private static bool UpdateScreenPinch(MobileJoystickConfig config)
 	{
-		IReadOnlyList<MobileTouchContact> touches = MobileTrackpad.Enabled ? MobileTrackpad.PinchContacts : Contacts;
+		IReadOnlyList<MobileTouchContact> touches = Contacts;
 		bool enabled = config?.EnablePinchZoom == true && !Main.mapFullscreen && !Main.playerInventory
 			&& !MobileChatSystem.IsOpen && Main.LocalPlayer.talkNPC < 0;
 		if (screenPinchFirst != int.MinValue) {
@@ -119,7 +119,6 @@ internal static partial class MobileJoystickInput
 		mapGestureWasOpen = false;
 		pendingMapTaps.Clear();
 		pendingMapRightClick = null;
-		MobileTrackpad.CancelMapPress();
 		mapPinchDistance = 0; mapPinchFirst = mapPinchSecond = int.MinValue;
 	}
 	private static void UpdateHeldZoom()
@@ -147,8 +146,8 @@ internal static partial class MobileJoystickInput
 		}
 		MobileTouchContact? first = null, second = null;
 		// Include fingers claimed by UI handlers before this pass when checking for a second touch.
-		int activeContacts = currentTouchFingerIds.Count + (mouseWasDown ? 1 : 0);
-		IReadOnlyList<MobileTouchContact> touches = MobileTrackpad.Enabled ? MobileTrackpad.PinchContacts : Contacts;
+		int activeContacts = currentTouchFingerIds.Count;
+		IReadOnlyList<MobileTouchContact> touches = Contacts;
 		foreach (var contact in touches) {
 			if (contact.IsReleased) continue;
 			if (ButtonOwnsContact(contact.Id) || TouchesMapButton(contact.Position)) continue;
@@ -171,10 +170,6 @@ internal static partial class MobileJoystickInput
 			return;
 		}
 		mapPinchDistance = 0; mapPinchFirst = mapPinchSecond = int.MinValue;
-		if (MobileTrackpad.Enabled) {
-			mapContact = int.MinValue;
-			return;
-		}
 		// Finish the tracked contact first. Its release and the next press can share a sample.
 		if (mapContact != int.MinValue) {
 			int previousContact = mapContact;
@@ -207,10 +202,6 @@ internal static partial class MobileJoystickInput
 			break;
 		}
 	}
-
-	internal static bool CanPressMapFromTrackpad(Vector2 touchPosition)
-		=> mapGestureWasOpen && Main.mapFullscreen && !MobileChatSystem.IsOpen
-			&& !TouchesMapButton(touchPosition) && !TouchesMapButton(MobileTrackpad.ScreenPosition);
 
 	private static bool TouchesMapButton(Vector2 position)
 	{

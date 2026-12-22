@@ -117,7 +117,7 @@ public partial class MobileInventorySystem
 	{
 		// Direct touch uses the eye button below the grid. Keep the entire cell
 		// available for a swipe, including the corner used by the desktop toggle.
-		if (MobileTouchInput.UsingTouch && !MobileTrackpad.Enabled && !MobileJoystickInput.TouchpadActive) return;
+		if (MobileTouchInput.UsingTouch && !MobileJoystickInput.TouchpadActive) return;
 		if (TryGetEquipmentHidden(context, index, out bool hidden))
 			Visibility(bounds, hidden, () => ToggleEquipmentVisibility(context, index));
 	}

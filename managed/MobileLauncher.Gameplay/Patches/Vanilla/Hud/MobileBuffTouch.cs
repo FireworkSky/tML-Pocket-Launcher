@@ -76,7 +76,7 @@ public partial class MobileResourceLayoutSystem
 	internal static bool ReadBuffTouches(List<MobileTouchContact> contacts)
 	{
 		if (Main.playerInventory || Main.hideUI || Main.mapFullscreen || Main.ingameOptionsWindow || Main.inFancyUI
-			|| MobileMenuSystem.DrawingEditorHud || MobileChatSystem.IsOpen || MobileTrackpad.Enabled || !Main.hasFocus) {
+			|| MobileMenuSystem.DrawingEditorHud || MobileChatSystem.IsOpen || !Main.hasFocus) {
 			ResetBuffTouch();
 			return false;
 		}

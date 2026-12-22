@@ -42,8 +42,8 @@ public sealed partial class MobileExternalUiSystem
 		foreignPanelTouchActive = false;
 		if (Main.dedServ || Main.gameMenu || Main.mapFullscreen || !Main.hasFocus
 			|| Main.hideUI || Main.ingameOptionsWindow || Main.inFancyUI || MobileChatSystem.IsOpen
-			|| MobileJoystickConfig.Instance is not { EnableMobileControls: true, EnableTouchInput: true }
-			|| MobileTrackpad.Enabled || PlayerInput.UsingGamepad || MobileTouchInput.UsingKeyboardMouse) {
+			|| MobileJoystickConfig.Instance is not { EnableMobileControls: true }
+			|| PlayerInput.UsingGamepad || MobileTouchInput.UsingKeyboardMouse) {
 			ResetForeignTouchScroll();
 			return;
 		}

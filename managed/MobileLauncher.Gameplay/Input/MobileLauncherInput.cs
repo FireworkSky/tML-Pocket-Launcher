@@ -228,17 +228,16 @@ internal static partial class MobileJoystickInput
 		var (delta, left, wheel) = touchpad.Sample(padContacts, Environment.TickCount64,
 			Math.Min(PlayerInput.RealScreenWidth, PlayerInput.RealScreenHeight));
 		if (!TouchpadActive) {
-			if (MobileTrackpad.Enabled || launcherCursorActive || AimStickHeld || MobileTouchInput.HasRawContacts)
+			if (launcherCursorActive || AimStickHeld || MobileTouchInput.HasRawContacts)
 				TouchpadPointer = null;
 			return;
 		}
-		var cursor = TouchpadPointer ?? (MobileTrackpad.Enabled ? MobileTrackpad.ScreenPosition
-			: AimOnlyWorld || KeepPrecisionAim ? AimOnlyCursor : MobileMouseButtons.LastPointer);
+		var cursor = TouchpadPointer ?? (AimOnlyWorld || KeepPrecisionAim ? AimOnlyCursor : MobileMouseButtons.LastPointer);
 		cursor = ClampCursor(cursor + delta * MobileJoystickConfig.Instance.CursorSensitivity);
 		TouchpadPointer = cursor;
 		TouchpadLeft = left;
 		if (AimOnlyWorld || KeepPrecisionAim) ParkAimOnlyCursor(cursor);
-		MobileTrackpad.SetScreenPosition(cursor);
+		MobileDirectPointer.SetScreenPosition(cursor);
 		MobileMouseButtons.PositionPointer(cursor);
 		MobileMouseButtons.Scroll(wheel);
 	}

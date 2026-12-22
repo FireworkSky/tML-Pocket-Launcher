@@ -57,6 +57,7 @@ internal static class MobileUiScale
 	}
 
 	internal static float GameplayLayerScale => !Main.gameMenu && MobileJoystickConfig.Instance?.EnableMobileControls == true
+		&& !MobileJoystickInput.UseNativeInterface
 		? ScreenMaxScale() * SliderValue : Main.UIScale;
 	internal static float CurrentScale => explicitViewport ? Main.UIScale : GameplayLayerScale;
 
@@ -72,7 +73,8 @@ internal static class MobileUiScale
 		private readonly int width, height, x, y, lastX, lastY;
 		internal ModScope(bool enable)
 		{
-			active = enable && !Main.gameMenu && !explicitViewport && MobileJoystickConfig.Instance?.EnableMobileControls == true;
+			active = enable && !Main.gameMenu && !explicitViewport && MobileJoystickConfig.Instance?.EnableMobileControls == true
+				&& !MobileJoystickInput.UseNativeInterface;
 			if (!active) return;
 			width = Main.screenWidth; height = Main.screenHeight;
 			x = Main.mouseX; y = Main.mouseY; lastX = Main.lastMouseX; lastY = Main.lastMouseY;
@@ -98,6 +100,7 @@ internal static class MobileUiScale
 		internal ViewportScope(float pixels, bool setInput = true)
 		{
 			if (!(pixels > 0) || !float.IsFinite(pixels) || MobileJoystickConfig.Instance?.EnableMobileControls != true
+				|| MobileJoystickInput.UseNativeInterface
 				|| explicitViewport && pixels == Main.UIScale) return;
 			active = true;
 			previous = explicitViewport;
@@ -129,7 +132,8 @@ internal static class MobileUiScale
 	internal static void SetZoomUI(On_PlayerInput.orig_SetZoom_UI orig)
 	{
 		if (explicitViewport) { orig(); return; }
-		if (!Main.gameMenu && MobileJoystickConfig.Instance?.EnableMobileControls == true) {
+		if (!Main.gameMenu && MobileJoystickConfig.Instance?.EnableMobileControls == true
+			&& !MobileJoystickInput.UseNativeInterface) {
 			float effective = GameplayLayerScale;
 			if (Main.UIScale != effective) {
 				MobileItemDrawing.UiScaleUsed(null) = effective;

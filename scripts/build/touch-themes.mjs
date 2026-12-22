@@ -24,7 +24,7 @@ const layers={
   PhoneGrappleGlyph:'hook', PhoneEmptyGrappleGlyph:'hook', PhoneMountGlyph:'mount',
   PhoneZoomInGlyph:'zoomIn', PhoneZoomOutGlyph:'zoomOut', PhoneInventoryGlyph:'bag',
   PhoneMenuGlyph:'gear', PhoneAimCross:'aim', PhoneAimModeGlyph:'aimUse', PerformanceGlyph:'performance',
-  PhoneInteractGlyph:'hand', DirectTouchGlyph:'hand', PhoneTargetGlyph:'target', PhoneTargetLockedGlyph:'locked',
+  PhoneInteractGlyph:'hand', PhoneTargetGlyph:'target', PhoneTargetLockedGlyph:'locked',
   PhoneSmartCursorGlyph:'manual', PhoneSmartCursorOnGlyph:'smart', ChatBubble:'chat',
   MapStyle:'pin', RadialBuff:'buff', DirectionalArrowsOriginal:'move',
   PhoneSwapGlyph:'swap', DashGlyph:'dash', DashGlyphLeft:'dashLeft', TrackpadGlyph:'pointer', KeyboardGlyph:'keyboard'

@@ -103,7 +103,8 @@ internal sealed class ExternalUiLayoutAdapter
 	{
 		if (nativeSizing == null) return;
 		var element = NativeElement();
-		if (element?.Parent == null || MobileJoystickConfig.Instance?.EnableMobileControls != true) nativeSizing.Restore();
+		if (element?.Parent == null || MobileJoystickConfig.Instance?.EnableMobileControls != true
+			|| MobileJoystickInput.UseNativeInterface) nativeSizing.Restore();
 		else nativeSizing.Set(element, Scale);
 	}
 

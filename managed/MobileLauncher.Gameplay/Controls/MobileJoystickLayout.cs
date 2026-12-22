@@ -147,7 +147,7 @@ internal static class MobileJoystickLayout
 		int edge = Math.Max(4, (int)((config?.EdgePadding ?? 18) * scale * 0.5f));
 		int startX = Math.Max(edge, (int)(width * HotbarLeftMargin)) + sideButtonSize + padding;
 		int startY = Math.Max(4, (int)(6f * scale));
-		preset ??= MobileMenuSystem.TouchPreviewPreset ?? GetCustomPreset(config);
+		preset ??= MobileMenuSystem.TouchPreviewPreset ?? MobileMenuSystem.InterfaceControlDraft ?? GetCustomPreset(config);
 		bool useCustomButtons = preset != null && !preset.UseMobileLayoutPositions;
 		var (inventory, settings) = useCustomButtons ? FindHotbarButtons(preset) : (null, null);
 
@@ -274,7 +274,7 @@ internal static class MobileJoystickLayout
 	private static MobileControlLayout BuildControlsLayout(MobileJoystickConfig config, int width, int height, MobileCustomPreset customPreset)
 	{
 		float scale = GetControlScale(config, width, height);
-		customPreset ??= GetCustomPreset(config);
+		customPreset ??= MobileMenuSystem.InterfaceControlDraft ?? GetCustomPreset(config);
 		if (customPreset != null && !customPreset.UseMobileLayoutPositions)
 			return CreateCustomControlsLayout(customPreset, width, height, scale, config);
 
@@ -541,7 +541,7 @@ internal static class MobileJoystickLayout
 		MobileControlAction.Map => "Map",
 		MobileControlAction.MapStyle or MobileControlAction.MapAlphaCycle => "MapStyle",
 		MobileControlAction.Settings or MobileControlAction.ToggleGameControls => "Settings",
-		MobileControlAction.TogglePointerMode or MobileControlAction.PerformanceDisplay or MobileControlAction.ShowKeyboard
+		MobileControlAction.PerformanceDisplay or MobileControlAction.ShowKeyboard
 			or MobileControlAction.KeyboardPanel or MobileControlAction.MousePanel or MobileControlAction.EditCurrentPage
 			or MobileControlAction.PreviousHotbarSlot or MobileControlAction.NextHotbarSlot or MobileControlAction.MouseMiddle or MobileControlAction.MouseLeftAndRight
 			or MobileControlAction.Dash => "PhoneTealCircle",

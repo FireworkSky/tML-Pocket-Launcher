@@ -29,8 +29,6 @@ internal static class MobileTouchInput
     private static extern void ClearContacts();
     [DllImport("main", EntryPoint = "tml_pocket_stop_sdl_contacts")]
     private static extern void StopContacts();
-    [DllImport("main", EntryPoint = "tml_pocket_hardware_input_active")]
-    private static extern int HardwareInputActive();
 
     private static readonly Sample[] samples = new Sample[32];
     private static readonly List<MobileTouchContact> contacts = new(8);
@@ -39,7 +37,7 @@ internal static class MobileTouchInput
     private static uint generation;
     private static int primary = -1;
     private static bool tapMouseEnabled, suppressMouseUntilRelease;
-    internal static bool UsingTouch { get; private set; }
+    internal static bool UsingTouch => !UsingKeyboardMouse && !PlayerInput.UsingGamepad;
     internal static bool HasRawContacts { get; private set; }
     internal static bool UsingKeyboardMouse { get; private set; }
     internal static Vector2 Bounds => new(Math.Max(1, PlayerInput.RealScreenWidth), Math.Max(1, PlayerInput.RealScreenHeight));
@@ -74,24 +72,23 @@ internal static class MobileTouchInput
         primary = -1;
         tapMouseEnabled = suppressMouseUntilRelease = HasRawContacts = false;
         tapMouse.Reset();
-        MobileTrackpad.Reset();
+        MobileDirectPointer.Reset();
         contacts.Clear();
         present.Clear();
         keyboardFingers.Clear();
         InputDeviceHud.ResetContacts();
         MobileKeyboardButton.Clear();
         MobilePerformanceHud.ClearBounds();
-        UsingTouch = true;
-        SetKeyboardMouseActive(false);
+        UsingKeyboardMouse = false;
     }
 
     // Called once by the mouse bridge, before the game or any mod reads
     // Mouse.GetState. SDL event callbacks never run game code on the UI thread.
-    internal static (Vector2 Position, bool Pressed)? SamplePointer()
+    internal static (bool UseHardware, (Vector2 Position, bool Pressed)? Touch) SamplePointer(bool hardware)
     {
         if (!Main.hasFocus) {
             Reset();
-            return null;
+            return (false, null);
         }
         int count = ReadContacts(samples, samples.Length, out uint epoch);
         if (count < 0) throw new InvalidOperationException("SDL3 touch event watch could not be installed.");
@@ -103,8 +100,30 @@ internal static class MobileTouchInput
         contacts.Clear();
         InputDeviceHud.CapturedThisSample = false;
         HasRawContacts = count != 0;
-        RefreshInputMode();
-        ConfigureTapMouse(MobileTrackpad.WantsTapMouse);
+        // Finish a captured gesture, including its UP, before handing over the single game pointer.
+        // Never infer the device from Keyboard.GetState or Mouse.GetState after virtual input was merged.
+        bool useHardware = SelectHardware(hardware, HasRawContacts);
+        if (useHardware) {
+            if (!UsingKeyboardMouse) {
+                primary = -1;
+                tapMouse.Reset();
+                suppressMouseUntilRelease = tapMouseEnabled = false;
+                MobileDirectPointer.Reset();
+                InputDeviceHud.ResetContacts();
+                MobileMouseButtons.Reset();
+            }
+            UsingKeyboardMouse = true;
+            return (true, null);
+        }
+        UsingKeyboardMouse = false;
+        return (false, SampleTouch(count));
+    }
+
+    internal static bool SelectHardware(bool hardware, bool hasContacts) => hardware && !hasContacts;
+
+    private static (Vector2 Position, bool Pressed)? SampleTouch(int count)
+    {
+        ConfigureTapMouse(MobileDirectPointer.WantsTapMouse);
         if (tapMouseEnabled) SyncTapMousePage();
         var size = Bounds;
         for (int i = 0; i < count; i++) {
@@ -129,8 +148,8 @@ internal static class MobileTouchInput
         if (MobilePerformanceHud.Drag.Finger is int owner && !present.Contains(owner)) MobilePerformanceHud.Drag.End();
         if (keyboardFingers.Count != 0) keyboardFingers.IntersectWith(present);
 
-        var pointer = MobileTrackpad.Sample();
-        if (pointer.HasValue || tapMouseEnabled || UsingKeyboardMouse) {
+        var pointer = MobileDirectPointer.Sample();
+        if (pointer.HasValue || tapMouseEnabled) {
             primary = -1;
             return pointer;
         }
@@ -165,43 +184,10 @@ internal static class MobileTouchInput
         ConfigureTapMouse(enabled);
         if (!enabled) return null;
         SyncTapMousePage();
-        bool retain = (Main.gameMenu || Main.inFancyUI) && !PlayerInput.UsingGamepad && !UsingKeyboardMouse;
+        bool retain = (Main.gameMenu || Main.inFancyUI) && !PlayerInput.UsingGamepad;
         bool title = retain && Main.gameMenu && Main.menuMode == 0
             && !MobileTitleSettingsSystem.Active && !MobileTitleEditor.Active;
         return tapMouse.Sample(retain, title ? MobileTitleSystem.CompletedDraws : null);
-    }
-
-    private static Func<long> hardwareMouseSeqReader;
-    private static long lastHardwareMouseSeq;
-    private static bool fallbackKeyboardMouse;
-
-    internal static void RefreshInputMode()
-    {
-        hardwareMouseSeqReader ??= AppContext.GetData("MobileLauncher.HardwareMouseSeq") as Func<long>;
-        long seq = hardwareMouseSeqReader?.Invoke() ?? lastHardwareMouseSeq;
-        bool changed = seq != lastHardwareMouseSeq;
-        lastHardwareMouseSeq = seq;
-        bool gamepad = PlayerInput.UsingGamepad;
-        bool hardware = !gamepad && Main.hasFocus && HardwareInputActive() != 0;
-        // A mouse event from before the takeover must not reclaim the HUD on finger-up.
-        if (hardware || HasRawContacts || gamepad || !Main.hasFocus) fallbackKeyboardMouse = false;
-        else if (changed || MobileKeyboardBindings.HasPhysicalKeyDown()) fallbackKeyboardMouse = true;
-        hardware |= fallbackKeyboardMouse;
-        UsingTouch = !hardware && !gamepad;
-        SetKeyboardMouseActive(hardware);
-    }
-
-    internal static void SyncCursorSwitch()
-    {
-        bool show = UsingKeyboardMouse || InputDeviceHud.MouseVisible || MobileJoystickConfig.Instance?.ShowMouseCursor == true;
-        AppContext.SetSwitch("MobileLauncher.ShowMouseCursor", show);
-    }
-
-    private static void SetKeyboardMouseActive(bool active)
-    {
-        if (UsingKeyboardMouse == active) return;
-        UsingKeyboardMouse = active;
-        SyncCursorSwitch();
     }
 
     internal static bool ReadUiPointer(ref int id, ref Vector2 position, out bool cancelled, Func<Vector2, bool> acceptsPress = null)
@@ -211,11 +197,6 @@ internal static class MobileTouchInput
         var touches = GetState();
         if (id < 0 && touches.Count == 0 && InputDeviceHud.ReadPanelPointer(ref position, out bool panelDown))
             return panelDown && (acceptsPress == null || acceptsPress(position));
-        if (MobileTrackpad.Enabled && !MobileMenuSystem.UsesDirectEditorTouch && !MobileTitleEditor.Active) {
-            id = -1;
-            suppressMouseUntilRelease = false;
-            return MobileTrackpad.ReadPointer(ref position);
-        }
         if (HasRawContacts) suppressMouseUntilRelease = true;
         bool captured = id >= 0;
         if (!captured) foreach (var touch in touches) {

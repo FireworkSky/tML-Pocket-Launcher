@@ -40,6 +40,9 @@ public class MobileJoystickConfig
 		Extra?.Remove("ModUiScale");
 		Extra?.Remove("ModUIScale");
 		Extra?.Remove("SingleTapLeftClick");
+		Extra?.Remove("EnableTouchInput");
+		Extra?.Remove("EnableMouseFallback");
+		Extra?.Remove("ShowMouseCursor");
 	}
 
 	internal string ActiveLayoutPackId => Extra?.TryGetValue("LauncherActiveLayoutPack", out var id) == true ? id.ToString() : null;
@@ -109,20 +112,6 @@ public class MobileJoystickConfig
 
 	[JsonIgnore]
 	public bool UseMobileInventory { get; set; } = true;
-
-	public bool EnableTouchInput { get; set; } = true;
-
-	public bool EnableMouseFallback { get; set; } = true;
-
-	private bool showMouseCursor;
-	public bool ShowMouseCursor {
-		get => showMouseCursor;
-		set {
-			showMouseCursor = value;
-			// The bundled FNA patch also guards cursor draws that bypass MobileJoystickSystem.
-			MobileTouchInput.SyncCursorSwitch();
-		}
-	}
 
 	public bool EnablePinchZoom { get; set; } = true;
 
@@ -311,7 +300,6 @@ public class MobileJoystickConfig
 
 	internal void Apply()
 	{
-		MobileTouchInput.SyncCursorSwitch();
 		if (!Enum.IsDefined(TargetLockPriority)) TargetLockPriority = MobileTargetLockPriority.Nearest;
 		if (!Enum.IsDefined(AimMode)) AimMode = MobileAimMode.AimAndUse;
 		if (!Enum.IsDefined(CursorStyle)) CursorStyle = MobileCursorStyle.Vanilla;

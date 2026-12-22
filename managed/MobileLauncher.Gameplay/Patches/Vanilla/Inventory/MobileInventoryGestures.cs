@@ -65,9 +65,9 @@ public partial class MobileInventorySystem
 		Instance.worldNpcPending = false;
 		return pressed;
 	}
-	private const int TrackpadWorldContact = int.MaxValue;
+	private const int TouchpadWorldContact = int.MaxValue;
 	private const int MouseWorldContact = int.MaxValue - 1;
-	private bool trackpadWasDown;
+	private bool touchpadWasDown;
 	private Point worldChestTile;
 	internal static bool WorldChestHeld => HasWorldFinger && Instance.worldChestTouch;
 
@@ -110,14 +110,14 @@ public partial class MobileInventorySystem
 		aimOnlyTouchThisFrame = touchAimMode && (worldAimOnly || aimOnlyTouchThisFrame && !MobileTouchInput.HasRawContacts
 			&& Terraria.GameInput.PlayerInput.MouseInfo.LeftButton == ButtonState.Pressed);
 		Vector2 padPosition = default;
-		bool trackpad = MobileTrackpad.Enabled || MobileJoystickInput.TouchpadActive;
-		bool padDown = trackpad && MobileTrackpad.ReadPointer(ref padPosition);
-		bool padStart = padDown && !trackpadWasDown;
-		trackpadWasDown = padDown;
+		bool touchpad = MobileJoystickInput.TouchpadActive;
+		bool padDown = touchpad && MobileDirectPointer.ReadTouchpad(ref padPosition);
+		bool padStart = padDown && !touchpadWasDown;
+		touchpadWasDown = padDown;
 		if (MobileJoystickInput.AimStickHeld || !CanUseOutsideBag || player.dead || player.noItems || player.CCed
 			|| worldUseFinger >= 0 && (worldAimOnly != touchAimMode || !worldAimOnly && !WorldItemStillSelected(player))) { ClearWorldUse(); return; }
-		if (trackpad) {
-			if (padDown && Accept(TrackpadWorldContact, padPosition, padStart)) return;
+		if (touchpad) {
+			if (padDown && Accept(TouchpadWorldContact, padPosition, padStart)) return;
 		}
 		else {
 			foreach (var contact in MobileJoystickInput.ActiveContacts) {
@@ -604,11 +604,11 @@ public partial class MobileInventorySystem
 		NativeTouchClick(() => ItemSlot.LeftClick(slot.Items, slot.Context, slot.Index));
 		ConsumeNativeClick();
 		CloseRecipeDetails();
-		touchCursorItem = touchInput && !MobileTrackpad.Enabled ? Main.mouseItem : null;
+		touchCursorItem = touchInput ? Main.mouseItem : null;
 		touchCursorPosition = position;
 	}
 
-	private bool HasTouchCursorPreview => !MobileTrackpad.Enabled && !Main.mouseItem.IsAir
+	private bool HasTouchCursorPreview => !Main.mouseItem.IsAir
 		&& ReferenceEquals(touchCursorItem, Main.mouseItem);
 
 	private static void FilterTouchCarriedIcon(ILContext il)

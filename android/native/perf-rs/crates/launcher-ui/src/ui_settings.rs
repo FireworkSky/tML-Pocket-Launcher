@@ -1562,7 +1562,7 @@ mod pack_tests {
             co.active_id = "1".into();
             assert!(!render(&co).hits.iter().any(|h| h.action.starts_with("confirm:controls.apply:")));
             co.active_id = "0".into();
-            co.unavailable = "Import mobile assets first".into();
+            co.unavailable = "The game needs to load Terraria Mobile assets on first launch.".into();
             co.can_delete = false;
             let locked = render(&co);
             assert!(!locked.hits.iter().any(|h| h.enabled && h.action.starts_with("confirm:controls.apply:")));

@@ -41,8 +41,8 @@ public partial class MobileInventorySystem : MobileSystem
 	private static bool SpecialEditor => Main.CreativeMenu.Enabled || Main.LocalPlayer.creativeInterface
 		|| RequiresNativeTileInventory() || Main.hairWindow || (Main.editChest && Instance.renameChest == null) || Main.editSign;
 	private static bool MobileShop => Main.npcShop > 0 && Main.LocalPlayer.talkNPC >= 0;
-	internal static bool CanEditMobileInventory => Enabled && !PlayerInput.UsingGamepad
-		&& (!MobileJoystickInput.AutoHiddenForKeyboardMouse || Instance.renameChest != null) && !Instance.nativeView && !SpecialEditor;
+	internal static bool CanEditMobileInventory => Enabled
+		&& (!MobileJoystickInput.UseNativeInterface || Instance.renameChest != null && !PlayerInput.UsingGamepad) && !Instance.nativeView && !SpecialEditor;
 	internal static bool Active => Main.playerInventory && !Main.gameMenu && !Main.ingameOptionsWindow && !Main.inFancyUI
 		&& CanEditMobileInventory && !MobileMenuSystem.EditingInterfaceLayout;
 	private InventoryGestureSlot? selectedContainerSlot;
@@ -214,7 +214,8 @@ public partial class MobileInventorySystem : MobileSystem
 			selectedContainerSlot = null;
 			selectedContainerItem = null;
 		}
-		if (Main.ingameOptionsWindow || MobileMenuSystem.EditingInterfaceLayout) {
+		if (Main.ingameOptionsWindow || MobileMenuSystem.EditingInterfaceLayout
+			|| MobileJoystickInput.UseNativeInterface && renameChest == null) {
 			pendingOffer = null;
 			pendingPointerPress = null;
 			ClearWorldUse();
@@ -267,19 +268,19 @@ public partial class MobileInventorySystem : MobileSystem
 		bool previousTouch = touchInput;
 		MouseState mouse = PlayerInput.MouseInfo;
 		if (touchId < 0) pointer = new(mouse.X, mouse.Y);
-		bool trackpadEnabled = MobileTrackpad.Enabled || MobileJoystickInput.TouchpadActive;
-		if (!trackpadEnabled && mouse.LeftButton == ButtonState.Released) pointerNeedsRelease = false;
-		bool hasTouch = !trackpadEnabled && MobileJoystickConfig.Instance.EnableTouchInput && MobileTouchInput.HasRawContacts;
+		bool touchpadActive = MobileJoystickInput.TouchpadActive;
+		if (!touchpadActive && mouse.LeftButton == ButtonState.Released) pointerNeedsRelease = false;
+		bool hasTouch = !touchpadActive && MobileTouchInput.HasRawContacts;
 		// SDL's mouse follows one finger, which may still be holding a joystick.
 		// Real contacts own their press/release edges; do not mix in that mouse.
-		if (!trackpadEnabled && hasTouch) pointerNeedsRelease = true;
+		if (hasTouch) pointerNeedsRelease = true;
 		bool StartsOnInventory(MobileTouchContact contact) => contact.Id >= 0
 			&& contact.State == TouchPhase.Pressed
 			&& (HitArea(contact.Position) || IsHousingRoomPosition(contact.Position));
 
 		pointerDown = !hasTouch && !previousTouch && !pointerNeedsRelease && mouse.LeftButton == ButtonState.Pressed;
 		touchInput = false;
-		if (!trackpadEnabled && touchId >= 0) {
+		if (!touchpadActive && touchId >= 0) {
 			bool ownerPresent = false, replacementPressed = false;
 			foreach (var contact in MobileJoystickInput.ActiveContacts) {
 				if (MobileJoystickInput.ContactBelongsToControl(contact)) continue;
@@ -311,8 +312,8 @@ public partial class MobileInventorySystem : MobileSystem
 		if (touchId < 0 && !touchInput && InputDeviceHud.ReadPanelPointer(ref pointer, out bool panelDown)) {
 			pointerDown = panelDown;
 			pointerNeedsRelease = false;
-		} else if (trackpadEnabled) {
-			bool cursorDown = MobileTrackpad.ReadPointer(ref pointer);
+		} else if (touchpadActive) {
+			bool cursorDown = MobileDirectPointer.ReadTouchpad(ref pointer);
 			if (!cursorDown) pointerNeedsRelease = false;
 			pointerDown = cursorDown && !pointerNeedsRelease;
 		}

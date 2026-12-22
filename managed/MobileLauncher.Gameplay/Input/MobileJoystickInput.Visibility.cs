@@ -89,13 +89,13 @@ internal static partial class MobileJoystickInput
 		&& !Main.mapFullscreen && !Main.ingameOptionsWindow && !Main.inFancyUI && !Main.editChest && !Main.editSign
 		&& !Main.hairWindow && !Main.CreativeMenu.Enabled && !Main.LocalPlayer.creativeInterface
 		&& (!Main.LocalPlayer.tileEntityAnchor.InUse || MobileInventorySystem.Active)
-		&& !Main.LocalPlayer.dead && !Main.LocalPlayer.ghost && !PlayerInput.UsingGamepad && !AutoHiddenForKeyboardMouse
+		&& !Main.LocalPlayer.dead && !Main.LocalPlayer.ghost && !UseNativeInterface
 		&& !MobileMenuSystem.EditingInterfaceLayout && !MobileMenuSystem.EditingCustomControls
 		&& MobileJoystickConfig.Instance?.EnableMobileControls == true;
 
 	internal static bool ShouldUseControls(MobileJoystickConfig config)
 	{
-		if (config == null || !config.EnableMobileControls || PlayerInput.UsingGamepad || StargazingTouch.Active || AutoHiddenForKeyboardMouse) {
+		if (config == null || !config.EnableMobileControls || UseNativeInterface || StargazingTouch.Active) {
 			return false;
 		}
 

@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Environment
 import app.com.tmlpocket.feature.installation.domain.GamePackageInstaller
 import app.com.tmlpocket.feature.installation.domain.PackageZipReader
+import app.com.tmlpocket.feature.installation.domain.deleteTree
 import java.io.File
 import java.io.IOException
 import java.nio.file.FileAlreadyExistsException
@@ -60,9 +61,9 @@ internal class GameStorage(private val context: Context) {
         SharedGameMigration.relocatePackages(context.filesDir, shared, packageRoot, cancelled, progress)
     }
 
-    fun enableShared(cancelled: () -> Boolean) {
+    fun enableShared(cancelled: () -> Boolean, gameStopped: () -> Boolean) {
         requireSharedAccess()
-        SharedGameMigration.prepare(context.filesDir, sharedRoot, cancelled)
+        SharedGameMigration.prepare(context.filesDir, sharedRoot, cancelled, sharedEnabled, context.packageName, gameStopped)
         val instances = GameInstances(sharedRoot)
         instances.ensureModsDirectory(GameInstances.DEFAULT)
         val active = instances.activeId()
@@ -157,11 +158,39 @@ internal object SharedGameMigration {
         }
     }
 
-    fun prepare(source: File, destination: File, cancelled: () -> Boolean) {
+    // A second build can use the same folder. Its first launch is not a reinstall of the owner.
+    private fun ownedBy(directory: Path, packageName: String): Boolean {
+        if (!isManaged(directory)) return false
+        val marker = directory.resolve(MARKER)
+        val owner = packageName.toByteArray()
+        return when (Files.size(marker)) {
+            0L -> packageName == "app.com.tmlpocket" // Legacy release marker.
+            owner.size.toLong() -> Files.readAllBytes(marker).contentEquals(owner)
+            else -> false
+        }
+    }
+
+    fun prepare(
+        source: File,
+        destination: File,
+        cancelled: () -> Boolean,
+        alreadyShared: Boolean,
+        packageName: String,
+        gameStopped: () -> Boolean,
+    ) {
         val target = destination.toPath()
         if (cancelled()) throw CancellationException("Operation canceled.")
         if (Files.exists(target, NOFOLLOW_LINKS)) {
+            // App updates retain the private preference. Reinstalling or clearing app data loses it.
+            // Never purge a folder that is only being recognized or migrated for the first time.
+            val reset = !alreadyShared && ownedBy(target, packageName)
             openExisting(target)
+            if (reset) {
+                check(gameStopped()) { "Close the game and server before resetting settings." }
+                GameInstances(destination).resetForFreshInstall(cancelled)
+                // Do not migrate obsolete shared game packages back into a clean installation.
+                for (name in packageEntries + ".package-install-transaction.json") deleteTree(File(destination, name))
+            }
             return
         }
         val staging = Files.createTempDirectory(target.parent, ".tml-storage-")
@@ -175,7 +204,7 @@ internal object SharedGameMigration {
             if (active != GameInstances.DEFAULT) instances.ensureModsDirectory(active)
             if (cancelled()) throw CancellationException("Operation canceled.")
             Files.createFile(staging.resolve(".nomedia"))
-            Files.createFile(staging.resolve(MARKER))
+            Files.write(staging.resolve(MARKER), packageName.toByteArray())
             check(!Files.exists(target, NOFOLLOW_LINKS)) { "The shared game folder already exists. Try again." }
             Files.move(staging, target, ATOMIC_MOVE)
         } finally {

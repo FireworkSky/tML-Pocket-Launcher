@@ -824,8 +824,7 @@ public partial class MobileResourceLayoutSystem : MobileSystem
 			drawnBuffs.Clear();
 			using var _ = new PlacementScope(placement);
 			if (MobileWorldInteraction.UsesRightTrigger || MobileWorldInteraction.MaskWorldClickInUi
-				|| MobileTouchInput.UsingTouch && MobileJoystickConfig.Instance?.EnableTouchInput == true
-				&& !MobileTrackpad.Enabled && !(InputDeviceHud.MouseVisible && InputDeviceHud.CapturedThisSample)
+				|| MobileTouchInput.UsingTouch && !(InputDeviceHud.MouseVisible && InputDeviceHud.CapturedThisSample)
 				&& !MobileMenuSystem.DrawingEditorHud)
 				DrawTouchBuffs(orig, self);
 			else {
