@@ -372,6 +372,7 @@ add_library(main SHARED
     src/discord_presence.cpp
     src/jni_entry.cpp
     src/logger.cpp
+    src/vorbis_shim.c
     src/dotnet/dotnet_launcher.cpp
     src/dotnet/monomod_jit.cpp
     src/sdl/sdl_entry.cpp
@@ -423,6 +424,25 @@ set(TML_SWAPPY_EXPORTS
     "-Wl,-u,tml_perf_translate_vertex_ranges_xy"
     "-Wl,-u,tml_cpu_pin_loader_thread"
     "-Wl,-u,tml_cpu_restore_thread_affinity"
+    "-Wl,-u,tml_perf_scan_viewport_tiles"
+    "-Wl,-u,tml_perf_scan_viewport_liquids"
+    "-Wl,-u,tml_perf_apply_per_frame_lights"
+    "-Wl,-u,tml_perf_tile_light_scan_slice"
+    "-Wl,-u,tml_perf_copy_translate_vertex_ranges_xy"
+    "-Wl,-u,tml_perf_scan_liquid_behind_candidates"
+    "-Wl,-u,tml_perf_scan_black_runs"
+    "-Wl,-u,tml_perf_scan_wall_candidates"
+    "-Wl,-u,tml_perf_trail_sample_linear"
+    "-Wl,-u,tml_perf_trail_sample_catmull"
+    "-Wl,-u,tml_perf_scan_prepare_area"
+    "-Wl,-u,tml_perf_scene_metrics_scan"
+    "-Wl,-u,tml_perf_liquid_prepare_pass1"
+    "-Wl,-u,tml_perf_liquid_prepare_finish"
+    "-Wl,-u,tml_vorbis_abi_version"
+    "-Wl,-u,tml_vorbis_open"
+    "-Wl,-u,tml_vorbis_read_pcm16"
+    "-Wl,-u,tml_vorbis_seek_pcm"
+    "-Wl,-u,tml_vorbis_close"
 )
 if(ANDROID_ABI STREQUAL "arm64-v8a")
     list(APPEND TML_SWAPPY_EXPORTS "-Wl,-u,gpu_clock_pin_set")
@@ -443,6 +463,10 @@ target_link_libraries(main PRIVATE
     ${CXX_SHARED_LIB}
     dl
 )
+if(TARGET vorbisfile)
+    target_compile_definitions(main PRIVATE TML_HAS_VORBISFILE=1)
+    target_link_libraries(main PRIVATE vorbisfile vorbis ogg m)
+endif()
 
 # The stores process also loads main, before any game-library preloads. Keep the
 # game's libraries as build dependencies, not DT_NEEDED entries on libmain.

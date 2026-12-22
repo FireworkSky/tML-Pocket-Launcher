@@ -13,8 +13,25 @@ const MASK_SOLID: u8 = 1;
 const MASK_WATER: u8 = 2;
 const MASK_HONEY: u8 = 3;
 
-/// ABI version reported to managed callers to confirm all Category 3 render kernels are present.
-pub const RENDER_KERNELS_ABI_VERSION: u32 = 1;
+/// ABI version reported to managed callers to confirm all render kernels are present.
+/// v1: blur_columns, blur_rows, minimap_scan_slice, copy_translate_vertices_xy,
+///     copy_vertices_max_dist_sq, translate_vertex_ranges_xy
+/// v2: + scan_viewport_tiles, scan_viewport_liquids, apply_per_frame_lights,
+///     tile_light_scan_slice, copy_translate_vertex_ranges_xy
+/// v3: + scan_prepare_area, scene_metrics_scan, liquid_prepare_pass1, liquid_prepare_finish
+/// v4: + scan_liquid_behind_candidates, scan_black_runs, scan_wall_candidates,
+///     trail_sample_linear, trail_sample_catmull
+pub const RENDER_KERNELS_ABI_VERSION: u32 = 4;
+
+pub const VIEWPORT_FLAG_HAS_TILES: u32 = 1 << 0;
+pub const VIEWPORT_FLAG_HAS_WALLS: u32 = 1 << 1;
+pub const VIEWPORT_FLAG_HAS_NORMAL_LIQUID: u32 = 1 << 2;
+pub const VIEWPORT_FLAG_HAS_SHIMMER_LIQUID: u32 = 1 << 3;
+pub const VIEWPORT_SCAN_ERROR: u32 = u32::MAX;
+
+pub const TILE_LIGHT_FLAG_DRAW_INVIS_WALLS: u32 = 1 << 0;
+pub const TILE_LIGHT_FLAG_HAS_GLOBAL_WALL_LIGHT: u32 = 1 << 1;
+pub const TILE_LIGHT_FLAG_WALL_LIGHT_ZERO: u32 = 1 << 2;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -23,6 +40,57 @@ pub struct VertexTranslateRange {
     pub end: i32,
     pub dx: f32,
     pub dy: f32,
+}
+
+/// Binary-compatible with `Terraria.Graphics.Light.LightingEngine.PerFrameLight`
+/// (`Point Position; Vector3 Color;` = 20 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct PerFrameLight {
+    pub x: i32,
+    pub y: i32,
+    pub r: f32,
+    pub g: f32,
+    pub b: f32,
+}
+
+/// Parameter block for `tml_perf_tile_light_scan_slice`.
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct TileLightScanParams {
+    pub tile_states: *const u64,
+    pub tile_types: *const u16,
+    pub wall_types: *const u16,
+    pub liquids: *const u8,
+    pub bright_invis: *const u8,
+    pub tile_block_light: *const u8,
+    pub tile_lighted: *const u8,
+    pub tile_no_sunlight: *const u8,
+    pub allow_light_in_water: *const u8,
+    pub wall_emissive: *const u8,
+    pub out_colors: *mut f32,
+    pub out_mask: *mut u8,
+    pub tile_block_light_len: i32,
+    pub tile_lighted_len: i32,
+    pub tile_no_sunlight_len: i32,
+    pub allow_light_in_water_len: i32,
+    pub wall_emissive_len: i32,
+    pub world_width: i32,
+    pub world_height: i32,
+    pub tile_stride_y: i32,
+    pub area_x: i32,
+    pub area_y: i32,
+    pub start_x: i32,
+    pub end_x: i32,
+    pub area_top: i32,
+    pub area_bottom: i32,
+    pub map_height: i32,
+    pub world_surface: i32,
+    pub underworld_layer: i32,
+    pub sun_r: f32,
+    pub sun_g: f32,
+    pub sun_b: f32,
+    pub flags: u32,
 }
 
 #[no_mangle]
@@ -399,10 +467,384 @@ pub unsafe extern "C" fn tml_perf_translate_vertex_ranges_xy(
 }
 
 // ---------------------------------------------------------------------------
+// Kernel 7: Viewport Tile / Wall / Liquid Scanner (RenderTargetCachePatch)
+// ---------------------------------------------------------------------------
+
+/// Scans `[first_x, last_x] x [first_y, last_y]` (inclusive) across tModLoader's pinned SoA
+/// `TileData<T>` buffers and returns a bitmask of `VIEWPORT_FLAG_*`, or `VIEWPORT_SCAN_ERROR`
+/// (`0xFFFF_FFFF`) on invalid arguments.
+#[no_mangle]
+pub unsafe extern "C" fn tml_perf_scan_viewport_tiles(
+    tile_states: *const u64,
+    wall_types: *const u16,
+    liquids: *const u8,
+    world_height: i32,
+    first_x: i32,
+    last_x: i32,
+    first_y: i32,
+    last_y: i32,
+    stop_when_any_liquid: i32,
+) -> u32 {
+    if tile_states.is_null()
+        || wall_types.is_null()
+        || liquids.is_null()
+        || world_height <= 0
+        || first_x < 0
+        || first_y < 0
+        || last_y >= world_height
+    {
+        return VIEWPORT_SCAN_ERROR;
+    }
+    if first_x > last_x || first_y > last_y {
+        return 0;
+    }
+
+    #[cfg(target_arch = "aarch64")]
+    {
+        neon::scan_viewport_tiles(
+            tile_states,
+            wall_types,
+            liquids,
+            world_height as usize,
+            first_x as usize,
+            last_x as usize,
+            first_y as usize,
+            last_y as usize,
+            stop_when_any_liquid != 0,
+        )
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    {
+        scalar::scan_viewport_tiles(
+            tile_states,
+            wall_types,
+            liquids,
+            world_height as usize,
+            first_x as usize,
+            last_x as usize,
+            first_y as usize,
+            last_y as usize,
+            stop_when_any_liquid != 0,
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Kernel 8: Viewport Liquid / Shimmer Scanner (EngineFastPathPatch.V4)
+// ---------------------------------------------------------------------------
+
+/// Scans `[x0, x1) x [y0, y1)` across pinned `TileData<LiquidData>` (2 bytes/tile) and
+/// returns `VIEWPORT_FLAG_HAS_NORMAL_LIQUID | VIEWPORT_FLAG_HAS_SHIMMER_LIQUID`, or
+/// `VIEWPORT_SCAN_ERROR` on invalid arguments.
+#[no_mangle]
+pub unsafe extern "C" fn tml_perf_scan_viewport_liquids(
+    liquids: *const u8,
+    world_height: i32,
+    x0: i32,
+    x1: i32,
+    y0: i32,
+    y1: i32,
+) -> u32 {
+    if liquids.is_null() || world_height <= 0 || x0 < 0 || y0 < 0 || y1 > world_height {
+        return VIEWPORT_SCAN_ERROR;
+    }
+    if x0 >= x1 || y0 >= y1 {
+        return 0;
+    }
+
+    #[cfg(target_arch = "aarch64")]
+    {
+        neon::scan_viewport_liquids(
+            liquids,
+            world_height as usize,
+            x0 as usize,
+            x1 as usize,
+            y0 as usize,
+            y1 as usize,
+        )
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    {
+        scalar::scan_viewport_liquids(
+            liquids,
+            world_height as usize,
+            x0 as usize,
+            x1 as usize,
+            y0 as usize,
+            y1 as usize,
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Kernel 9: LightingEngine.ApplyPerFrameLights Batch Blender
+// ---------------------------------------------------------------------------
+
+/// Blends `light_count` dynamic `PerFrameLight` entries directly into `LightMap._colors`
+/// using per-channel `max(existing, light)` without bounds checks or indexer overhead.
+#[no_mangle]
+pub unsafe extern "C" fn tml_perf_apply_per_frame_lights(
+    lights: *const PerFrameLight,
+    light_count: i32,
+    colors: *mut f32,
+    area_x: i32,
+    area_y: i32,
+    area_w: i32,
+    area_h: i32,
+    map_height: i32,
+) {
+    if lights.is_null()
+        || colors.is_null()
+        || light_count <= 0
+        || area_w <= 0
+        || area_h <= 0
+        || map_height < area_h
+    {
+        return;
+    }
+
+    #[cfg(target_arch = "aarch64")]
+    {
+        neon::apply_per_frame_lights(
+            lights,
+            light_count as usize,
+            colors,
+            area_x,
+            area_y,
+            area_w as u32,
+            area_h as u32,
+            map_height as usize,
+        );
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    {
+        scalar::apply_per_frame_lights(
+            lights,
+            light_count as usize,
+            colors,
+            area_x,
+            area_y,
+            area_w as u32,
+            area_h as u32,
+            map_height as usize,
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Kernel 10: TileLightScanner.ExportTo Parallel Mask + Fast Sky/Dark Resolver
+// ---------------------------------------------------------------------------
+
+/// Computes `LightMap._mask` for every tile in `[start_x, end_x) x [area_top, area_bottom)`,
+/// fast-resolves provably-constant tiles (out-of-world, open sky air, dark underground tiles,
+/// opaque non-emissive surface blocks) directly into `LightMap._colors`, and packs only the
+/// remaining tiles that require managed `TileLightScanner.GetTileLight` into `out_fallback`
+/// as `(x as u32) | ((y as u32) << 16)`.
+///
+/// Returns the number of fallback coordinates written, or `-1` on invalid arguments or
+/// insufficient `out_capacity`.
+#[no_mangle]
+pub unsafe extern "C" fn tml_perf_tile_light_scan_slice(
+    params: *const TileLightScanParams,
+    out_fallback: *mut u32,
+    out_capacity: i32,
+) -> i32 {
+    if params.is_null() || out_fallback.is_null() || out_capacity < 0 {
+        return -1;
+    }
+    let p = &*params;
+    if p.tile_states.is_null()
+        || p.tile_types.is_null()
+        || p.wall_types.is_null()
+        || p.liquids.is_null()
+        || p.bright_invis.is_null()
+        || p.tile_block_light.is_null()
+        || p.tile_lighted.is_null()
+        || p.tile_no_sunlight.is_null()
+        || p.allow_light_in_water.is_null()
+        || p.wall_emissive.is_null()
+        || p.out_colors.is_null()
+        || p.out_mask.is_null()
+        || p.world_width <= 0
+        || p.world_height <= 0
+        || p.tile_stride_y < p.world_height
+        || p.map_height <= 0
+        || p.tile_block_light_len <= 0
+        || p.tile_lighted_len <= 0
+        || p.tile_no_sunlight_len <= 0
+        || p.allow_light_in_water_len <= 0
+        || p.wall_emissive_len <= 0
+    {
+        return -1;
+    }
+    if p.start_x >= p.end_x || p.area_top >= p.area_bottom {
+        return 0;
+    }
+    if p.start_x < p.area_x
+        || p.area_top < p.area_y
+        || p.area_x < 0
+        || p.area_y < 0
+        || (p.area_bottom - p.area_y) > p.map_height
+        || p.area_bottom > p.tile_stride_y
+        || p.end_x > 65536
+        || p.area_bottom > 65536
+    {
+        return -1;
+    }
+
+    #[cfg(target_arch = "aarch64")]
+    {
+        neon::tile_light_scan_slice(p, out_fallback, out_capacity as usize)
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    {
+        scalar::tile_light_scan_slice(p, out_fallback, out_capacity as usize)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Kernel 11: Fused Copy + Batched XY Vertex Range Translation (DustReplay)
+// ---------------------------------------------------------------------------
+
+/// Single-pass copy from `src` to `dst` (`vertex_count` 24-byte vertices) while translating
+/// the specified ranges in-flight, avoiding a separate full-buffer memcpy before translation.
+#[no_mangle]
+pub unsafe extern "C" fn tml_perf_copy_translate_vertex_ranges_xy(
+    src: *const u8,
+    dst: *mut u8,
+    vertex_count: i32,
+    ranges: *const VertexTranslateRange,
+    range_count: i32,
+) {
+    if src.is_null() || dst.is_null() || vertex_count <= 0 {
+        return;
+    }
+    let vcount = vertex_count as usize;
+    if ranges.is_null() || range_count <= 0 {
+        core::ptr::copy_nonoverlapping(src, dst, vcount * VERTEX_STRIDE_BYTES);
+        return;
+    }
+    let rcount = range_count as usize;
+
+    #[cfg(target_arch = "aarch64")]
+    {
+        neon::copy_translate_vertex_ranges_xy(src, dst, vcount, ranges, rcount);
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    {
+        scalar::copy_translate_vertex_ranges_xy(src, dst, vcount, ranges, rcount);
+    }
+}
+
+#[inline(always)]
+unsafe fn table_flag(ptr: *const u8, len: usize, idx: usize) -> bool {
+    idx < len && *ptr.add(idx) != 0
+}
+
+#[inline(always)]
+unsafe fn compute_tile_mask_and_classify(
+    p: &TileLightScanParams,
+    tile_idx: usize,
+    y: i32,
+    draw_invis_walls: bool,
+    has_global_wall_light: bool,
+    wall_light_zero: bool,
+    dst_idx: usize,
+) -> bool {
+    let state_word = *p.tile_states.add(tile_idx);
+    let bitpack = (state_word >> 32) as u32;
+    let active = (bitpack & 1) != 0;
+    let wall = *p.wall_types.add(tile_idx) as usize;
+    let liq_ptr = p.liquids.add(tile_idx * 2);
+    let liq_amt = *liq_ptr;
+    let liq_type = *liq_ptr.add(1) & 0x3F;
+    let invis_tile = (*p.bright_invis.add(tile_idx) & 1) != 0;
+
+    let mut tile_type = 0usize;
+    let mut light_blocked = false;
+    if active {
+        tile_type = *p.tile_types.add(tile_idx) as usize;
+        if table_flag(p.tile_block_light, p.tile_block_light_len as usize, tile_type)
+            && (!invis_tile || draw_invis_walls)
+        {
+            light_blocked = true;
+        }
+    }
+
+    let actuated = (bitpack & (1 << 1)) != 0;
+    let slope = (bitpack >> 25) & 7;
+    let mask = if light_blocked && tile_type != 131 && !actuated && slope == 0 {
+        MASK_SOLID
+    } else if liq_type != 1 && liq_amt > 128 {
+        if liq_type == 2 {
+            MASK_HONEY
+        } else {
+            MASK_WATER
+        }
+    } else {
+        MASK_NONE
+    };
+    *p.out_mask.add(dst_idx) = mask;
+
+    // Glowing liquids (lava=1, shimmer=3) always require GetTileLight.
+    if liq_amt != 0 && (liq_type == 1 || liq_type == 3) {
+        return false;
+    }
+
+    let c_ptr = p.out_colors.add(dst_idx * 3);
+    if y <= p.world_surface {
+        // Pure open sky air: !active && wall == 0 && liquid == 0
+        if !active && wall == 0 && liq_amt == 0 && wall_light_zero && !has_global_wall_light {
+            *c_ptr = p.sun_r;
+            *c_ptr.add(1) = p.sun_g;
+            *c_ptr.add(2) = p.sun_b;
+            return true;
+        }
+        // Surface opaque non-emissive solid block
+        let half_brick = (bitpack & (1 << 24)) != 0;
+        if active
+            && slope == 0
+            && !half_brick
+            && (!invis_tile || draw_invis_walls)
+            && !has_global_wall_light
+            && !table_flag(p.wall_emissive, p.wall_emissive_len as usize, wall)
+            && table_flag(p.tile_no_sunlight, p.tile_no_sunlight_len as usize, tile_type)
+            && !table_flag(p.tile_lighted, p.tile_lighted_len as usize, tile_type)
+            && !table_flag(
+                p.allow_light_in_water,
+                p.allow_light_in_water_len as usize,
+                tile_type,
+            )
+        {
+            *c_ptr = 0.0;
+            *c_ptr.add(1) = 0.0;
+            *c_ptr.add(2) = 0.0;
+            return true;
+        }
+        return false;
+    }
+
+    if y <= p.underworld_layer {
+        if !has_global_wall_light
+            && !table_flag(p.wall_emissive, p.wall_emissive_len as usize, wall)
+            && (!active || !table_flag(p.tile_lighted, p.tile_lighted_len as usize, tile_type))
+        {
+            *c_ptr = 0.0;
+            *c_ptr.add(1) = 0.0;
+            *c_ptr.add(2) = 0.0;
+            return true;
+        }
+    }
+
+    false
+}
+
+// ---------------------------------------------------------------------------
 // Portable scalar implementations (armv7, host tests, reference verification)
 // ---------------------------------------------------------------------------
 
 #[cfg(any(not(target_arch = "aarch64"), test))]
+#[cfg_attr(all(target_arch = "aarch64", test), allow(dead_code))]
 mod scalar {
     use super::*;
 
@@ -645,6 +1087,247 @@ mod scalar {
                 core::ptr::write_unaligned(p as *mut f32, x);
                 core::ptr::write_unaligned(p.add(4) as *mut f32, y);
             }
+        }
+    }
+
+    pub unsafe fn scan_viewport_tiles(
+        tile_states: *const u64,
+        wall_types: *const u16,
+        liquids: *const u8,
+        world_height: usize,
+        first_x: usize,
+        last_x: usize,
+        first_y: usize,
+        last_y: usize,
+        stop_when_any_liquid: bool,
+    ) -> u32 {
+        let mut flags = 0u32;
+        for x in first_x..=last_x {
+            let col = x * world_height;
+            for y in first_y..=last_y {
+                let idx = col + y;
+                if (flags & VIEWPORT_FLAG_HAS_TILES) == 0 {
+                    let bitpack = (*tile_states.add(idx) >> 32) as u32;
+                    if (bitpack & 1) != 0 {
+                        flags |= VIEWPORT_FLAG_HAS_TILES;
+                    }
+                }
+                if (flags & VIEWPORT_FLAG_HAS_WALLS) == 0 && *wall_types.add(idx) != 0 {
+                    flags |= VIEWPORT_FLAG_HAS_WALLS;
+                }
+                let need_liq = if stop_when_any_liquid {
+                    (flags & (VIEWPORT_FLAG_HAS_NORMAL_LIQUID | VIEWPORT_FLAG_HAS_SHIMMER_LIQUID)) == 0
+                } else {
+                    (flags & (VIEWPORT_FLAG_HAS_NORMAL_LIQUID | VIEWPORT_FLAG_HAS_SHIMMER_LIQUID))
+                        != (VIEWPORT_FLAG_HAS_NORMAL_LIQUID | VIEWPORT_FLAG_HAS_SHIMMER_LIQUID)
+                };
+                if need_liq {
+                    let lp = liquids.add(idx * 2);
+                    if *lp != 0 {
+                        let ltype = *lp.add(1) & 0x3F;
+                        if ltype == 3 {
+                            flags |= VIEWPORT_FLAG_HAS_SHIMMER_LIQUID;
+                        } else {
+                            flags |= VIEWPORT_FLAG_HAS_NORMAL_LIQUID;
+                        }
+                    }
+                }
+                let done = if stop_when_any_liquid {
+                    (flags & VIEWPORT_FLAG_HAS_TILES) != 0
+                        && (flags & VIEWPORT_FLAG_HAS_WALLS) != 0
+                        && (flags & (VIEWPORT_FLAG_HAS_NORMAL_LIQUID | VIEWPORT_FLAG_HAS_SHIMMER_LIQUID)) != 0
+                } else {
+                    flags
+                        == (VIEWPORT_FLAG_HAS_TILES
+                            | VIEWPORT_FLAG_HAS_WALLS
+                            | VIEWPORT_FLAG_HAS_NORMAL_LIQUID
+                            | VIEWPORT_FLAG_HAS_SHIMMER_LIQUID)
+                };
+                if done {
+                    return flags;
+                }
+            }
+        }
+        flags
+    }
+
+    pub unsafe fn scan_viewport_liquids(
+        liquids: *const u8,
+        world_height: usize,
+        x0: usize,
+        x1: usize,
+        y0: usize,
+        y1: usize,
+    ) -> u32 {
+        let both = VIEWPORT_FLAG_HAS_NORMAL_LIQUID | VIEWPORT_FLAG_HAS_SHIMMER_LIQUID;
+        let mut flags = 0u32;
+        for x in x0..x1 {
+            let col = x * world_height;
+            for y in y0..y1 {
+                let lp = liquids.add((col + y) * 2);
+                if *lp != 0 {
+                    let ltype = *lp.add(1) & 0x3F;
+                    if ltype == 3 {
+                        flags |= VIEWPORT_FLAG_HAS_SHIMMER_LIQUID;
+                    } else {
+                        flags |= VIEWPORT_FLAG_HAS_NORMAL_LIQUID;
+                    }
+                    if flags == both {
+                        return flags;
+                    }
+                }
+            }
+        }
+        flags
+    }
+
+    pub unsafe fn apply_per_frame_lights(
+        lights: *const PerFrameLight,
+        light_count: usize,
+        colors: *mut f32,
+        area_x: i32,
+        area_y: i32,
+        area_w: u32,
+        area_h: u32,
+        map_height: usize,
+    ) {
+        for i in 0..light_count {
+            let l = *lights.add(i);
+            let dx = l.x.wrapping_sub(area_x) as u32;
+            let dy = l.y.wrapping_sub(area_y) as u32;
+            if dx < area_w && dy < area_h {
+                let p = colors.add((dx as usize * map_height + dy as usize) * 3);
+                if *p < l.r {
+                    *p = l.r;
+                }
+                if *p.add(1) < l.g {
+                    *p.add(1) = l.g;
+                }
+                if *p.add(2) < l.b {
+                    *p.add(2) = l.b;
+                }
+            }
+        }
+    }
+
+    pub unsafe fn tile_light_scan_slice(
+        p: &TileLightScanParams,
+        out_fallback: *mut u32,
+        out_capacity: usize,
+    ) -> i32 {
+        let draw_invis_walls = (p.flags & TILE_LIGHT_FLAG_DRAW_INVIS_WALLS) != 0;
+        let has_global_wall_light = (p.flags & TILE_LIGHT_FLAG_HAS_GLOBAL_WALL_LIGHT) != 0;
+        let wall_light_zero = (p.flags & TILE_LIGHT_FLAG_WALL_LIGHT_ZERO) != 0;
+        let world_h = p.tile_stride_y as usize;
+        let map_h = p.map_height as usize;
+        let max_x_in_world = p.world_width - 1;
+        let max_y_in_world = p.world_height - 1;
+        let mut out_count = 0usize;
+
+        for x in p.start_x..p.end_x {
+            let dst_col = (x - p.area_x) as usize * map_h;
+            if x < 1 || x >= max_x_in_world {
+                for y in p.area_top..p.area_bottom {
+                    let dst = dst_col + (y - p.area_y) as usize;
+                    *p.out_mask.add(dst) = MASK_NONE;
+                    let c = p.out_colors.add(dst * 3);
+                    *c = 0.0;
+                    *c.add(1) = 0.0;
+                    *c.add(2) = 0.0;
+                }
+                continue;
+            }
+
+            let tile_col = (x as usize) * world_h;
+            let x_bits = x as u32;
+            for y in p.area_top..p.area_bottom {
+                let dst = dst_col + (y - p.area_y) as usize;
+                if y < 1 || y >= max_y_in_world {
+                    *p.out_mask.add(dst) = MASK_NONE;
+                    let c = p.out_colors.add(dst * 3);
+                    *c = 0.0;
+                    *c.add(1) = 0.0;
+                    *c.add(2) = 0.0;
+                    continue;
+                }
+
+                let resolved = compute_tile_mask_and_classify(
+                    p,
+                    tile_col + (y as usize),
+                    y,
+                    draw_invis_walls,
+                    has_global_wall_light,
+                    wall_light_zero,
+                    dst,
+                );
+                if !resolved {
+                    if out_count >= out_capacity {
+                        return -1;
+                    }
+                    *out_fallback.add(out_count) = x_bits | ((y as u32) << 16);
+                    out_count += 1;
+                }
+            }
+        }
+        out_count as i32
+    }
+
+    pub unsafe fn copy_translate_vertex_ranges_xy(
+        src: *const u8,
+        dst: *mut u8,
+        vcount: usize,
+        ranges: *const VertexTranslateRange,
+        rcount: usize,
+    ) {
+        let mut cursor = 0usize;
+        for r_idx in 0..rcount {
+            let r = *ranges.add(r_idx);
+            let start = r.start.clamp(0, vcount as i32) as usize;
+            let end = r.end.clamp(start as i32, vcount as i32) as usize;
+            if start >= end {
+                continue;
+            }
+            if start >= cursor {
+                if start > cursor {
+                    core::ptr::copy_nonoverlapping(
+                        src.add(cursor * VERTEX_STRIDE_BYTES),
+                        dst.add(cursor * VERTEX_STRIDE_BYTES),
+                        (start - cursor) * VERTEX_STRIDE_BYTES,
+                    );
+                }
+                copy_translate_vertices_xy(
+                    src.add(start * VERTEX_STRIDE_BYTES),
+                    dst.add(start * VERTEX_STRIDE_BYTES),
+                    end - start,
+                    r.dx,
+                    r.dy,
+                );
+                cursor = end;
+            } else {
+                // Defensive path if caller ever provides unsorted/overlapping ranges.
+                if end > cursor {
+                    core::ptr::copy_nonoverlapping(
+                        src.add(cursor * VERTEX_STRIDE_BYTES),
+                        dst.add(cursor * VERTEX_STRIDE_BYTES),
+                        (end - cursor) * VERTEX_STRIDE_BYTES,
+                    );
+                    cursor = end;
+                }
+                for v in start..end {
+                    let p = dst.add(v * VERTEX_STRIDE_BYTES);
+                    let x = core::ptr::read_unaligned(p as *const f32) + r.dx;
+                    let y = core::ptr::read_unaligned(p.add(4) as *const f32) + r.dy;
+                    core::ptr::write_unaligned(p as *mut f32, x);
+                    core::ptr::write_unaligned(p.add(4) as *mut f32, y);
+                }
+            }
+        }
+        if cursor < vcount {
+            core::ptr::copy_nonoverlapping(
+                src.add(cursor * VERTEX_STRIDE_BYTES),
+                dst.add(cursor * VERTEX_STRIDE_BYTES),
+                (vcount - cursor) * VERTEX_STRIDE_BYTES,
+            );
         }
     }
 }
@@ -1290,11 +1973,588 @@ mod neon {
             }
         }
     }
+
+    #[target_feature(enable = "neon")]
+    pub unsafe fn scan_viewport_tiles(
+        tile_states: *const u64,
+        wall_types: *const u16,
+        liquids: *const u8,
+        world_height: usize,
+        first_x: usize,
+        last_x: usize,
+        first_y: usize,
+        last_y: usize,
+        stop_when_any_liquid: bool,
+    ) -> u32 {
+        let v_one_u32 = vdupq_n_u32(1);
+        let v_zero_u8 = vdupq_n_u8(0);
+        let v_mask3f = vdupq_n_u8(0x3F);
+        let v_shimmer = vdupq_n_u8(3);
+        let both_liq = VIEWPORT_FLAG_HAS_NORMAL_LIQUID | VIEWPORT_FLAG_HAS_SHIMMER_LIQUID;
+        let all_flags = VIEWPORT_FLAG_HAS_TILES | VIEWPORT_FLAG_HAS_WALLS | both_liq;
+        let mut flags = 0u32;
+
+        for x in first_x..=last_x {
+            let col = x * world_height;
+            let len = last_y - first_y + 1;
+
+            // 1. Tiles check (4 tiles = 32 bytes/iter via ld2q_u32 -> high lane is bitpack)
+            if (flags & VIEWPORT_FLAG_HAS_TILES) == 0 {
+                let mut acc = vdupq_n_u32(0);
+                let mut k = 0usize;
+                let base_u32 = tile_states.add(col + first_y) as *const u32;
+                while k + 4 <= len {
+                    let pair = vld2q_u32(base_u32.add(k * 2));
+                    acc = vorrq_u32(acc, pair.1);
+                    k += 4;
+                }
+                let mut has_tile = vmaxvq_u32(vandq_u32(acc, v_one_u32)) != 0;
+                if !has_tile {
+                    while k < len {
+                        let bitpack = (*tile_states.add(col + first_y + k) >> 32) as u32;
+                        if (bitpack & 1) != 0 {
+                            has_tile = true;
+                            break;
+                        }
+                        k += 1;
+                    }
+                }
+                if has_tile {
+                    flags |= VIEWPORT_FLAG_HAS_TILES;
+                }
+            }
+
+            // 2. Walls check (8 walls = 16 bytes/iter via ld1q_u16)
+            if (flags & VIEWPORT_FLAG_HAS_WALLS) == 0 {
+                let mut acc = vdupq_n_u16(0);
+                let mut k = 0usize;
+                let base_w = wall_types.add(col + first_y);
+                while k + 8 <= len {
+                    acc = vorrq_u16(acc, vld1q_u16(base_w.add(k)));
+                    k += 8;
+                }
+                let mut has_wall = vmaxvq_u16(acc) != 0;
+                if !has_wall {
+                    while k < len {
+                        if *base_w.add(k) != 0 {
+                            has_wall = true;
+                            break;
+                        }
+                        k += 1;
+                    }
+                }
+                if has_wall {
+                    flags |= VIEWPORT_FLAG_HAS_WALLS;
+                }
+            }
+
+            // 3. Liquids check (16 tiles = 32 bytes/iter via ld2q_u8)
+            let need_liq = if stop_when_any_liquid {
+                (flags & both_liq) == 0
+            } else {
+                (flags & both_liq) != both_liq
+            };
+            if need_liq {
+                let mut acc_normal = v_zero_u8;
+                let mut acc_shimmer = v_zero_u8;
+                let mut k = 0usize;
+                let base_l = liquids.add((col + first_y) * 2);
+                while k + 16 <= len {
+                    let pair = vld2q_u8(base_l.add(k * 2));
+                    let non_empty = vcgtq_u8(pair.0, v_zero_u8);
+                    let ltype = vandq_u8(pair.1, v_mask3f);
+                    let is_shim = vandq_u8(non_empty, vceqq_u8(ltype, v_shimmer));
+                    let is_norm = vbicq_u8(non_empty, is_shim);
+                    acc_shimmer = vorrq_u8(acc_shimmer, is_shim);
+                    acc_normal = vorrq_u8(acc_normal, is_norm);
+                    k += 16;
+                }
+                if vmaxvq_u8(acc_normal) != 0 {
+                    flags |= VIEWPORT_FLAG_HAS_NORMAL_LIQUID;
+                }
+                if vmaxvq_u8(acc_shimmer) != 0 {
+                    flags |= VIEWPORT_FLAG_HAS_SHIMMER_LIQUID;
+                }
+                while k < len {
+                    let lp = base_l.add(k * 2);
+                    if *lp != 0 {
+                        if (*lp.add(1) & 0x3F) == 3 {
+                            flags |= VIEWPORT_FLAG_HAS_SHIMMER_LIQUID;
+                        } else {
+                            flags |= VIEWPORT_FLAG_HAS_NORMAL_LIQUID;
+                        }
+                    }
+                    k += 1;
+                }
+            }
+
+            let done = if stop_when_any_liquid {
+                (flags & VIEWPORT_FLAG_HAS_TILES) != 0
+                    && (flags & VIEWPORT_FLAG_HAS_WALLS) != 0
+                    && (flags & both_liq) != 0
+            } else {
+                flags == all_flags
+            };
+            if done {
+                return flags;
+            }
+        }
+        flags
+    }
+
+    #[target_feature(enable = "neon")]
+    pub unsafe fn scan_viewport_liquids(
+        liquids: *const u8,
+        world_height: usize,
+        x0: usize,
+        x1: usize,
+        y0: usize,
+        y1: usize,
+    ) -> u32 {
+        let v_zero = vdupq_n_u8(0);
+        let v_mask3f = vdupq_n_u8(0x3F);
+        let v_shimmer = vdupq_n_u8(3);
+        let both = VIEWPORT_FLAG_HAS_NORMAL_LIQUID | VIEWPORT_FLAG_HAS_SHIMMER_LIQUID;
+        let len = y1 - y0;
+        let mut flags = 0u32;
+
+        for x in x0..x1 {
+            let base_l = liquids.add((x * world_height + y0) * 2);
+            let mut acc_normal = v_zero;
+            let mut acc_shimmer = v_zero;
+            let mut k = 0usize;
+
+            while k + 16 <= len {
+                let pair = vld2q_u8(base_l.add(k * 2));
+                let non_empty = vcgtq_u8(pair.0, v_zero);
+                let ltype = vandq_u8(pair.1, v_mask3f);
+                let is_shim = vandq_u8(non_empty, vceqq_u8(ltype, v_shimmer));
+                let is_norm = vbicq_u8(non_empty, is_shim);
+                acc_shimmer = vorrq_u8(acc_shimmer, is_shim);
+                acc_normal = vorrq_u8(acc_normal, is_norm);
+                k += 16;
+            }
+
+            if vmaxvq_u8(acc_normal) != 0 {
+                flags |= VIEWPORT_FLAG_HAS_NORMAL_LIQUID;
+            }
+            if vmaxvq_u8(acc_shimmer) != 0 {
+                flags |= VIEWPORT_FLAG_HAS_SHIMMER_LIQUID;
+            }
+            while k < len && flags != both {
+                let lp = base_l.add(k * 2);
+                if *lp != 0 {
+                    if (*lp.add(1) & 0x3F) == 3 {
+                        flags |= VIEWPORT_FLAG_HAS_SHIMMER_LIQUID;
+                    } else {
+                        flags |= VIEWPORT_FLAG_HAS_NORMAL_LIQUID;
+                    }
+                }
+                k += 1;
+            }
+            if flags == both {
+                return flags;
+            }
+        }
+        flags
+    }
+
+    #[target_feature(enable = "neon")]
+    pub unsafe fn apply_per_frame_lights(
+        lights: *const PerFrameLight,
+        light_count: usize,
+        colors: *mut f32,
+        area_x: i32,
+        area_y: i32,
+        area_w: u32,
+        area_h: u32,
+        map_height: usize,
+    ) {
+        for i in 0..light_count {
+            let lp = lights.add(i);
+            let lx = (*lp).x;
+            let ly = (*lp).y;
+            let dx = lx.wrapping_sub(area_x) as u32;
+            let dy = ly.wrapping_sub(area_y) as u32;
+            if dx < area_w && dy < area_h {
+                let dst = colors.add((dx as usize * map_height + dy as usize) * 3);
+                let cur = load_vec3_padded(dst);
+                let add = load_vec3_padded(&(*lp).r as *const f32);
+                let blended = vmaxnmq_f32(cur, add);
+                store_vec3_padded(dst, blended);
+            }
+        }
+    }
+
+    #[target_feature(enable = "neon")]
+    pub unsafe fn tile_light_scan_slice(
+        p: &TileLightScanParams,
+        out_fallback: *mut u32,
+        out_capacity: usize,
+    ) -> i32 {
+        let draw_invis_walls = (p.flags & TILE_LIGHT_FLAG_DRAW_INVIS_WALLS) != 0;
+        let has_global_wall_light = (p.flags & TILE_LIGHT_FLAG_HAS_GLOBAL_WALL_LIGHT) != 0;
+        let wall_light_zero = (p.flags & TILE_LIGHT_FLAG_WALL_LIGHT_ZERO) != 0;
+        let world_h = p.tile_stride_y as usize;
+        let map_h = p.map_height as usize;
+        let max_x_in_world = p.world_width - 1;
+        let max_y_in_world = p.world_height - 1;
+        let mut out_count = 0usize;
+
+        let v_one_u32 = vdupq_n_u32(1);
+        let sun_vec = float32x4x3_t(
+            vdupq_n_f32(p.sun_r),
+            vdupq_n_f32(p.sun_g),
+            vdupq_n_f32(p.sun_b),
+        );
+        let zero_vec = float32x4x3_t(vdupq_n_f32(0.0), vdupq_n_f32(0.0), vdupq_n_f32(0.0));
+        let sky_end = (p.world_surface + 1).min(p.area_bottom).min(max_y_in_world);
+        let ug_end = (p.underworld_layer + 1).min(p.area_bottom).min(max_y_in_world);
+
+        for x in p.start_x..p.end_x {
+            let dst_col = (x - p.area_x) as usize * map_h;
+            if x < 1 || x >= max_x_in_world {
+                let mut y = p.area_top;
+                while y + 4 <= p.area_bottom {
+                    let dst = dst_col + (y - p.area_y) as usize;
+                    core::ptr::write_unaligned(p.out_mask.add(dst) as *mut u32, 0u32);
+                    vst3q_f32(p.out_colors.add(dst * 3), zero_vec);
+                    y += 4;
+                }
+                while y < p.area_bottom {
+                    let dst = dst_col + (y - p.area_y) as usize;
+                    *p.out_mask.add(dst) = MASK_NONE;
+                    let c = p.out_colors.add(dst * 3);
+                    *c = 0.0;
+                    *c.add(1) = 0.0;
+                    *c.add(2) = 0.0;
+                    y += 1;
+                }
+                continue;
+            }
+
+            let tile_col = (x as usize) * world_h;
+            let x_bits = x as u32;
+            let mut y = p.area_top;
+
+            // Out-of-world top margin (y < 1)
+            while y < p.area_bottom && y < 1 {
+                let dst = dst_col + (y - p.area_y) as usize;
+                *p.out_mask.add(dst) = MASK_NONE;
+                let c = p.out_colors.add(dst * 3);
+                *c = 0.0;
+                *c.add(1) = 0.0;
+                *c.add(2) = 0.0;
+                y += 1;
+            }
+
+            // Surface zone (y <= world_surface): 4-tile NEON fast-path for pure open sky air
+            while y < sky_end {
+                if !has_global_wall_light && wall_light_zero && y + 4 <= sky_end {
+                    let t0 = tile_col + (y as usize);
+                    let states = vld2q_u32(p.tile_states.add(t0) as *const u32);
+                    let any_active = vmaxvq_u32(vandq_u32(states.1, v_one_u32));
+                    let walls4 = core::ptr::read_unaligned(p.wall_types.add(t0) as *const u64);
+                    let liq4 = core::ptr::read_unaligned(p.liquids.add(t0 * 2) as *const u64);
+                    if any_active == 0 && walls4 == 0 && (liq4 & 0x00FF_00FF_00FF_00FFu64) == 0 {
+                        let dst = dst_col + (y - p.area_y) as usize;
+                        core::ptr::write_unaligned(p.out_mask.add(dst) as *mut u32, 0u32);
+                        vst3q_f32(p.out_colors.add(dst * 3), sun_vec);
+                        y += 4;
+                        continue;
+                    }
+                }
+                let dst = dst_col + (y - p.area_y) as usize;
+                if !compute_tile_mask_and_classify(
+                    p,
+                    tile_col + (y as usize),
+                    y,
+                    draw_invis_walls,
+                    has_global_wall_light,
+                    wall_light_zero,
+                    dst,
+                ) {
+                    if out_count >= out_capacity {
+                        return -1;
+                    }
+                    *out_fallback.add(out_count) = x_bits | ((y as u32) << 16);
+                    out_count += 1;
+                }
+                y += 1;
+            }
+
+            // Underground / cavern zone (world_surface < y <= underworld_layer): 4-tile NEON fast-path for dark empty air
+            while y < ug_end {
+                if !has_global_wall_light && y + 4 <= ug_end {
+                    let t0 = tile_col + (y as usize);
+                    let states = vld2q_u32(p.tile_states.add(t0) as *const u32);
+                    let any_active = vmaxvq_u32(vandq_u32(states.1, v_one_u32));
+                    let walls4 = core::ptr::read_unaligned(p.wall_types.add(t0) as *const u64);
+                    let liq4 = core::ptr::read_unaligned(p.liquids.add(t0 * 2) as *const u64);
+                    if any_active == 0 && walls4 == 0 && (liq4 & 0x00FF_00FF_00FF_00FFu64) == 0 {
+                        let dst = dst_col + (y - p.area_y) as usize;
+                        core::ptr::write_unaligned(p.out_mask.add(dst) as *mut u32, 0u32);
+                        vst3q_f32(p.out_colors.add(dst * 3), zero_vec);
+                        y += 4;
+                        continue;
+                    }
+                }
+                let dst = dst_col + (y - p.area_y) as usize;
+                if !compute_tile_mask_and_classify(
+                    p,
+                    tile_col + (y as usize),
+                    y,
+                    draw_invis_walls,
+                    has_global_wall_light,
+                    wall_light_zero,
+                    dst,
+                ) {
+                    if out_count >= out_capacity {
+                        return -1;
+                    }
+                    *out_fallback.add(out_count) = x_bits | ((y as u32) << 16);
+                    out_count += 1;
+                }
+                y += 1;
+            }
+
+            // Underworld & bottom out-of-world tail
+            while y < p.area_bottom {
+                let dst = dst_col + (y - p.area_y) as usize;
+                if y >= max_y_in_world {
+                    *p.out_mask.add(dst) = MASK_NONE;
+                    let c = p.out_colors.add(dst * 3);
+                    *c = 0.0;
+                    *c.add(1) = 0.0;
+                    *c.add(2) = 0.0;
+                } else if !compute_tile_mask_and_classify(
+                    p,
+                    tile_col + (y as usize),
+                    y,
+                    draw_invis_walls,
+                    has_global_wall_light,
+                    wall_light_zero,
+                    dst,
+                ) {
+                    if out_count >= out_capacity {
+                        return -1;
+                    }
+                    *out_fallback.add(out_count) = x_bits | ((y as u32) << 16);
+                    out_count += 1;
+                }
+                y += 1;
+            }
+        }
+        out_count as i32
+    }
+
+    #[target_feature(enable = "neon")]
+    pub unsafe fn copy_translate_vertex_ranges_xy(
+        src: *const u8,
+        dst: *mut u8,
+        vcount: usize,
+        ranges: *const VertexTranslateRange,
+        rcount: usize,
+    ) {
+        let mut cursor = 0usize;
+        for r_idx in 0..rcount {
+            let r = *ranges.add(r_idx);
+            let start = r.start.clamp(0, vcount as i32) as usize;
+            let end = r.end.clamp(start as i32, vcount as i32) as usize;
+            if start >= end {
+                continue;
+            }
+            if start >= cursor {
+                if start > cursor {
+                    core::ptr::copy_nonoverlapping(
+                        src.add(cursor * VERTEX_STRIDE_BYTES),
+                        dst.add(cursor * VERTEX_STRIDE_BYTES),
+                        (start - cursor) * VERTEX_STRIDE_BYTES,
+                    );
+                }
+                copy_translate_vertices_xy(
+                    src.add(start * VERTEX_STRIDE_BYTES),
+                    dst.add(start * VERTEX_STRIDE_BYTES),
+                    end - start,
+                    r.dx,
+                    r.dy,
+                );
+                cursor = end;
+            } else {
+                if end > cursor {
+                    core::ptr::copy_nonoverlapping(
+                        src.add(cursor * VERTEX_STRIDE_BYTES),
+                        dst.add(cursor * VERTEX_STRIDE_BYTES),
+                        (end - cursor) * VERTEX_STRIDE_BYTES,
+                    );
+                    cursor = end;
+                }
+                let dxy_arr = [r.dx, r.dy];
+                let delta = vld1_f32(dxy_arr.as_ptr());
+                for v in start..end {
+                    let p = dst.add(v * VERTEX_STRIDE_BYTES) as *mut f32;
+                    vst1_f32(p, vadd_f32(vld1_f32(p), delta));
+                }
+            }
+        }
+        if cursor < vcount {
+            core::ptr::copy_nonoverlapping(
+                src.add(cursor * VERTEX_STRIDE_BYTES),
+                dst.add(cursor * VERTEX_STRIDE_BYTES),
+                (vcount - cursor) * VERTEX_STRIDE_BYTES,
+            );
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Kernel 16: Luminance PrimitiveRenderer trail resampling
+// ---------------------------------------------------------------------------
+
+/// Non-smooth trail resampling matching `AssignPointsRectangleTrail` (`Vector2.Lerp` minus
+/// screen position). `src`/`dst` are 8-byte `Vector2` arrays.
+/// Returns the number of output points, or `-1` on invalid arguments.
+#[no_mangle]
+pub unsafe extern "C" fn tml_perf_trail_sample_linear(
+    src: *const f32,
+    src_count: i32,
+    dst: *mut f32,
+    points_to_create: i32,
+    screen_x: f32,
+    screen_y: f32,
+) -> i32 {
+    if src.is_null() || dst.is_null() || src_count <= 2 || points_to_create <= 1 {
+        return -1;
+    }
+    let count = src_count as usize;
+    let points = points_to_create as usize;
+    let denom = (points_to_create - 1) as f32;
+    let count_minus_1 = (src_count - 1) as f32;
+    for i in 0..points {
+        let t = (i as f32) / denom;
+        let scaled = t * count_minus_1;
+        let idx = scaled as i32 as usize;
+        if idx >= count {
+            return -1;
+        }
+        let a = src.add(idx * 2);
+        let b = src.add(((idx + 1) % count) * 2);
+        let amount = scaled % 0.99999f32;
+        let x = *a + (*b - *a) * amount - screen_x;
+        let y = *a.add(1) + (*b.add(1) - *a.add(1)) * amount - screen_y;
+        *dst.add(i * 2) = x;
+        *dst.add(i * 2 + 1) = y;
+    }
+    points_to_create
+}
+
+/// Smooth trail resampling matching `AssignPointsRectangleTrail` (`Vector2.CatmullRom`).
+/// Writes `dst[0] = src[0]`, `points_to_create` samples at `dst[1..]`, and the last source
+/// point at `dst[points_to_create + 1]`. Returns the output count (`points_to_create + 2`),
+/// or `-1` on invalid arguments.
+#[no_mangle]
+pub unsafe extern "C" fn tml_perf_trail_sample_catmull(
+    src: *const f32,
+    src_count: i32,
+    dst: *mut f32,
+    points_to_create: i32,
+) -> i32 {
+    if src.is_null() || dst.is_null() || src_count <= 4 || points_to_create <= 1 {
+        return -1;
+    }
+    let count = src_count as usize;
+    let points = points_to_create as usize;
+
+    #[inline(always)]
+    unsafe fn catmull_scalar(v0: f32, v1: f32, v2: f32, v3: f32, amount: f32) -> f32 {
+        let amount_sq = (amount * amount) as f64;
+        let amount_cube = amount_sq * (amount as f64);
+        let diff_term = ((v2 - v0) * amount) as f64;
+        let total = 2.0 * (v1 as f64)
+            + diff_term
+            + (2.0 * (v0 as f64) - 5.0 * (v1 as f64) + 4.0 * (v2 as f64) - (v3 as f64))
+                * amount_sq
+            + (3.0 * (v1 as f64) - (v0 as f64) - 3.0 * (v2 as f64) + (v3 as f64)) * amount_cube;
+        (0.5 * total) as f32
+    }
+
+    let last_index_f = (src_count - 1) as f32;
+    for i in 0..points {
+        let t = (i as f32) / (points_to_create as f32);
+        let scaled = t * last_index_f;
+        let amount = scaled % 1.0f32;
+        let idx = scaled as i32 as usize;
+        if idx + 1 >= count {
+            return -1;
+        }
+        let v1p = src.add(idx * 2);
+        let v2p = src.add((idx + 1) * 2);
+        let v0p = if idx > 0 { src.add((idx - 1) * 2) } else { core::ptr::null() };
+        let v3p = if idx < count - 2 { src.add((idx + 2) * 2) } else { core::ptr::null() };
+
+        let (x1, y1) = (*v1p, *v1p.add(1));
+        let (x2, y2) = (*v2p, *v2p.add(1));
+        let (x0, y0) = if v0p.is_null() {
+            (x1 * 2.0f32 - x2, y1 * 2.0f32 - y2)
+        } else {
+            (*v0p, *v0p.add(1))
+        };
+        let (x3, y3) = if v3p.is_null() {
+            (x2 * 2.0f32 - x1, y2 * 2.0f32 - y1)
+        } else {
+            (*v3p, *v3p.add(1))
+        };
+
+        let out = dst.add((i + 1) * 2);
+        *out = catmull_scalar(x0, x1, x2, x3, amount);
+        *out.add(1) = catmull_scalar(y0, y1, y2, y3, amount);
+    }
+
+    *dst = *src;
+    *dst.add(1) = *src.add(1);
+    let last_src = src.add((count - 1) * 2);
+    let tail = dst.add((points + 1) * 2);
+    *tail = *last_src;
+    *tail.add(1) = *last_src.add(1);
+    (points_to_create + 2) as i32
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trail_samplers_preserve_endpoints() {
+        let src = [0.0f32, 0.0, 10.0, 0.0, 20.0, 0.0, 30.0, 0.0, 40.0, 0.0];
+        let mut linear = vec![0.0f32; 10];
+        let n = unsafe {
+            tml_perf_trail_sample_linear(
+                src.as_ptr(),
+                (src.len() / 2) as i32,
+                linear.as_mut_ptr(),
+                5,
+                1.0,
+                2.0,
+            )
+        };
+        assert_eq!(n, 5);
+        assert!((linear[0] - -1.0).abs() < 1e-5);
+        assert!((linear[1] - -2.0).abs() < 1e-5);
+        assert!((linear[8] - 38.9984).abs() < 0.01);
+
+        let mut smooth = vec![0.0f32; 7];
+        let m = unsafe {
+            tml_perf_trail_sample_catmull(
+                src.as_ptr(),
+                (src.len() / 2) as i32,
+                smooth.as_mut_ptr(),
+                5,
+            )
+        };
+        assert_eq!(m, 7);
+        assert_eq!(&smooth[0..2], &src[0..2]);
+        assert_eq!(&smooth[12..14], &src[8..10]);
+    }
 
     #[test]
     fn water_shimmer_matches_tmodloader_fast_random_vectors() {
@@ -1494,5 +2754,266 @@ mod tests {
         assert_eq!(v4_y, 16.0);
         let v2_x = f32::from_le_bytes(dst[2 * 24..2 * 24 + 4].try_into().unwrap());
         assert_eq!(v2_x, 6.0 + 1.5 + 10.0);
+    }
+
+    #[test]
+    fn viewport_tile_and_liquid_scanners_detect_flags_and_shimmer() {
+        let w = 24usize;
+        let h = 24usize;
+        let mut states = vec![0u64; w * h];
+        let mut walls = vec![0u16; w * h];
+        let mut liquids = vec![0u8; w * h * 2];
+
+        // Empty viewport -> 0
+        let empty_t = unsafe {
+            tml_perf_scan_viewport_tiles(
+                states.as_ptr(),
+                walls.as_ptr(),
+                liquids.as_ptr(),
+                h as i32,
+                2,
+                20,
+                2,
+                21,
+                0,
+            )
+        };
+        assert_eq!(empty_t, 0);
+        let empty_l = unsafe {
+            tml_perf_scan_viewport_liquids(liquids.as_ptr(), h as i32, 2, 21, 2, 22)
+        };
+        assert_eq!(empty_l, 0);
+
+        // Place a tile at (5, 19), wall at (10, 4), water at (14, 18), shimmer at (19, 3)
+        states[5 * h + 19] = 1u64 << 32; // bit 0 of upper u32 = HasTile
+        walls[10 * h + 4] = 42;
+        liquids[(14 * h + 18) * 2] = 200; // water amount
+        liquids[(14 * h + 18) * 2 + 1] = 0; // Water type
+        liquids[(19 * h + 3) * 2] = 64; // shimmer amount
+        liquids[(19 * h + 3) * 2 + 1] = 0x80 | 3; // Shimmer type (bits 0..5 = 3) with extra flag bit
+
+        let full = unsafe {
+            tml_perf_scan_viewport_tiles(
+                states.as_ptr(),
+                walls.as_ptr(),
+                liquids.as_ptr(),
+                h as i32,
+                2,
+                20,
+                2,
+                21,
+                0,
+            )
+        };
+        assert_eq!(
+            full,
+            VIEWPORT_FLAG_HAS_TILES
+                | VIEWPORT_FLAG_HAS_WALLS
+                | VIEWPORT_FLAG_HAS_NORMAL_LIQUID
+                | VIEWPORT_FLAG_HAS_SHIMMER_LIQUID
+        );
+
+        let liq_only_shimmer = unsafe {
+            tml_perf_scan_viewport_liquids(liquids.as_ptr(), h as i32, 16, 21, 2, 22)
+        };
+        assert_eq!(liq_only_shimmer, VIEWPORT_FLAG_HAS_SHIMMER_LIQUID);
+
+        let liq_both = unsafe {
+            tml_perf_scan_viewport_liquids(liquids.as_ptr(), h as i32, 14, 21, 2, 22)
+        };
+        assert_eq!(
+            liq_both,
+            VIEWPORT_FLAG_HAS_NORMAL_LIQUID | VIEWPORT_FLAG_HAS_SHIMMER_LIQUID
+        );
+    }
+
+    #[test]
+    fn apply_per_frame_lights_blends_in_bounds_and_ignores_outside() {
+        let area_x = 10;
+        let area_y = 20;
+        let area_w = 6;
+        let area_h = 8;
+        let map_h = 10;
+        let mut colors = vec![0.1f32; area_w * map_h * 3];
+        let lights = [
+            PerFrameLight { x: 12, y: 23, r: 0.8, g: 0.05, b: 0.6 },
+            PerFrameLight { x: 12, y: 23, r: 0.4, g: 0.9, b: 0.2 },
+            PerFrameLight { x: 9, y: 23, r: 1.0, g: 1.0, b: 1.0 },  // out of bounds X
+            PerFrameLight { x: 12, y: 28, r: 1.0, g: 1.0, b: 1.0 }, // out of bounds Y
+        ];
+
+        unsafe {
+            tml_perf_apply_per_frame_lights(
+                lights.as_ptr(),
+                lights.len() as i32,
+                colors.as_mut_ptr(),
+                area_x,
+                area_y,
+                area_w as i32,
+                area_h as i32,
+                map_h as i32,
+            );
+        }
+
+        let idx = (((12 - area_x) as usize) * map_h + ((23 - area_y) as usize)) * 3;
+        assert!((colors[idx] - 0.8).abs() < 1e-6);
+        assert!((colors[idx + 1] - 0.9).abs() < 1e-6);
+        assert!((colors[idx + 2] - 0.6).abs() < 1e-6);
+        // Untouched tile stays 0.1
+        assert!((colors[0] - 0.1).abs() < 1e-6);
+    }
+
+    #[test]
+    fn tile_light_scan_fast_resolves_sky_dark_and_emits_emissive_fallbacks() {
+        let world_w = 12usize;
+        let world_h = 20usize;
+        let stride_y = 21usize; // mimics Main.tile.Height = maxTilesY + 1
+        let mut states = vec![0u64; (world_w + 1) * stride_y];
+        let mut types = vec![0u16; (world_w + 1) * stride_y];
+        let mut walls = vec![0u16; (world_w + 1) * stride_y];
+        let mut liquids = vec![0u8; (world_w + 1) * stride_y * 2];
+        let bright_invis = vec![0u8; (world_w + 1) * stride_y];
+
+        let mut tile_block = vec![0u8; 256];
+        let mut tile_lighted = vec![0u8; 256];
+        let mut tile_no_sun = vec![0u8; 256];
+        let allow_water = vec![0u8; 256];
+        let mut wall_emissive = vec![0u8; 64];
+
+        // Type 1 = stone (blocks light & sun, non-emissive)
+        tile_block[1] = 1;
+        tile_no_sun[1] = 1;
+        // Type 4 = torch (emissive)
+        tile_lighted[4] = 1;
+        // Wall 33 = emissive wall
+        wall_emissive[33] = 1;
+
+        // Place surface stone at (3, 7) (world_surface = 8)
+        states[3 * stride_y + 7] = 1u64 << 32;
+        types[3 * stride_y + 7] = 1;
+        // Place underground torch at (3, 10)
+        states[3 * stride_y + 10] = 1u64 << 32;
+        types[3 * stride_y + 10] = 4;
+        // Place underground deep water at (3, 12) (non-glowing, mask=Water)
+        liquids[(3 * stride_y + 12) * 2] = 200;
+        liquids[(3 * stride_y + 12) * 2 + 1] = 0;
+        // Place underground lava at (3, 13) (glowing -> fallback, mask=None)
+        liquids[(3 * stride_y + 13) * 2] = 200;
+        liquids[(3 * stride_y + 13) * 2 + 1] = 1;
+        // Place underground emissive wall at (3, 14) (fallback)
+        walls[3 * stride_y + 14] = 33;
+
+        let area_x = 0i32;
+        let area_y = 0i32;
+        let map_h = 18usize;
+        let mut out_colors = vec![-1.0f32; 6 * map_h * 3];
+        let mut out_mask = vec![99u8; 6 * map_h];
+        let mut fallback = vec![0u32; 128];
+
+        let params = TileLightScanParams {
+            tile_states: states.as_ptr(),
+            tile_types: types.as_ptr(),
+            wall_types: walls.as_ptr(),
+            liquids: liquids.as_ptr(),
+            bright_invis: bright_invis.as_ptr(),
+            tile_block_light: tile_block.as_ptr(),
+            tile_lighted: tile_lighted.as_ptr(),
+            tile_no_sunlight: tile_no_sun.as_ptr(),
+            allow_light_in_water: allow_water.as_ptr(),
+            wall_emissive: wall_emissive.as_ptr(),
+            out_colors: out_colors.as_mut_ptr(),
+            out_mask: out_mask.as_mut_ptr(),
+            tile_block_light_len: tile_block.len() as i32,
+            tile_lighted_len: tile_lighted.len() as i32,
+            tile_no_sunlight_len: tile_no_sun.len() as i32,
+            allow_light_in_water_len: allow_water.len() as i32,
+            wall_emissive_len: wall_emissive.len() as i32,
+            world_width: world_w as i32,
+            world_height: world_h as i32,
+            tile_stride_y: stride_y as i32,
+            area_x,
+            area_y,
+            start_x: 3,
+            end_x: 4,
+            area_top: 0,
+            area_bottom: 16,
+            map_height: map_h as i32,
+            world_surface: 8,
+            underworld_layer: 16,
+            sun_r: 0.9,
+            sun_g: 0.8,
+            sun_b: 0.7,
+            flags: TILE_LIGHT_FLAG_WALL_LIGHT_ZERO,
+        };
+
+        let fb_count = unsafe {
+            tml_perf_tile_light_scan_slice(&params, fallback.as_mut_ptr(), fallback.len() as i32)
+        };
+        // Only 3 tiles in column x=3 need fallback: (3,10) torch, (3,13) lava, (3,14) emissive wall.
+        assert_eq!(fb_count, 3);
+        let fb_coords: Vec<(i32, i32)> = fallback[..fb_count as usize]
+            .iter()
+            .map(|&v| ((v & 0xFFFF) as i32, (v >> 16) as i32))
+            .collect();
+        assert_eq!(fb_coords, vec![(3, 10), (3, 13), (3, 14)]);
+
+        let dst = |y: usize| 3 * map_h + y;
+        // (3, 0): out-of-world -> zero color, mask None
+        assert_eq!(out_mask[dst(0)], MASK_NONE);
+        assert_eq!(out_colors[dst(0) * 3], 0.0);
+        // (3, 2): pure open sky air -> sun color, mask None
+        assert_eq!(out_mask[dst(2)], MASK_NONE);
+        assert!((out_colors[dst(2) * 3] - 0.9).abs() < 1e-6);
+        assert!((out_colors[dst(2) * 3 + 1] - 0.8).abs() < 1e-6);
+        assert!((out_colors[dst(2) * 3 + 2] - 0.7).abs() < 1e-6);
+        // (3, 7): surface solid stone -> zero color, mask Solid
+        assert_eq!(out_mask[dst(7)], MASK_SOLID);
+        assert_eq!(out_colors[dst(7) * 3], 0.0);
+        // (3, 12): underground deep water -> zero color, mask Water
+        assert_eq!(out_mask[dst(12)], MASK_WATER);
+        assert_eq!(out_colors[dst(12) * 3], 0.0);
+        // (3, 13): underground lava -> mask None (lava does not attenuate like water)
+        assert_eq!(out_mask[dst(13)], MASK_NONE);
+    }
+
+    #[test]
+    fn copy_translate_vertex_ranges_matches_two_pass_result() {
+        let n = 10usize;
+        let mut src = vec![0u8; n * VERTEX_STRIDE_BYTES];
+        for i in 0..n {
+            let p = &mut src[i * VERTEX_STRIDE_BYTES..(i + 1) * VERTEX_STRIDE_BYTES];
+            p[0..4].copy_from_slice(&((i as f32) * 2.0).to_le_bytes());
+            p[4..8].copy_from_slice(&((i as f32) * -3.0).to_le_bytes());
+            p[8..12].copy_from_slice(&0.5f32.to_le_bytes());
+            p[12..16].copy_from_slice(&0xDEAD_BEEFu32.to_le_bytes());
+            p[16..20].copy_from_slice(&0.125f32.to_le_bytes());
+            p[20..24].copy_from_slice(&0.875f32.to_le_bytes());
+        }
+        let ranges = [
+            VertexTranslateRange { start: 2, end: 5, dx: 4.5, dy: -1.5 },
+            VertexTranslateRange { start: 7, end: 9, dx: -2.0, dy: 8.0 },
+        ];
+
+        let mut two_pass = src.clone();
+        unsafe {
+            tml_perf_translate_vertex_ranges_xy(
+                two_pass.as_mut_ptr(),
+                n as i32,
+                ranges.as_ptr(),
+                ranges.len() as i32,
+            );
+        }
+
+        let mut one_pass = vec![0u8; n * VERTEX_STRIDE_BYTES];
+        unsafe {
+            tml_perf_copy_translate_vertex_ranges_xy(
+                src.as_ptr(),
+                one_pass.as_mut_ptr(),
+                n as i32,
+                ranges.as_ptr(),
+                ranges.len() as i32,
+            );
+        }
+        assert_eq!(one_pass, two_pass);
     }
 }

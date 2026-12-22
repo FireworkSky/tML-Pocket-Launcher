@@ -17,6 +17,7 @@ import android.util.Log
 import android.view.Surface
 import androidx.core.content.ContextCompat
 import app.com.tmlpocket.R
+import app.com.tmlpocket.BuildConfig
 import app.com.tmlpocket.core.platform.loadNativeLibrary
 import app.com.tmlpocket.feature.game.GameCrashReports
 import app.com.tmlpocket.feature.launcher.protocol.LauncherStateWriter
@@ -111,6 +112,11 @@ internal object RustUiBridge {
     private fun iconResources(density: Float): List<IconResource> {
         val ico = (32f * density).toInt().coerceIn(48, 96)
         val logo = (48f * density).toInt().coerceIn(64, 144)
+        val tmodloaderIcon = if (BuildConfig.APPLICATION_ID.startsWith("app.com.tmlpocket.infertml")) {
+            R.drawable.launcher_tmodloader_infer
+        } else {
+            R.drawable.launcher_tmodloader
+        }
         return listOf(
             IconResource(0, R.drawable.launcher_home, true, ico),
             IconResource(1, R.drawable.launcher_game, true, ico),
@@ -131,7 +137,7 @@ internal object RustUiBridge {
             IconResource(16, R.drawable.launcher_reset, true, ico),
             IconResource(17, R.drawable.launcher_wallpaper, true, ico),
             IconResource(19, R.drawable.launcher_terraria, false, logo),
-            IconResource(20, R.drawable.launcher_tmodloader, false, logo),
+            IconResource(20, tmodloaderIcon, false, logo),
             IconResource(21, R.drawable.library_steam_brand, true, logo),
             IconResource(22, R.drawable.library_gog_brand, true, logo),
             IconResource(23, R.drawable.library_terraria_mobile, false, logo),

@@ -137,7 +137,7 @@ android {
                 "https://raw.githubusercontent.com/FireworkSky/tML-Pocket-Launcher/main/docs/branding/tml-pocket-launcher/current/pocket-launcher-192.png"
             }
         if (antutuCompat) applicationId = "com.antutu.ABenchMark"
-        else if (inferTester) applicationId = "app.com.tmlpocket.infer"
+        else if (inferTester) applicationId = "app.com.tmlpocket.infertml"
         manifestPlaceholders["launcherLabel"] = when {
             antutuCompat -> "@string/app_name_antutu"
             inferTester -> "@string/app_name_infer"
