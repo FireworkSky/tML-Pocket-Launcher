@@ -80,6 +80,29 @@ class SettingsTransferTest {
     }
 
     @Test
+    fun nonAdrenoCustomVulkanAllowsImportedDriverButFallsBackTurnipToSystem() {
+        val maliDevice = sampleDevice.copy(
+            customVulkanSupported = true,
+            bundledTurnipSupported = false,
+            installedVulkanDrivers = setOf("panvk-custom-1"),
+        )
+        val effects = EngineEffectsConfig.preset("mid").put("tier", "mid")
+        val turnipExport = SettingsTransfer.exportPreset(
+            samplePreferences().put("vulkanDriver", "turnip"), effects, mobilePerfEnabled = true,
+        )
+        val turnipPlan = SettingsTransfer.parseImport(turnipExport.json, maliDevice)
+        assertEquals("system", turnipPlan.preferencesPatch.optString("vulkanDriver"))
+        assertTrue("vulkan-driver-fallback" in turnipPlan.notes)
+
+        val panvkExport = SettingsTransfer.exportPreset(
+            samplePreferences().put("vulkanDriver", "panvk-custom-1"), effects, mobilePerfEnabled = true,
+        )
+        val panvkPlan = SettingsTransfer.parseImport(panvkExport.json, maliDevice)
+        assertEquals("panvk-custom-1", panvkPlan.preferencesPatch.optString("vulkanDriver"))
+        assertFalse("vulkan-driver-fallback" in panvkPlan.notes)
+    }
+
+    @Test
     fun recreatedExportUsesOriginalPresetOnce() {
         val effects = EngineEffectsConfig.preset("high").put("tier", "high")
         val preset = SettingsTransfer.exportPreset(samplePreferences(), effects, mobilePerfEnabled = true)
