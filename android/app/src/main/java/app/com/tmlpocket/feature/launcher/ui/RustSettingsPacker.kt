@@ -45,6 +45,7 @@ internal object RustSettingsPacker {
         SearchHit("Appearance", "Loading screen customization", "Custom loading music", "loading audio music progress orbit timer colors"),
         SearchHit("Performance and runtime", "Performance Profile", "Power saver, Balanced, High, Max, Ultra and Custom (CPU, ADPF, thermal and GC)", "performance profile cpu adpf thermal gc power saving balanced high max ultra custom fps battery heat"),
         SearchHit("Game Rendering", "Internal Rendering Resolution", "Adjust render resolution (25%–100% staged slider, 2400×1080, 1600×720, custom)", "resolution 1600x720 720p 1080p scale custom 25% 40% 55% 70% 85% 100% slider"),
+        SearchHit("Game Rendering", "Keep aspect ratio", "Center non-native custom resolutions (e.g. 800×600, 1280×720) with black bars instead of stretching", "aspect ratio letterbox pillarbox stretch fit 4:3 16:9 800x600 black bars"),
         SearchHit("Game Rendering", "Game frame rate cap", "Saved per instance and applied after restarting the game.", "fps cap frame rate 60 120 unlimited"),
         SearchHit("Game Rendering", "Unlock high refresh rate", "Request the highest display refresh rate supported", "refresh rate 90hz 120hz 120fps"),
         SearchHit("Game Rendering", "Rendering Mode", "OpenGL ES 3, SDL GPU Vulkan, or MobileGlues renderer plugins", "renderer fna3d sdl3 vulkan opengl gles mobileglues plugin"),
@@ -340,6 +341,15 @@ internal object RustSettingsPacker {
                 actionPrefix = "slider:res",
                 editAction = "res.custom",
                 presets = resPresets,
+            ),
+        )
+        val keepAspect = p.optBoolean("keepAspectRatio", false)
+        dispPanel.blocks.add(
+            BlockOut.ToggleRow(
+                ui.t("Keep aspect ratio (no stretch)"),
+                ui.t("Letterbox/pillarbox non-native custom resolutions (e.g. 800×600, 1280×720) with black bars instead of stretching. Inactive in percentage or Decoupled UI modes."),
+                keepAspect,
+                action = "pref.bool:keepAspectRatio=${if (keepAspect) 0 else 1}",
             ),
         )
         val decoupled = p.optBoolean("decoupledWorldScale", false)
