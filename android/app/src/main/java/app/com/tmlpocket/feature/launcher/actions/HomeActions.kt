@@ -34,6 +34,15 @@ internal fun handleHomeAction(action: String, ui: LauncherUi, rustCfg: RustSetti
         action == "runtime.dismissSetup" -> ui.dismissRuntimeSetup()
         action == "runtime.component:10" || action == "runtime.component:11" ->
             ui.startDotnetRuntimeDownload(action.substringAfter(':'), selectForGame = false)
+        action == "translation.view" -> {
+            if (rustCfg.translationPage == ui.page && rustCfg.translationLabel in setOf("Show original", "Show translation")) {
+                rustCfg.translationOriginal = !rustCfg.translationOriginal
+            }
+        }
+        action in setOf("translation.import", "translation.delete", "translation.on", "translation.off",
+            "translation.edit", "translation.clear", "translation.export") -> {
+            if (!rustCfg.translationBusy && rustCfg.translationAction.isEmpty()) rustCfg.translationAction = action
+        }
         action in setOf("settings.font", "settings.icon", "settings.loading") ->
             rustCfg.appearanceSheet = action.substringAfter('.')
         action == "runtime.download:10" -> ui.startDotnetRuntimeDownload("10")
