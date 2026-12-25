@@ -70,6 +70,7 @@ internal object RustSettingsPacker {
         SearchHit("Appearance", "Custom Background", "Solid color, custom tint, image, or local video background", "wallpaper background tint video image"),
         SearchHit("Appearance", "Game loading animation", "Custom loading animation (GIF / WebP / MP4)", "loading animation gif webp mp4"),
         SearchHit("Appearance", "Game loading background", "PNG / JPEG / GIF / WebP / MP4", "loading background wallpaper"),
+        SearchHit("Controls", "Offline translation", "Import translation package", "Automatic translation"),
         SearchHit("Controls", "Auto-hide touch controls (KBM)", "Auto-hide touch controls and use desktop hotbar with KBM", "kbm keyboard mouse auto hide hotbar"),
         SearchHit("Controls", "Hide system mouse pointer", "Hide the Android pointer when using a physical mouse or trackpad in-game, keeping Terraria's own pointer. Applies on the next game launch.", "kbm mouse cursor pointer Android hide trackpad"),
         SearchHit("Controls", "Mod Hotkey Wheel", "4-way touch wheel for Rage, Adrenaline, Dash, etc.", "hotkey wheel calamity rage adrenaline dash"),
@@ -1118,6 +1119,33 @@ internal object RustSettingsPacker {
     }
 
     private fun buildControlsAndPatches(ui: LauncherUi, cfg: RustSettingsState, out: MutableList<PanelOut>) {
+        val pack = cfg.translationPackage
+        val available = pack.installed && !cfg.translationBusy
+        val offline = PanelOut(title = ui.t("Offline translation"))
+        val status = when {
+            cfg.translationBusy -> "Processing…"
+            pack.installed -> "Imported"
+            else -> "Not imported"
+        }
+        offline.blocks.add(BlockOut.ActionRow(
+            ui.t("Translation package"), ui.t(status), buttons = listOf(
+                BtnOut(ui.t("Delete translation package"), "translation.delete", style = 3, enabled = available),
+                BtnOut(ui.t("Import translation package"), "translation.import", enabled = !cfg.translationBusy),
+            ),
+        ))
+        offline.blocks.add(BlockOut.ToggleRow(
+            ui.t("Automatic translation"), ui.t("Automatically translate into the current launcher language"),
+            pack.installed && pack.enabled, enabled = available,
+            action = if (pack.enabled) "translation.off" else "translation.on",
+        ))
+        if (pack.installed) {
+            offline.blocks.add(BlockOut.ActionRow(ui.t("Translation memory"), buttons = listOf(
+                BtnOut(ui.t("Correct a translation"), "translation.edit", enabled = available),
+                BtnOut(ui.t("Export corrections"), "translation.export", enabled = available),
+                BtnOut(ui.t("Clear translations"), "translation.clear", style = 3, enabled = available),
+            )))
+        }
+        out.add(offline)
         val prof = cfg.controlsProfile
         val ready = prof != null && !cfg.controlsSaving
         val panel = PanelOut(title = ui.t("Touch & Input"))

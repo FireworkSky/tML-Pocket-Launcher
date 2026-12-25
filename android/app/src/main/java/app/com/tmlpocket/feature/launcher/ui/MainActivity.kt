@@ -60,6 +60,7 @@ import app.com.tmlpocket.feature.game.GameHostActivity
 import app.com.tmlpocket.feature.game.GameLayoutEditor
 import app.com.tmlpocket.feature.installation.domain.MobileTerrariaChannel
 import app.com.tmlpocket.feature.installation.platform.GameStorage
+import app.com.tmlpocket.feature.launcher.InstalledModTranslator
 import app.com.tmlpocket.feature.launcher.LauncherController
 import app.com.tmlpocket.feature.launcher.LauncherDiagnostics
 import app.com.tmlpocket.feature.launcher.LoadingArtwork
@@ -141,6 +142,7 @@ class MainActivity : ComponentActivity() {
     private var pendingCrash by mutableStateOf<GameCrashReports.Report?>(null)
     private var noticeAccepted by mutableStateOf(false)
     private var rustOwnsScreen by mutableStateOf(false)
+    private var modTranslations by mutableStateOf(TranslationResult())
     private var rustView: RustLauncherView? = null
     private var composeView: ComposeView? = null
     private lateinit var rustLib: RustLibraryState
@@ -294,7 +296,21 @@ class MainActivity : ComponentActivity() {
             root.addView(rv, lp)
         }
         val cv = ComposeView(this).apply {
-            setContent { LauncherApp(ui, noticeAccepted, pendingCrash, rustOwnsScreen, rustLib, rustCfg, rustStore) }
+            setContent {
+                val translations = if (rustOwnsScreen && noticeAccepted && !ui.runtimeDownloadScreenVisible &&
+                    !rustCfg.updateDownloadActive && rustCfg.translationPackage.activeFor(ui.language)) {
+                    rememberRustPageTranslations(ui, rustLib, rustStore, rustCfg.translationPackage.workshopTitles)
+                } else TranslationResult()
+                val page = ui.page
+                val original = rustCfg.translationPage == page && rustCfg.translationOriginal && rustCfg.translationPackage.enabled
+                androidx.compose.runtime.SideEffect {
+                    if (rustCfg.translationPage != page || !rustCfg.translationPackage.enabled) rustCfg.translationOriginal = false
+                    rustCfg.translationPage = page
+                    rustCfg.translationLabel = translations.label(original)
+                    modTranslations = if (original) TranslationResult() else translations
+                }
+                LauncherApp(ui, noticeAccepted, pendingCrash, rustOwnsScreen, rustLib, rustCfg, rustStore)
+            }
         }
         composeView = cv
         root.addView(cv, lp)
@@ -456,6 +472,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onResume() {
+        InstalledModTranslator.get(this).setForeground(true)
         super.onResume()
         enterImmersiveMode()
         rustView?.renderState?.resumed = true
@@ -484,6 +501,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        InstalledModTranslator.get(this).setForeground(false)
         rustView?.renderState?.resumed = false
         if (::rustStore.isInitialized) {
             if (activeSearchKey.startsWith("steam.")) closeInlineSearch()
@@ -599,6 +617,7 @@ class MainActivity : ComponentActivity() {
                         activeDownloadsCount = ui.activeStoreDownloadCount,
                         localModal = ui.rustLocalModal,
                         activeSearchKey = activeSearchKey,
+                        translations = if (rustCfg.translationPackage.activeFor(ui.language)) modTranslations else TranslationResult(),
                     )
                 } else {
                     null
@@ -1643,6 +1662,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun resumeLauncher() {
+        InstalledModTranslator.get(this).setPlaying(false)
         if (!ui.state.has("appVersion") && !ui.state.optBoolean("busy")) ui.action("state")
         controller.launcherResumed()
         controller.resumeStores()
@@ -1998,6 +2018,8 @@ class MainActivity : ComponentActivity() {
                     ui.launchModsDir = modsDir
                     val musicStartMs = launchMusicPlayer?.currentPositionMs() ?: 0
                     stopLaunchMusicNow()
+                    val translator = InstalledModTranslator.get(this)
+                    translator.setPlaying(true)
                     try {
                         startActivity(
                             Intent(this, GameActivity::class.java)
@@ -2017,6 +2039,7 @@ class MainActivity : ComponentActivity() {
                             ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle(),
                         )
                     } catch (failure: RuntimeException) {
+                        translator.setPlaying(false)
                         stopLaunchMusicNow()
                         GameCrashReports.failed(applicationContext, crashSession, failure)
                         throw failure
@@ -2054,7 +2077,14 @@ class MainActivity : ComponentActivity() {
                         val task = requireNotNull(getSystemService(ActivityManager::class.java)).appTasks
                             .firstOrNull { it.taskInfo?.id == rejoin.getInt("task") }
                         checkNotNull(task) { "The game has exited. Try again." }
-                        task.startActivity(this@MainActivity, game, ActivityOptions.makeCustomAnimation(this@MainActivity, 0, 0).toBundle())
+                        val translator = InstalledModTranslator.get(this@MainActivity)
+                        translator.setPlaying(true)
+                        try {
+                            task.startActivity(this@MainActivity, game, ActivityOptions.makeCustomAnimation(this@MainActivity, 0, 0).toBundle())
+                        } catch (failure: RuntimeException) {
+                            translator.setPlaying(false)
+                            throw failure
+                        }
                         returningFromGame = true
                         controller.gameHandedOff()
                         JSONObject().put("handedOff", true)

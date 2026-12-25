@@ -1,0 +1,80 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; connect-src 'self' blob:; worker-src blob:">
+<script>
+"use strict";
+const pair = {from: "en", to: "zh"};
+let worker, resolveCall, rejectCall, nextId = 0, ready;
+let result = null;
+
+async function localFile(path) {
+    const response = await fetch("/" + path);
+    if (!response.ok) throw Error("Missing model resource");
+    return response;
+}
+
+function call(name, args, buffers = []) {
+    return new Promise((resolve, reject) => {
+        resolveCall = resolve;
+        rejectCall = reject;
+        worker.postMessage({id: ++nextId, name, args}, buffers);
+    });
+}
+
+async function initialize() {
+    const wasm = URL.createObjectURL(await (await localFile("engine/bergamot-translator-worker.wasm")).blob());
+    const glue = URL.createObjectURL(await (await localFile("engine/bergamot-translator-worker.js")).blob());
+    const source = await (await localFile("engine/translator-worker.js")).text();
+    // Blob workers have no relative base URL. Resolve the two pinned engine resources explicitly.
+    const code = source.replace("new URL('./bergamot-translator-worker.wasm', self.location)", JSON.stringify(wasm))
+        .replace("self.importScripts('bergamot-translator-worker.js')", "self.importScripts(" + JSON.stringify(glue) + ")");
+    worker = new Worker(URL.createObjectURL(new Blob([code], {type: "text/javascript"})));
+    worker.onmessage = ({data}) => {
+        if (data.id !== nextId) return;
+        if (data.error) rejectCall(Error("Model operation failed"));
+        else resolveCall(data.result);
+    };
+    worker.onerror = () => rejectCall(Error("Model worker failed"));
+    await call("initialize", [{cacheSize: 2048}]);
+    const directory = "models/Mozilla-v2.2/";
+    const buffers = await Promise.all(["model.enzh.intgemm.alphas.bin", "lex.50.50.enzh.s2t.bin",
+        "srcvocab.enzh.spm", "trgvocab.enzh.spm"].map(async name =>
+            (await localFile(directory + name)).arrayBuffer()));
+    await call("loadTranslationModel", [pair, {model: buffers[0], shortlist: buffers[1], vocabs: buffers.slice(2)}], buffers);
+}
+
+let pipeline;
+async function loadPolicy() {
+    await new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = '/engine/offline.js';
+        script.onload = resolve;
+        script.onerror = reject;
+        document.head.appendChild(script);
+    });
+    return loadOfflinePipeline(localFile);
+}
+async function infer(strings) {
+    ready ||= initialize();
+    await ready;
+    const texts = strings.map(text => ({text, html: false, qualityScores: false}));
+    const items = await call('translate', [{models: [pair], texts}]);
+    return items.map(item => item.target.text);
+}
+window.submitBatch = async (id, strings, scope, packaged) => {
+    try {
+        result = null;
+        const run = packaged ? await (pipeline ||= loadPolicy()) : infer;
+        const values = await run(strings, scope, infer, preview => { result = {id, preview}; });
+        result = {id, values};
+    } catch (error) {
+        result = {id, error: true};
+    }
+};
+window.takeBatch = id => {
+    if (!result || result.id !== id) return null;
+    const response = result;
+    result = null;
+    return response;
+};
+</script>

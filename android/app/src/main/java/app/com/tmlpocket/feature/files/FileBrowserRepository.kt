@@ -182,6 +182,7 @@ internal class FileBrowserRepository(private val roots: List<BrowserRoot>) {
                 "terraria",
                 "terraria-steam",
                 "texture",
+                "translation",
                 "vulkan-driver",
                 "backup-export",
                 "tml" -> setOf("zip")

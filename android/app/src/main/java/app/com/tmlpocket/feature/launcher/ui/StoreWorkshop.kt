@@ -229,8 +229,9 @@ internal fun StoreWorkshopDownload(
                 Column {
                     if (failed.isNotBlank()) Text(ui.t(failed))
                     else {
-                        Text(ui.t("{name} lists the following workshop dependencies.").replace("{name}", title))
-                        dependencies.forEach { Text(it.title) }
+                        val translations = rememberModTranslations(ui, (listOf(title) + dependencies.map { it.title }).distinct())
+                        Text(ui.t("{name} lists the following workshop dependencies.").replace("{name}", translations[title] ?: title))
+                        dependencies.forEach { Text(translations[it.title] ?: it.title) }
                     }
                 }
             },

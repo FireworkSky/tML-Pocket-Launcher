@@ -1,6 +1,8 @@
 package app.com.tmlpocket.feature.launcher.ui
 
 import android.content.Intent
+import app.com.tmlpocket.feature.launcher.InstalledModTranslator
+import app.com.tmlpocket.feature.mods.TranslationScope
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -211,9 +213,47 @@ internal fun ModDetailSheet(
     val rawTitle = detail?.optString("title")?.takeIf { it.isNotBlank() }
         ?: localMod?.optString("title")?.takeIf { it.isNotBlank() }
         ?: localId.ifBlank { workshopId }
-    val title = stripTerrariaAndBbCode(rawTitle).ifBlank { localId.ifBlank { workshopId } }
-    val richTitle = remember(rawTitle, darkSurface, colors.primary) {
-        formatTerrariaRichText(rawTitle, darkSurface = darkSurface, accentColor = colors.primary)
+    val description = detail?.optString("fullDescription")?.takeIf { it.isNotBlank() }
+        ?: detail?.optString("description")?.takeIf { it.isNotBlank() }
+        ?: localMod?.optString("description").orEmpty()
+    val translationState by InstalledModTranslator.get(context).state.collectAsState()
+    val translatingEnabled = translationState.activeFor(ui.language) && !ui.launching && !ui.state.optBoolean("gameRunning")
+    var original by rememberSaveable(workshopId, localId, translatingEnabled) { mutableStateOf(false) }
+    var configResult by remember(workshopId, localId, activeTab) { mutableStateOf(TranslationResult()) }
+    val translationScope = TranslationScope(activeTab, localId.ifBlank {
+        detail?.optJSONArray("tags").storeStrings().firstOrNull { it.startsWith("name:", true) }
+            ?.substringAfter(':').orEmpty()
+    }, workshopId)
+    // Keep title corrections separate even when the description contains exactly the same text.
+    val title = remember(rawTitle) { stripTerrariaAndBbCode(rawTitle) }.ifBlank { localId.ifBlank { workshopId } }
+    val correctedTitle = if (translatingEnabled) translationState.workshopTitles[workshopId] else null
+    val titleResult = if (correctedTitle == null) {
+        rememberTranslationResult(ui, listOf(rawTitle), translationScope.copy(scene = "title"))
+    } else TranslationResult(titles = mapOf(workshopId to correctedTitle))
+    val translatedTitle = titleResult.title(workshopId, rawTitle)
+    val result = rememberTranslationResult(ui, buildList {
+        when (activeTab) {
+            "overview" -> {
+                add(description)
+                val features = detail?.optJSONArray("features").storeStrings()
+                addAll(features.ifEmpty { detail?.optJSONArray("tags").storeStrings().take(5) }.take(6))
+                add(detail?.optString("modSide").orEmpty())
+                localMod?.optJSONArray("dependencies").objects().forEach { add(it.optString("title")) }
+            }
+            "changes" -> changes.forEach { add(it.optString("description")) }
+            "comments" -> comments.forEach { add(it.optString("text")) }
+            else -> Unit
+        }
+    }.filter(String::isNotBlank).distinct(), translationScope)
+    val translations = result.display(original)
+    val displayTitle = if (original || !translatingEnabled) rawTitle else translatedTitle
+    val header = detailTranslationControls(
+        enabled = translatingEnabled, workshop = hasWorkshop, overview = activeTab == "overview",
+        original = original, title = titleResult, body = result, config = configResult,
+    )
+    var editing by remember(workshopId, activeTab, translatingEnabled) { mutableStateOf(false) }
+    val richTitle = remember(displayTitle, darkSurface, colors.primary) {
+        formatTerrariaRichText(displayTitle, darkSurface = darkSurface, accentColor = colors.primary)
     }
     val author = localMod?.optString("author")?.takeIf { it.isNotBlank() }
         ?: detail?.optString("author")?.takeIf { it.isNotBlank() }
@@ -262,7 +302,24 @@ internal fun ModDetailSheet(
     LauncherPopup(onClose, LauncherPopupKind.WideModal) {
         BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
             val portrait = maxWidth < 560.dp
-            val showHeaderSteam = maxWidth >= 700.dp
+            val showHeaderSteam = maxWidth >= 700.dp || header.showCorrection
+            val separateActions = portrait || (header.showCorrection && maxWidth < 700.dp)
+            val actions: @Composable () -> Unit = {
+                tabs.forEach { (id, label) ->
+                    DetailTabButton(label, activeTab == id, btnShape) { activeTab = id }
+                }
+                if (hasWorkshop && showHeaderSteam) {
+                    DetailTabButton("Steam ↗", false, btnShape) {
+                        ui.open("https://steamcommunity.com/sharedfiles/filedetails/?id=$workshopId")
+                    }
+                }
+                if (header.showCorrection) {
+                    DetailTabButton(ui.t("Correct a translation"), false, btnShape, enabled = !detailLoading) { editing = true }
+                }
+                if (header.viewLabel.isNotEmpty()) {
+                    DetailTabButton(ui.t(header.viewLabel), false, btnShape, enabled = header.canToggle) { original = !original }
+                }
+            }
             Column(Modifier.fillMaxSize()) {
                 // Wide Split-Modal Header: Icon + Badge/Title/Subtitle on left, inline Tabs + Steam + Close on landscape
                 Column(
@@ -326,27 +383,24 @@ internal fun ModDetailSheet(
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (!portrait) {
-                                tabs.forEach { (id, label) ->
-                                    DetailTabButton(label, activeTab == id, btnShape) { activeTab = id }
-                                }
-                                if (hasWorkshop && showHeaderSteam) {
-                                    DetailTabButton("Steam ↗", false, btnShape) {
-                                        ui.open("https://steamcommunity.com/sharedfiles/filedetails/?id=$workshopId")
-                                    }
-                                }
-                            }
+                            if (!separateActions) actions()
                             PackButton("×", accessibility = ui.t("Close"), click = onClose)
                         }
                     }
-                    if (portrait) {
+                    if (separateActions) {
                         Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            tabs.forEach { (id, label) ->
-                                DetailTabButton(label, activeTab == id, btnShape) { activeTab = id }
-                            }
+                            Modifier.align(Alignment.End).horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) { actions() }
+                    }
+                    if (header.showCorrection && editing) {
+                        key(translationScope, title, description) {
+                            WorkshopTranslationEditor(
+                                ui, translationScope, title, stripTerrariaAndBbCode(translatedTitle), description,
+                                onClose = { editing = false },
+                                onSaved = { editing = false; original = false },
+                            )
                         }
                     }
                 }
@@ -357,7 +411,7 @@ internal fun ModDetailSheet(
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (activeTab) {
                         "config" -> {
-                            if (isInstalled) ModConfigEditorTab(ui, localId, title)
+                            if (isInstalled) ModConfigEditorTab(ui, localId, stripTerrariaAndBbCode(displayTitle), original) { configResult = it }
                         }
                         "changes" -> {
                             Column(
@@ -396,8 +450,8 @@ internal fun ModDetailSheet(
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = colors.primary,
                                             )
-                                            val formattedChange = remember(ch.optString("description"), darkSurface, colors.primary) {
-                                                formatTerrariaRichText(ch.optString("description"), darkSurface = darkSurface, accentColor = colors.primary)
+                                            val formattedChange = remember(ch.optString("description"), translations, darkSurface, colors.primary) {
+                                                formatTerrariaRichText(translations[ch.optString("description")] ?: ch.optString("description"), darkSurface = darkSurface, accentColor = colors.primary)
                                             }
                                             if (formattedChange.text.isNotBlank()) {
                                                 Text(
@@ -490,8 +544,8 @@ internal fun ModDetailSheet(
                                                         }
                                                         Text(cm.optString("timestamp"), fontSize = 10.sp, color = colors.onSurfaceVariant)
                                                     }
-                                                    val formattedComment = remember(cm.optString("text"), darkSurface, colors.primary) {
-                                                        formatTerrariaRichText(cm.optString("text"), darkSurface = darkSurface, accentColor = colors.primary)
+                                                    val formattedComment = remember(cm.optString("text"), translations, darkSurface, colors.primary) {
+                                                        formatTerrariaRichText(translations[cm.optString("text")] ?: cm.optString("text"), darkSurface = darkSurface, accentColor = colors.primary)
                                                     }
                                                     Text(formattedComment, fontSize = 12.sp, lineHeight = 17.sp)
                                                 }
@@ -758,21 +812,25 @@ internal fun ModDetailSheet(
                                         Text(detailError, fontSize = 12.sp, color = colors.error)
                                     }
 
-                                    // Formatted Description
-                                    val rawDesc = detail?.optString("fullDescription")?.takeIf { it.isNotBlank() }
-                                        ?: detail?.optString("description")?.takeIf { it.isNotBlank() }
-                                        ?: localMod?.optString("description").orEmpty()
+                                    val rawDesc = translations[description] ?: description
                                     val formattedDesc = remember(rawDesc, darkSurface, colors.primary) {
-                                        val parsed = formatTerrariaRichText(rawDesc, darkSurface = darkSurface, accentColor = colors.primary)
-                                        if (parsed.length > 4000) parsed.subSequence(0, 4000) else parsed
+                                        formatTerrariaRichText(rawDesc, darkSurface = darkSurface, accentColor = colors.primary)
                                     }
+                                    var expanded by remember(workshopId, description) { mutableStateOf(false) }
+                                    val truncated = !expanded && formattedDesc.length > 4000
                                     Text(
-                                        formattedDesc.takeIf { it.text.isNotBlank() }
-                                            ?: androidx.compose.ui.text.AnnotatedString(ui.t("No mod description available.")),
+                                        when {
+                                            formattedDesc.text.isBlank() -> androidx.compose.ui.text.AnnotatedString(ui.t("No mod description available."))
+                                            truncated -> formattedDesc.subSequence(0, if (formattedDesc[3999].isHighSurrogate()) 3999 else 4000)
+                                            else -> formattedDesc
+                                        },
                                         fontSize = 12.sp,
                                         color = colors.onSurface,
                                         lineHeight = 18.sp,
                                     )
+                                    if (truncated) {
+                                        TextButton(onClick = { expanded = true }) { Text(ui.t("Show full description")) }
+                                    }
 
                                     // Feature #tag chips matching the approved design
                                     val tagChips = remember(detail, localMod) {
@@ -790,7 +848,7 @@ internal fun ModDetailSheet(
                                         ) {
                                             tagChips.forEach { chip ->
                                                 Text(
-                                                    chip,
+                                                    if (chip.startsWith("#")) "#" + (translations[chip.drop(1)] ?: chip.drop(1)) else translations[chip] ?: chip,
                                                     Modifier
                                                         .background(colors.primaryContainer.copy(alpha = 0.65f), shape)
                                                         .border(1.dp, colors.primary.copy(alpha = 0.35f), shape)
@@ -816,7 +874,7 @@ internal fun ModDetailSheet(
                                             val info = detail!!
                                             MetaRow(ui.t("Subscribers"), formatCompactCount(info.optLong("subscriptions")))
                                             val modSide = info.optString("modSide").ifBlank { "—" }
-                                            MetaRow(ui.t("Mod Side"), modSide)
+                                            MetaRow(ui.t("Mod Side"), translations[modSide] ?: modSide)
                                             val tmlVers = info.optJSONArray("tmlVersions").storeStrings()
                                             if (tmlVers.isNotEmpty()) MetaRow("tModLoader", tmlVers.joinToString(", "))
                                             val langs = info.optJSONArray("languages").storeStrings()
@@ -863,7 +921,7 @@ internal fun ModDetailSheet(
                                             HorizontalDivider(color = colors.outline)
                                             Text(ui.t("Required Mods"), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                             localDeps.forEach { dep ->
-                                                val depTitle = stripTerrariaAndBbCode(dep.optString("title", dep.optString("name"))).ifBlank { dep.optString("name") }
+                                                val depTitle = stripTerrariaAndBbCode(translations[dep.optString("title")] ?: dep.optString("title", dep.optString("name"))).ifBlank { dep.optString("name") }
                                                 Text(
                                                     "• $depTitle (${dep.optString("status")})",
                                                     fontSize = 11.sp,
@@ -1023,6 +1081,7 @@ private fun DetailTabButton(
     label: String,
     active: Boolean,
     shape: androidx.compose.ui.graphics.Shape,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -1032,7 +1091,7 @@ private fun DetailTabButton(
             .clip(shape)
             .background(if (active) colors.primaryContainer else colors.surfaceVariant.copy(alpha = 0.4f))
             .border(1.dp, if (active) colors.primary else colors.outline, shape)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 5.dp),
         fontSize = 11.sp,
         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,

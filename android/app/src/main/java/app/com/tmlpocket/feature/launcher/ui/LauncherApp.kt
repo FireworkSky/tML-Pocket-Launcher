@@ -54,6 +54,7 @@ internal fun LauncherApp(
     store: RustStoreState? = null,
 ) {
     LauncherTheme(ui.preferences, ui.launcherFontVersion) {
+        if (cfg != null) TranslationPackageHost(ui, cfg)
         val hasTransientOverlay = ui.rustOverlayCustomize ||
             lib?.hasComposeOverlay == true ||
             cfg?.hasComposeOverlay == true ||

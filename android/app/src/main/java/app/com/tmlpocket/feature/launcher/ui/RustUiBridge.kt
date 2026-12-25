@@ -362,6 +362,7 @@ internal object RustUiBridge {
         activeDownloadsCount: Int,
         localModal: String?,
         activeSearchKey: String = "",
+        translations: TranslationResult = TranslationResult(),
     ): ByteArray {
         val state = ui.state
         val prefs = ui.preferences
@@ -584,6 +585,9 @@ internal object RustUiBridge {
             )
             else -> emptyList()
         }
+        val translationTab = if (cfg.translationPage == page && cfg.translationLabel.isNotBlank() && cfg.translationPackage.activeFor(ui.language)) {
+            listOf(Triple("translation.view", ui.t(cfg.translationLabel), false))
+        } else emptyList()
         val topImportLabel = if (page in setOf("manage", "textures", "players", "worlds")) ui.t("Import") else ""
         val returnToGameLabel = if (ui.returnToGame != null) ui.t("Return to game") else ""
 
@@ -594,8 +598,8 @@ internal object RustUiBridge {
         w.str(pageTitle)
         w.bool(canGoBack)
         w.u8(railIndexFor(page))
-        w.u8(topTabs.size)
-        for ((act, lbl, sel) in topTabs) {
+        w.u8(topTabs.size + translationTab.size)
+        for ((act, lbl, sel) in topTabs + translationTab) {
             w.str(act)
             w.str(lbl)
             w.bool(sel)
@@ -653,10 +657,10 @@ internal object RustUiBridge {
             3 -> packCatalog(w, ui, lib, canCollapse = false)
             4 -> packInstalledVersions(w, ui, lib)
             5 -> packInstances(w, ui)
-            6 -> packMods(w, ui, lib)
+            6 -> packMods(w, ui, lib, translations)
             7 -> packPacks(w, ui, lib)
             8, 9 -> packSaves(w, ui, lib, context, isPlayer = screenMode == 8)
-            10 -> packTextures(w, ui, lib)
+            10 -> packTextures(w, ui, lib, translations.values)
             11 -> packBackups(w, ui, lib)
             12 -> packFiles(w, ui)
             13 -> packPatches(w, ui, lib)
@@ -666,8 +670,8 @@ internal object RustUiBridge {
             16 -> RustSettingsPacker.packLogs(w, ui, cfg)
             17 -> RustSettingsPacker.packActivity(w, ui, cfg)
             18 -> RustSettingsPacker.packNews(w, ui, cfg)
-            19 -> RustStorePacker.packWorkshop(w, ui, store)
-            20 -> RustStorePacker.packDownloads(w, ui)
+            19 -> RustStorePacker.packWorkshop(w, ui, store, translations)
+            20 -> RustStorePacker.packDownloads(w, ui, translations)
             21 -> RustStorePacker.packModProjects(w, context, ui, store)
             22 -> RustStorePacker.packNotice(w, ui, store)
             23 -> RustStorePacker.packSteam(w, ui, store, context.resources.configuration.screenWidthDp)
@@ -1035,16 +1039,12 @@ internal object RustUiBridge {
         }
     }
 
-    private fun packMods(w: LauncherStateWriter, ui: LauncherUi, lib: RustLibraryState) {
+    internal fun visibleMods(ui: LauncherUi, lib: RustLibraryState): List<JSONObject> {
         val mods = ui.state.optJSONArray("mods").objects()
-        val ready = !ui.state.optBoolean("busy")
-        val manageable = mods.filter { !it.optBoolean("builtin") && it.libraryString("error").isEmpty() }
         val matches = lib.modsMatches
-        val updateCount = mods.count { matches[it.optString("id")]?.optBoolean("update") == true }
-        val installCount = lib.pendingModUpdates(ui).size
         val terms = lib.modsQuery.trim().lowercase().split(Regex("\\s+")).filter(String::isNotBlank)
 
-        val sorted = mods.filter { mod ->
+        return mods.filter { mod ->
             val id = mod.optString("id")
             val fOk = when (lib.modsFilter) {
                 "on" -> mod.optBoolean("enabled")
@@ -1070,6 +1070,16 @@ internal object RustUiBridge {
                 stripTerrariaAndBbCode(it.optString("title")).ifBlank { it.optString("id") }
             },
         )
+    }
+
+    private fun packMods(w: LauncherStateWriter, ui: LauncherUi, lib: RustLibraryState, translations: TranslationResult) {
+        val mods = ui.state.optJSONArray("mods").objects()
+        val ready = !ui.state.optBoolean("busy")
+        val manageable = mods.filter { !it.optBoolean("builtin") && it.libraryString("error").isEmpty() }
+        val matches = lib.modsMatches
+        val updateCount = mods.count { matches[it.optString("id")]?.optBoolean("update") == true }
+        val installCount = lib.pendingModUpdates(ui).size
+        val sorted = visibleMods(ui, lib)
 
         val sortLabel = when (lib.modsSort) {
             "enabled" -> ui.t("Enabled first")
@@ -1133,7 +1143,7 @@ internal object RustUiBridge {
             val updBadge = if (match?.optBoolean("update") == true && modUpdateTarget(mod, match, title) != null) "↑ ${match.optString("version")}" else ""
 
             w.str(id)
-            w.str(title)
+            w.str(translations.titles[mod.workshopTitleId(lib)] ?: translations.values[mod.optString("title")]?.let(::stripTerrariaAndBbCode) ?: title)
             w.str(meta)
             w.str(librarySize(mod.optLong("size")))
             w.str(updBadge)
@@ -1299,12 +1309,16 @@ internal object RustUiBridge {
         }
     }
 
-    private fun packTextures(w: LauncherStateWriter, ui: LauncherUi, lib: RustLibraryState) {
-        val ready = !lib.texturesLoading && !ui.state.optBoolean("busy")
+    internal fun visibleTextures(lib: RustLibraryState): List<JSONObject> {
         val q = lib.texturesQuery.trim()
-        val visible = lib.texturesEntries.filter { entry ->
+        return lib.texturesEntries.filter { entry ->
             q.isEmpty() || listOf("title", "author", "file").any { entry.optString(it).contains(q, true) }
         }
+    }
+
+    private fun packTextures(w: LauncherStateWriter, ui: LauncherUi, lib: RustLibraryState, translations: Map<String, String>) {
+        val ready = !lib.texturesLoading && !ui.state.optBoolean("busy")
+        val visible = visibleTextures(lib)
         w.bool(ready)
         w.bool(lib.texturesLoading)
         w.str(lib.texturesQuery)
@@ -1326,9 +1340,9 @@ internal object RustUiBridge {
             val file = entry.optString("file")
             val summary = listOf(entry.libraryString("author"), entry.libraryString("version"), librarySize(entry.optLong("size", -1)))
                 .filter(String::isNotBlank).joinToString(" · ")
-            val desc = entry.libraryString("description").ifEmpty { ui.t("No description available") } + "\n\n$file"
+            val desc = (translations[entry.libraryString("description")] ?: entry.libraryString("description")).ifEmpty { ui.t("No description available") } + "\n\n$file"
             w.str(file)
-            w.str(entry.optString("title").ifBlank { file })
+            w.str(translations[entry.optString("title")] ?: entry.optString("title").ifBlank { file })
             w.str(summary)
             w.str(desc)
             w.bool(entry.optBoolean("archived"))

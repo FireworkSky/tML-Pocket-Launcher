@@ -60,6 +60,46 @@ class LauncherStringsLocaleTest {
     }
 
     @Test
+    fun translationExtensionControlsAreLocalized() {
+        val strings = LauncherCatalog(catalog)
+        for (key in listOf(
+            "Translation memory",
+            "Correct a translation",
+            "Mod name", "Mod description", "No editable passages",
+            "Only the translated name of this Workshop item will change. Keep all numbers.",
+            "Remove the name correction?",
+            "Select an original passage",
+            "Applies only to matching text in this Workshop overview. Keep all numbers and symbols.",
+            "Reset correction",
+            "Remove this passage's correction?",
+            "Could not update this correction. Try again.",
+            "Show full description",
+            "Save",
+            "Export corrections",
+            "Clear translations",
+            "Corrections exported",
+            "No saved corrections",
+            "Exact text on all pages. Leave the translation blank to remove a correction.",
+            "Original English",
+            "Chinese translation",
+            "Check the English text, numbers and formatting.",
+            "Clear cached translations? Your corrections will be kept.",
+            "Offline translation", "Translation package", "Automatic translation", "Not imported", "Imported",
+            "Delete translation package", "Import translation package", "Translation package imported",
+            "Automatically translate into the current launcher language", "Translating…", "Show translation", "Show original",
+            "Translation package unavailable", "Remove installed translation package?", "Translation package · ZIP",
+            "Could not import the translation package. Check the ZIP file and try again.",
+            "Choose files", "Search current folder", "Sort files", "Storage location", "Root folder",
+            "No supported files in this folder", "Grant file access", "Processing…", "Import", "Delete", "Cancel",
+        )) {
+            assertEquals(key, strings.translate("en", key))
+            for (locale in listOf("zh-CN", "ru", "es", "pt")) {
+                assertTrue("$locale: $key", strings.translate(locale, key) != key)
+            }
+        }
+    }
+
+    @Test
     fun sharedStorageNoticesAreTranslated() {
         val strings = LauncherCatalog(catalog)
         for (notice in listOf(
