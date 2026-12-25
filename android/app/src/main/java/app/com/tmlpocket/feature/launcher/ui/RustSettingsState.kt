@@ -41,6 +41,12 @@ internal class RustSettingsState(
 
     // ---- Settings Workspace local state ----
     var settingsQuery by mutableStateOf("")
+    var translationPackage by mutableStateOf(app.com.tmlpocket.feature.launcher.TranslationState())
+    var translationBusy by mutableStateOf(false)
+    var translationAction by mutableStateOf("")
+    var translationPage by mutableStateOf("")
+    var translationLabel by mutableStateOf("")
+    var translationOriginal by mutableStateOf(false)
     var perfDetailsExpanded by mutableStateOf(false)
     var perfCustomExpanded by mutableStateOf(false)
     var engineEffectsExpanded by mutableStateOf(false)
@@ -171,9 +177,10 @@ internal class RustSettingsState(
     var overlayControlNew by mutableStateOf(false)
     var overlayControlFileMode by mutableStateOf<String?>(null) // "import" | "export"
     var overlayNotice by mutableStateOf(false)
+    var overlayTranslation by mutableStateOf(false)
 
     val hasComposeOverlay: Boolean
-        get() = appearanceSheet != null || overlayRendererPlugins ||
+        get() = overlayTranslation || appearanceSheet != null || overlayRendererPlugins ||
             overlayCustomResolution ||
             overlaySpritesheetBg != null ||
             overlayTintDialog ||
