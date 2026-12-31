@@ -397,6 +397,7 @@ add_library(main SHARED
     src/discord_presence.cpp
     src/jni_entry.cpp
     src/launch_verify_jni.cpp
+    src/store_ipc_jni.cpp
     src/tmod_jni.cpp
     src/logger.cpp
     src/vorbis_shim.c

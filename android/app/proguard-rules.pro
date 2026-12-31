@@ -22,6 +22,12 @@
 # App JNI bridges & native progress callback
 -keep class app.com.tmlpocket.core.platform.AndroidBridge { *; }
 -keep class app.com.tmlpocket.core.platform.NativeCoreClr { *; }
+-keep class app.com.tmlpocket.core.platform.NativeStoreIpc { *; }
+-keep interface app.com.tmlpocket.core.platform.NativeStoreIpc$Callbacks { *; }
+-keep class * implements app.com.tmlpocket.core.platform.NativeStoreIpc$Callbacks {
+    boolean cancelled();
+    void progress(java.lang.String, int);
+}
 -keep class app.com.tmlpocket.feature.game.DiscordPresence { *; }
 -keep class app.com.tmlpocket.feature.game.InlineControlName { *; }
 -keep class app.com.tmlpocket.feature.installation.MobileTerrariaConverter { *; }
