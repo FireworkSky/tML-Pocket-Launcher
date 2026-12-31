@@ -20,7 +20,6 @@ import app.com.tmlpocket.R
 import app.com.tmlpocket.core.platform.loadNativeLibrary
 import app.com.tmlpocket.feature.game.GameCrashReports
 import app.com.tmlpocket.feature.launcher.protocol.LauncherStateWriter
-import app.com.tmlpocket.feature.patches.PatchRepository
 import app.com.tmlpocket.feature.settings.LauncherAppIcon
 import app.com.tmlpocket.feature.settings.launcherThemeMode
 import app.com.tmlpocket.feature.settings.launcherThemeStyle
@@ -1355,22 +1354,33 @@ internal object RustUiBridge {
 
     internal fun packPatches(w: LauncherStateWriter, ui: LauncherUi, lib: RustLibraryState) {
         val patches = ui.state.optJSONArray("patches").objects()
-        val mods = ui.state.optJSONArray("mods") ?: JSONArray()
-        val modCount = patches.count { it.optString("scope") == "mod" }
-        val visible = patches.filter { it.optString("scope", "game") == ui.patchScope }
-            .sortedWith(compareBy({ it.optString("scope") == "mod" && !PatchRepository.matchesMod(it, mods) }, { it.optString("targetMod") }))
+        val mods = ui.state.optJSONArray("mods").objects()
 
         w.u8(if (ui.patchScope == "mod") 1 else 0)
-        w.str("${ui.t("Base game")}  ${patches.size - modCount}")
-        w.str("${ui.t("Mod support")}  $modCount")
+        w.str(ui.t("Base game"))
+        w.str(ui.t("Mod support"))
         w.str(ui.t("Import patch"))
         w.str(ui.t("Settings"))
         w.str(ui.t("Changes take effect on the next launch."))
         w.str(ui.t(if (patches.isEmpty()) "Loading patches" else "No patches in this category"))
         w.str(ui.t("Built-in patches are updated with the launcher."))
+        w.str(ui.t("Enabled mod matches"))
+        w.str(ui.t("Waiting for a compatible mod to be enabled"))
+        w.str(ui.t("Compatible with tML {version}"))
+        w.str(ui.t("Required"))
+        w.str(ui.t("Fit automatically"))
+        w.str(ui.t("Enabled"))
+        w.str(ui.t("Inactive"))
 
-        w.i32(visible.size)
-        for (p in visible) {
+        w.i32(mods.size)
+        for (mod in mods) {
+            w.str(mod.optString("id"))
+            w.str(mod.optString("version"))
+            w.bool(mod.optBoolean("enabled"))
+        }
+
+        w.i32(patches.size)
+        for (p in patches) {
             val id = p.optString("id")
             val builtin = p.optBoolean("builtin")
             val name = p.optString("name").let { if (builtin) ui.t(it) else it }
@@ -1378,28 +1388,13 @@ internal object RustUiBridge {
             val title = if (ver.isNotEmpty()) "$name  $ver" else name
             val desc = p.libraryString("description").let { if (builtin) ui.t(it) else it }
             val modId = p.optString("targetMod")
-            val metaParts = mutableListOf<String>()
-            if (p.optString("scope") == "mod") {
-                val tm = listOf(modId, p.optString("targetModVersion")).filter(String::isNotEmpty).joinToString(" ")
-                val matched = PatchRepository.matchesMod(p, mods)
-                metaParts.add("$tm · ${ui.t(if (matched) "Enabled mod matches" else "Waiting for a compatible mod to be enabled")}")
-            }
-            val targetVer = p.libraryString("targetVersion")
-            if (targetVer.isNotEmpty()) metaParts.add(ui.t("Compatible with tML {version}").replace("{version}", targetVer))
-            val statusBadge = ui.t(
-                if (p.optBoolean("required")) {
-                    if (modId.isEmpty()) "Required" else "Fit automatically"
-                } else if (p.optBoolean("enabled")) {
-                    "Enabled"
-                } else {
-                    "Inactive"
-                },
-            )
             w.str(id)
             w.str(title)
             w.str(desc)
-            w.str(metaParts.joinToString(" · "))
-            w.str(statusBadge)
+            w.bool(p.optString("scope", "game") == "mod")
+            w.str(modId)
+            w.str(p.optString("targetModVersion"))
+            w.str(p.libraryString("targetVersion"))
             w.bool(p.optBoolean("enabled"))
             w.bool(p.optBoolean("required"))
             w.u64(if (modId.isNotEmpty()) lib.patchesThumbIds[modId] ?: 0L else 0L)

@@ -4,7 +4,7 @@ use super::*;
 mod sections;
 use sections::{decode_catalog, decode_patches, decode_setting_chips, decode_settings};
 
-const PROTOCOL_VERSION: u8 = 11;
+const PROTOCOL_VERSION: u8 = 12;
 
 struct BinReader<'a> {
     data: &'a [u8],

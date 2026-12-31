@@ -3405,6 +3405,87 @@ fn build_files(
 // ---------------------------------------------------------------------------
 
 #[allow(clippy::too_many_arguments)]
+fn patch_matches_mod(patch: &PatchItem, mods: &[PatchModRef]) -> bool {
+    mods.iter().any(|mod_ref| {
+        mod_ref.enabled
+            && mod_ref.id == patch.target_mod
+            && (patch.target_mod_version.is_empty()
+                || patch
+                    .target_mod_version
+                    .split(" / ")
+                    .any(|version| version == mod_ref.version))
+    })
+}
+
+fn visible_patches(patches: &PatchesState) -> Vec<(usize, bool)> {
+    let mut visible: Vec<(usize, bool, &str)> = patches
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| item.is_mod == (patches.scope == 1))
+        .map(|(index, item)| {
+            (
+                index,
+                patch_matches_mod(item, &patches.mods),
+                item.target_mod.as_str(),
+            )
+        })
+        .collect();
+    visible.sort_by(|a, b| {
+        let a_unmatched = patches.items[a.0].is_mod && !a.1;
+        let b_unmatched = patches.items[b.0].is_mod && !b.1;
+        a_unmatched.cmp(&b_unmatched).then_with(|| a.2.cmp(b.2))
+    });
+    visible
+        .into_iter()
+        .map(|(index, matched, _)| (index, matched))
+        .collect()
+}
+
+fn patch_meta_line(patches: &PatchesState, item: &PatchItem, matched: bool) -> String {
+    let mut parts = Vec::new();
+    if item.is_mod {
+        let mut target = String::new();
+        if !item.target_mod.is_empty() {
+            target.push_str(&item.target_mod);
+        }
+        if !item.target_mod_version.is_empty() {
+            if !target.is_empty() {
+                target.push(' ');
+            }
+            target.push_str(&item.target_mod_version);
+        }
+        let status = if matched {
+            &patches.s_match_enabled
+        } else {
+            &patches.s_match_waiting
+        };
+        parts.push(format!("{target} · {status}"));
+    }
+    if !item.target_version.is_empty() {
+        parts.push(
+            patches
+                .s_compatible_tml
+                .replace("{version}", &item.target_version),
+        );
+    }
+    parts.join(" · ")
+}
+
+fn patch_status_badge<'a>(patches: &'a PatchesState, item: &PatchItem) -> &'a str {
+    if item.required {
+        if item.target_mod.is_empty() {
+            &patches.s_badge_required
+        } else {
+            &patches.s_badge_fit_auto
+        }
+    } else if item.enabled {
+        &patches.s_badge_enabled
+    } else {
+        &patches.s_badge_inactive
+    }
+}
+
 pub(crate) fn build_patches(
     ctrl: &mut UiController,
     state: &UiState,
@@ -3420,6 +3501,11 @@ pub(crate) fn build_patches(
     let power = if liquid { 4.0 } else { 2.0 };
     let start_y = body_rect.y - ctrl.scroll_y;
     let mut y = start_y;
+    let visible = visible_patches(patches);
+    let mod_count = patches.items.iter().filter(|item| item.is_mod).count();
+    let game_count = patches.items.len().saturating_sub(mod_count);
+    let tab_game = format!("{}  {}", patches.s_tab_game, game_count);
+    let tab_mod = format!("{}  {}", patches.s_tab_mod, mod_count);
 
     let mut flow = FlowRow::new(
         body_rect.x,
@@ -3429,20 +3515,8 @@ pub(crate) fn build_patches(
         8.0 * dp,
         6.0 * dp,
     );
-    let r_g = flow.place(measure_pill_w(
-        atlas,
-        &patches.s_tab_game,
-        12.0 * dp,
-        false,
-        dp,
-    ));
-    let r_m = flow.place(measure_pill_w(
-        atlas,
-        &patches.s_tab_mod,
-        12.0 * dp,
-        false,
-        dp,
-    ));
+    let r_g = flow.place(measure_pill_w(atlas, &tab_game, 12.0 * dp, false, dp));
+    let r_m = flow.place(measure_pill_w(atlas, &tab_mod, 12.0 * dp, false, dp));
     let r_i = flow.place(measure_pill_w(
         atlas,
         &patches.s_import_patch,
@@ -3456,7 +3530,7 @@ pub(crate) fn build_patches(
         state,
         palette,
         r_g,
-        &patches.s_tab_game,
+        &tab_game,
         None,
         if patches.scope == 0 {
             PillStyle::Selected
@@ -3474,7 +3548,7 @@ pub(crate) fn build_patches(
         state,
         palette,
         r_m,
-        &patches.s_tab_mod,
+        &tab_mod,
         None,
         if patches.scope == 1 {
             PillStyle::Selected
@@ -3503,7 +3577,7 @@ pub(crate) fn build_patches(
     );
     y = flow.bottom() + 10.0 * dp;
 
-    if patches.items.is_empty() {
+    if visible.is_empty() {
         let er = Rect::new(body_rect.x, y, body_rect.w, 160.0 * dp);
         draw_empty_state(
             state,
@@ -3519,10 +3593,13 @@ pub(crate) fn build_patches(
         return (er.bottom() - start_y) + 12.0 * dp;
     }
 
-    for (i, item) in patches.items.iter().enumerate() {
+    for (i, (original_index, matched)) in visible.iter().copied().enumerate() {
+        let item = &patches.items[original_index];
         let row_h = 98.0 * dp;
         let r = Rect::new(body_rect.x, y, body_rect.w, row_h);
         if is_visible_y(y, row_h, body_rect, dp) {
+            let status_badge = patch_status_badge(patches, item);
+            let meta_line = patch_meta_line(patches, item, matched);
             list.glass(glass_spec(
                 state,
                 palette,
@@ -3592,8 +3669,8 @@ pub(crate) fn build_patches(
                 0,
                 palette.on_surface,
             );
-            if !item.status_badge.is_empty() {
-                let (bw, _) = measure_text_w(atlas, &item.status_badge, 10.0 * dp, true, 90.0 * dp);
+            if !status_badge.is_empty() {
+                let (bw, _) = measure_text_w(atlas, status_badge, 10.0 * dp, true, 90.0 * dp);
                 let br = Rect::new(
                     (tx + title_w + 6.0 * dp).min(sr.x - bw - 18.0 * dp),
                     r.y + 10.0 * dp,
@@ -3608,7 +3685,7 @@ pub(crate) fn build_patches(
                         palette.on_surface_variant,
                     )
                 };
-                draw_badge(br, &item.status_badge, bf, bc, 10.0 * dp, true, atlas, list);
+                draw_badge(br, status_badge, bf, bc, 10.0 * dp, true, atlas, list);
             }
             list.text(
                 atlas,
@@ -3622,10 +3699,10 @@ pub(crate) fn build_patches(
                 0,
                 palette.on_surface_variant,
             );
-            if !item.meta_line.is_empty() {
+            if !meta_line.is_empty() {
                 list.text(
                     atlas,
-                    &item.meta_line,
+                    &meta_line,
                     tx,
                     r.y + 68.0 * dp,
                     10.5 * dp,
@@ -3706,6 +3783,104 @@ mod edition_tests {
         updates.filter = 3;
         updates.sort = 4;
         assert_eq!(visible_mod_indices(&updates), vec![2, 1]);
+    }
+
+    #[test]
+    fn patch_matching_filtering_and_sorting_run_in_rust() {
+        let mods = vec![
+            PatchModRef {
+                id: "ModA".into(),
+                version: "1.0".into(),
+                enabled: true,
+            },
+            PatchModRef {
+                id: "ModB".into(),
+                version: "1.0".into(),
+                enabled: false,
+            },
+            PatchModRef {
+                id: "ModC".into(),
+                version: "2.0".into(),
+                enabled: true,
+            },
+        ];
+        let mut patches = PatchesState {
+            mods,
+            s_match_enabled: "Enabled mod matches".into(),
+            s_match_waiting: "Waiting for a compatible mod to be enabled".into(),
+            s_compatible_tml: "Compatible with tML {version}".into(),
+            s_badge_required: "Required".into(),
+            s_badge_fit_auto: "Fit automatically".into(),
+            s_badge_enabled: "Enabled".into(),
+            s_badge_inactive: "Inactive".into(),
+            items: vec![
+                PatchItem {
+                    id: "g1".into(),
+                    target_version: "1.4.4".into(),
+                    ..Default::default()
+                },
+                PatchItem {
+                    id: "m1".into(),
+                    is_mod: true,
+                    target_mod: "ModB".into(),
+                    ..Default::default()
+                },
+                PatchItem {
+                    id: "m2".into(),
+                    is_mod: true,
+                    target_mod: "ModA".into(),
+                    target_mod_version: "1.0 / 3.0".into(),
+                    required: true,
+                    enabled: true,
+                    ..Default::default()
+                },
+                PatchItem {
+                    id: "m3".into(),
+                    is_mod: true,
+                    target_mod: "ModA".into(),
+                    target_mod_version: "3.0".into(),
+                    ..Default::default()
+                },
+                PatchItem {
+                    id: "m4".into(),
+                    is_mod: true,
+                    target_mod: "ModC".into(),
+                    required: true,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(visible_patches(&patches), vec![(0, false)]);
+        patches.scope = 1;
+        assert_eq!(
+            visible_patches(&patches),
+            vec![(2, true), (4, true), (3, false), (1, false)]
+        );
+        assert_eq!(
+            patch_meta_line(&patches, &patches.items[2], true),
+            "ModA 1.0 / 3.0 · Enabled mod matches"
+        );
+        assert_eq!(
+            patch_meta_line(&patches, &patches.items[1], false),
+            "ModB · Waiting for a compatible mod to be enabled"
+        );
+        assert_eq!(
+            patch_meta_line(&patches, &patches.items[0], false),
+            "Compatible with tML 1.4.4"
+        );
+        assert_eq!(patch_status_badge(&patches, &patches.items[0]), "Inactive");
+        assert_eq!(patch_status_badge(&patches, &patches.items[1]), "Inactive");
+        let mut enabled = patches.items[3].clone();
+        enabled.enabled = true;
+        assert_eq!(patch_status_badge(&patches, &enabled), "Enabled");
+        assert_eq!(
+            patch_status_badge(&patches, &patches.items[2]),
+            "Fit automatically"
+        );
+        let mut no_mod = patches.items[2].clone();
+        no_mod.target_mod.clear();
+        assert_eq!(patch_status_badge(&patches, &no_mod), "Required");
     }
 
     #[test]

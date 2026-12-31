@@ -558,12 +558,21 @@ pub struct FilesState {
 }
 
 #[derive(Clone, Debug, Default)]
+pub struct PatchModRef {
+    pub id: String,
+    pub version: String,
+    pub enabled: bool,
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct PatchItem {
     pub id: String,
     pub title: String,
     pub description: String,
-    pub meta_line: String,
-    pub status_badge: String,
+    pub is_mod: bool,
+    pub target_mod: String,
+    pub target_mod_version: String,
+    pub target_version: String,
     pub enabled: bool,
     pub required: bool,
     pub thumb_id: u64,
@@ -579,6 +588,14 @@ pub struct PatchesState {
     pub s_footer_note: String,
     pub s_empty_title: String,
     pub s_empty_desc: String,
+    pub s_match_enabled: String,
+    pub s_match_waiting: String,
+    pub s_compatible_tml: String,
+    pub s_badge_required: String,
+    pub s_badge_fit_auto: String,
+    pub s_badge_enabled: String,
+    pub s_badge_inactive: String,
+    pub mods: Vec<PatchModRef>,
     pub items: Vec<PatchItem>,
 }
 

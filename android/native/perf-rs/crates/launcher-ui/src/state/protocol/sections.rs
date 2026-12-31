@@ -86,15 +86,33 @@ pub(super) fn decode_patches(r: &mut BinReader<'_>) -> Option<PatchesState> {
     let s_footer_note = r.read_str()?;
     let s_empty_title = r.read_str()?;
     let s_empty_desc = r.read_str()?;
-    let count = (r.read_u32()? as usize).min(256);
+    let s_match_enabled = r.read_str()?;
+    let s_match_waiting = r.read_str()?;
+    let s_compatible_tml = r.read_str()?;
+    let s_badge_required = r.read_str()?;
+    let s_badge_fit_auto = r.read_str()?;
+    let s_badge_enabled = r.read_str()?;
+    let s_badge_inactive = r.read_str()?;
+    let mod_count = (r.read_u32()? as usize).min(4096);
+    let mut mods = Vec::with_capacity(mod_count);
+    for _ in 0..mod_count {
+        mods.push(PatchModRef {
+            id: r.read_str()?,
+            version: r.read_str()?,
+            enabled: r.read_bool()?,
+        });
+    }
+    let count = (r.read_u32()? as usize).min(512);
     let mut items = Vec::with_capacity(count);
     for _ in 0..count {
         items.push(PatchItem {
             id: r.read_str()?,
             title: r.read_str()?,
             description: r.read_str()?,
-            meta_line: r.read_str()?,
-            status_badge: r.read_str()?,
+            is_mod: r.read_bool()?,
+            target_mod: r.read_str()?,
+            target_mod_version: r.read_str()?,
+            target_version: r.read_str()?,
             enabled: r.read_bool()?,
             required: r.read_bool()?,
             thumb_id: r.read_u64()?,
@@ -109,6 +127,14 @@ pub(super) fn decode_patches(r: &mut BinReader<'_>) -> Option<PatchesState> {
         s_footer_note,
         s_empty_title,
         s_empty_desc,
+        s_match_enabled,
+        s_match_waiting,
+        s_compatible_tml,
+        s_badge_required,
+        s_badge_fit_auto,
+        s_badge_enabled,
+        s_badge_inactive,
+        mods,
         items,
     })
 }
