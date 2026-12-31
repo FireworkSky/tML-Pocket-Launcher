@@ -2318,6 +2318,31 @@ fn build_mods(
 // 6. Mod Packs
 // ---------------------------------------------------------------------------
 
+fn visible_pack_indices(packs: &PacksState) -> Vec<usize> {
+    let query = packs.query.trim().to_lowercase();
+    let mut visible: Vec<(usize, String)> = packs
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, pack)| query.is_empty() || pack.name.to_lowercase().contains(query.as_str()))
+        .map(|(index, pack)| (index, pack.name.to_lowercase()))
+        .collect();
+    visible.sort_by(|a, b| {
+        let a_count = if packs.sort == 1 {
+            packs.items[a.0].mod_count
+        } else {
+            0
+        };
+        let b_count = if packs.sort == 1 {
+            packs.items[b.0].mod_count
+        } else {
+            0
+        };
+        b_count.cmp(&a_count).then_with(|| a.1.cmp(&b.1))
+    });
+    visible.into_iter().map(|(index, _)| index).collect()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_packs(
     ctrl: &mut UiController,
@@ -2389,6 +2414,11 @@ fn build_packs(
         dp,
     ));
 
+    let visible_packs = visible_pack_indices(packs);
+    let header_sub = packs
+        .header_sub
+        .replace("{visible}", &visible_packs.len().to_string())
+        .replace("{total}", &packs.items.len().to_string());
     let tb_h = (flow.bottom() - y) + pad;
     let tb_r = Rect::new(body_rect.x, y, body_rect.w, tb_h);
     if is_visible_y(y, tb_h, body_rect, dp) {
@@ -2416,7 +2446,7 @@ fn build_packs(
         );
         list.text(
             atlas,
-            &packs.header_sub,
+            &header_sub,
             tb_r.x + pad,
             tb_r.y + 30.0 * dp,
             11.5 * dp,
@@ -2522,7 +2552,7 @@ fn build_packs(
     }
     y += tb_h + 8.0 * dp;
 
-    if packs.items.is_empty() {
+    if visible_packs.is_empty() {
         let er = Rect::new(body_rect.x, y, body_rect.w, 168.0 * dp);
         draw_empty_state(
             state,
@@ -2538,7 +2568,8 @@ fn build_packs(
         return (er.bottom() - start_y) + 12.0 * dp;
     }
 
-    for (i, pack) in packs.items.iter().enumerate() {
+    for (i, original_index) in visible_packs.iter().copied().enumerate() {
+        let pack = &packs.items[original_index];
         let mut bf = FlowRow::new(
             body_rect.x + 14.0 * dp,
             body_rect.right() - 14.0 * dp,
@@ -2716,6 +2747,21 @@ fn build_packs(
 // 8. Local Resource Packs (Textures)
 // ---------------------------------------------------------------------------
 
+fn visible_texture_indices(tex: &TexturesState) -> Vec<usize> {
+    let query = tex.query.trim().to_lowercase();
+    tex.items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| {
+            query.is_empty()
+                || item.title.to_lowercase().contains(query.as_str())
+                || item.summary.to_lowercase().contains(query.as_str())
+                || item.file.to_lowercase().contains(query.as_str())
+        })
+        .map(|(index, _)| index)
+        .collect()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_textures(
     ctrl: &mut UiController,
@@ -2872,7 +2918,8 @@ fn build_textures(
         y += 26.0 * dp;
     }
 
-    if tex.items.is_empty() && !tex.loading {
+    let visible_textures = visible_texture_indices(tex);
+    if visible_textures.is_empty() && !tex.loading {
         let er = Rect::new(body_rect.x, y, body_rect.w, 160.0 * dp);
         draw_empty_state(
             state,
@@ -2888,11 +2935,12 @@ fn build_textures(
         return (er.bottom() - start_y) + 12.0 * dp;
     }
 
-    for (i, item) in tex.items.iter().enumerate() {
+    for original_index in visible_textures {
+        let item = &tex.items[original_index];
         let row_h = 104.0 * dp;
         let r = Rect::new(body_rect.x, y, body_rect.w, row_h);
         if is_visible_y(y, row_h, body_rect, dp) {
-            ctrl.translation_rows.push(i);
+            ctrl.translation_rows.push(original_index);
             list.glass(glass_spec(
                 state,
                 palette,
@@ -2943,7 +2991,7 @@ fn build_textures(
             );
 
             let act_y = r.bottom() - 40.0 * dp;
-            let bid = 2700 + (i as u32) * 3;
+            let bid = 2700 + (original_index as u32) * 3;
             let dw = measure_pill_w(atlas, &tex.s_details, 11.5 * dp, false, dp);
             let dr = Rect::new(r.x + 14.0 * dp, act_y, dw, 30.0 * dp);
             let p = ctrl.push_hit(
@@ -3658,6 +3706,58 @@ mod edition_tests {
         updates.filter = 3;
         updates.sort = 4;
         assert_eq!(visible_mod_indices(&updates), vec![2, 1]);
+    }
+
+    #[test]
+    fn pack_and_texture_filtering_runs_in_rust() {
+        let mut packs = PacksState {
+            items: vec![
+                PackItem {
+                    name: "Vanilla Plus".into(),
+                    mod_count: 2,
+                    ..Default::default()
+                },
+                PackItem {
+                    name: "Builder Set".into(),
+                    mod_count: 5,
+                    ..Default::default()
+                },
+                PackItem {
+                    name: "Builder Lite".into(),
+                    mod_count: 1,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(visible_pack_indices(&packs), vec![2, 1, 0]);
+        packs.sort = 1;
+        assert_eq!(visible_pack_indices(&packs), vec![1, 0, 2]);
+        packs.query = "  builder ".into();
+        assert_eq!(visible_pack_indices(&packs), vec![1, 2]);
+
+        let mut tex = TexturesState {
+            items: vec![
+                TextureItem {
+                    file: "a.zip".into(),
+                    title: "Forest".into(),
+                    summary: "Alice · 1.0".into(),
+                    ..Default::default()
+                },
+                TextureItem {
+                    file: "crimson.zip".into(),
+                    title: "Crimson".into(),
+                    summary: "Bob · 2.0".into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(visible_texture_indices(&tex), vec![0, 1]);
+        tex.query = "ALICE".into();
+        assert_eq!(visible_texture_indices(&tex), vec![0]);
+        tex.query = "crimson".into();
+        assert_eq!(visible_texture_indices(&tex), vec![1]);
     }
 
     #[test]

@@ -1145,23 +1145,13 @@ internal object RustUiBridge {
         val modsOnDevice = state.optJSONArray("mods").objects().filter { it.isNull("error") || it.optString("error").isBlank() }
         val enabledMods = modsOnDevice.filter { it.optBoolean("enabled") && !it.optBoolean("builtin") }
         val ready = !state.optBoolean("busy")
-        val q = lib.packsQuery.trim()
-        val visible = packs.filter { q.isEmpty() || it.optString("name").contains(q, true) }
-            .sortedWith(
-                compareByDescending<JSONObject> { if (lib.packsSort == "size") it.optJSONArray("mods")?.length() ?: 0 else 0 }
-                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.optString("name") },
-            )
 
         w.bool(ready)
         w.bool(enabledMods.isNotEmpty())
         w.str(lib.packsQuery)
         w.u8(if (lib.packsSort == "size") 1 else 0)
         w.str(ui.t("Mod packs"))
-        w.str(
-            ui.t("Matches: {visible} · Local presets: {total}")
-                .replace("{visible}", visible.size.toString())
-                .replace("{total}", packs.size.toString()),
-        )
+        w.str(ui.t("Matches: {visible} · Local presets: {total}"))
         w.str(ui.t("Search mod packs"))
         w.str("${ui.t("Sort")}: ${ui.t(if (lib.packsSort == "size") "Mod count" else "Name")}")
         w.str(ui.t("Save mod pack"))
@@ -1178,8 +1168,8 @@ internal object RustUiBridge {
         w.str(ui.t("Applying this preset checks dependencies before replacing the enabled list. If any mods are missing, the current list stays in place."))
         w.str(ui.t("Deleting this preset keeps your installed mods and saves."))
 
-        w.i32(visible.size)
-        for (pack in visible) {
+        w.i32(packs.size)
+        for (pack in packs) {
             val name = pack.optString("name")
             val modIds = pack.optJSONArray("mods").libraryStrings()
             w.str(name)
@@ -1294,16 +1284,8 @@ internal object RustUiBridge {
         }
     }
 
-    internal fun visibleTextures(lib: RustLibraryState): List<JSONObject> {
-        val q = lib.texturesQuery.trim()
-        return lib.texturesEntries.filter { entry ->
-            q.isEmpty() || listOf("title", "author", "file").any { entry.optString(it).contains(q, true) }
-        }
-    }
-
     private fun packTextures(w: LauncherStateWriter, ui: LauncherUi, lib: RustLibraryState, translations: TranslationResult) {
         val ready = !lib.texturesLoading && !ui.state.optBoolean("busy")
-        val visible = visibleTextures(lib)
         w.bool(ready)
         w.bool(lib.texturesLoading)
         w.str(lib.texturesQuery)
@@ -1320,8 +1302,8 @@ internal object RustUiBridge {
         w.str(ui.t("This resource pack’s local files will be permanently deleted."))
         w.str(ui.t("Could not read the resource pack manifest"))
 
-        w.i32(visible.size)
-        for (entry in visible) {
+        w.i32(lib.texturesEntries.size)
+        for (entry in lib.texturesEntries) {
             val file = entry.optString("file")
             val summary = listOf(entry.libraryString("author"), entry.libraryString("version"), librarySize(entry.optLong("size", -1)))
                 .filter(String::isNotBlank).joinToString(" · ")

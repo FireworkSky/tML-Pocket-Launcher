@@ -121,7 +121,7 @@ internal fun rememberRustPageTranslations(
             when (ui.page) {
                 "mods", "workshop", "workshop-resources" -> RustStorePacker.visibleWorkshop(ui, store)
                 "manage" -> ui.state.optJSONArray("mods").objects()
-                "textures" -> RustUiBridge.visibleTextures(lib)
+                "textures" -> lib.texturesEntries
                 else -> emptyList()
             }
         }
