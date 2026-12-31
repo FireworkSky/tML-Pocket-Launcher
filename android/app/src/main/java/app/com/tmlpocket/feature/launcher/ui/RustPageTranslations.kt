@@ -119,7 +119,7 @@ internal fun rememberRustPageTranslations(
     val catalog by remember(ui, lib, store) {
         derivedStateOf {
             when (ui.page) {
-                "mods", "workshop", "workshop-resources" -> RustStorePacker.visibleWorkshop(ui, store)
+                "mods", "workshop", "workshop-resources" -> store.wsResults
                 "manage" -> ui.state.optJSONArray("mods").objects()
                 "textures" -> lib.texturesEntries
                 else -> emptyList()
@@ -131,7 +131,7 @@ internal fun rememberRustPageTranslations(
             val visible = window.visible(ui.page, catalog)
             when (ui.page) {
                 "manage" -> PageTranslationInputs(visible.mapTo(linkedSetOf()) { it.installedTitle(lib) })
-                "downloads" -> PageTranslationInputs(window.visible(ui.page, RustStorePacker.orderedDownloads(ui))
+                "downloads" -> PageTranslationInputs(window.visible(ui.page, ui.storeDownloads?.tasks.orEmpty())
                     .filter { it.method == "workshop.download" }.mapTo(linkedSetOf()) { it.downloadTitle() })
                 else -> pageTranslationInputs(ui.page, visible, store.wsAppId == RustStoreState.MODS_APP_ID)
             }

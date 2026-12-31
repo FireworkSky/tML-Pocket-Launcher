@@ -5,6 +5,9 @@ use crate::renderer::{DrawList, Rect};
 use crate::state::*;
 use crate::ui_home::UiController;
 use crate::ui_widgets::*;
+use std::collections::HashSet;
+
+const MODS_APP_ID: i32 = 1_281_930;
 
 struct Flow {
     start_x: f32,
@@ -181,6 +184,94 @@ fn draw_workshop_skeleton(
 // 1. Steam Workshop Browser (Mods + Resource Packs / Worlds)
 // ---------------------------------------------------------------------------
 
+fn format_compact_count(n: usize) -> String {
+    if n >= 1_000_000 {
+        format!("{:.1}M", n as f64 / 1_000_000.0)
+    } else if n >= 1_000 {
+        let formatted = format!("{:.1}k", n as f64 / 1_000.0);
+        formatted
+            .strip_suffix(".0k")
+            .map(|value| format!("{value}k"))
+            .unwrap_or(formatted)
+    } else {
+        n.to_string()
+    }
+}
+
+fn workshop_count_text(ws: &WorkshopState, visible_len: usize) -> String {
+    if ws.loading && visible_len == 0 {
+        "…".into()
+    } else if ws.error.is_empty() {
+        let plus = if ws.has_more { "+" } else { "" };
+        format!("{}{}", format_compact_count(visible_len), plus)
+    } else {
+        String::new()
+    }
+}
+
+fn visible_workshop_indices(ws: &WorkshopState) -> Vec<usize> {
+    let mut installed_names = HashSet::new();
+    let installed_ids: HashSet<String> = if ws.is_mod {
+        for installed in &ws.installed_mods {
+            if installed.valid {
+                let id = installed.id.to_lowercase();
+                if !id.is_empty() {
+                    installed_names.insert(id);
+                }
+            }
+        }
+        ws.workshop_tasks
+            .iter()
+            .filter(|task| {
+                task.instance == ws.active_instance
+                    && task.status == "completed"
+                    && task.app_id == MODS_APP_ID
+                    && installed_names.contains(&task.mod_id.to_lowercase())
+            })
+            .map(|task| task.item_id.clone())
+            .filter(|id| !id.is_empty())
+            .collect()
+    } else {
+        ws.installed_resources.iter().cloned().collect()
+    };
+    ws.items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| {
+            !installed_ids.contains(&item.id)
+                && !(ws.is_mod && installed_names.contains(&item.workshop_name.to_lowercase()))
+        })
+        .map(|(index, _)| index)
+        .collect()
+}
+
+fn ordered_download_indices(tasks: &[DownloadTaskItem]) -> Vec<usize> {
+    let mut order = Vec::with_capacity(tasks.len());
+    order.extend(
+        tasks
+            .iter()
+            .enumerate()
+            .filter(|(_, task)| task.running)
+            .map(|(index, _)| index),
+    );
+    order.extend(
+        tasks
+            .iter()
+            .enumerate()
+            .filter(|(_, task)| task.active && !task.running)
+            .map(|(index, _)| index),
+    );
+    order.extend(
+        tasks
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|(_, task)| !task.active)
+            .map(|(index, _)| index),
+    );
+    order
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn build_workshop(
     ctrl: &mut UiController,
@@ -198,6 +289,8 @@ pub fn build_workshop(
     let power = if liquid { 4.0 } else { 2.0 };
     let start_y = body_rect.y - ctrl.scroll_y;
     let mut y = start_y;
+    let visible_items = visible_workshop_indices(ws);
+    let count_text = workshop_count_text(ws, visible_items.len());
 
     // Header Panel (Search bar + Count + Filter toggle + Optional collapsible filter pills)
     let pad = 10.0 * dp;
@@ -248,7 +341,7 @@ pub fn build_workshop(
             srch_d,
             &ws.query,
             &ws.s_search_hint,
-            &ws.count_text,
+            &count_text,
             state.active_search_key == "workshop",
             ctrl.ui_time,
             p_srch,
@@ -339,9 +432,10 @@ pub fn build_workshop(
     let foot_h = 44.0 * dp;
     let card_h = banner_h + foot_h;
 
-    if !ws.items.is_empty() {
+    if !visible_items.is_empty() {
         let mut max_b = y;
-        for (i, item) in ws.items.iter().enumerate() {
+        for (i, original_index) in visible_items.iter().copied().enumerate() {
+            let item = &ws.items[original_index];
             let col = i % cols;
             let row = i / cols;
             let cx = body_rect.x + (col as f32) * (cw + gap);
@@ -352,7 +446,7 @@ pub fn build_workshop(
                 continue;
             }
 
-            ctrl.translation_rows.push(i);
+            ctrl.translation_rows.push(original_index);
             let base_id = 6100 + (i as u32) * 2;
             let p_card = ctrl.push_hit(base_id, cr, format!("workshop.detail:{}", item.id), true);
             list.glass(glass_spec(
@@ -542,7 +636,7 @@ pub fn build_workshop(
 
     // Loading skeleton grid for initial and paginated Workshop requests.
     if ws.loading {
-        let rows = if ws.items.is_empty() { 2 } else { 1 };
+        let rows = if visible_items.is_empty() { 2 } else { 1 };
         let count = cols * rows;
         let mut max_b = y;
         for i in 0..count {
@@ -636,7 +730,7 @@ pub fn build_workshop(
             list,
         );
         y += 48.0 * dp;
-    } else if !ws.loading && ws.items.is_empty() {
+    } else if !ws.loading && visible_items.is_empty() {
         let er = Rect::new(body_rect.x, y, body_rect.w, 174.0 * dp);
         draw_empty_state(
             state,
@@ -692,6 +786,8 @@ pub fn build_downloads(
     let power = if liquid { 4.0 } else { 2.0 };
     let start_y = body_rect.y - ctrl.scroll_y;
     let mut y = start_y;
+    let ordered_tasks = ordered_download_indices(&dl.tasks);
+    let has_history = dl.tasks.iter().any(|task| !task.active);
 
     // Header Bar: Concurrent limit chips (1..5) + Clear All History
     let pad = 12.0 * dp;
@@ -709,7 +805,7 @@ pub fn build_downloads(
     for n in 1..=5u8 {
         num_rects.push((n, flow.place(36.0 * dp)));
     }
-    let r_clr = if dl.has_history {
+    let r_clr = if has_history {
         Some(flow.place(measure_pill_w(atlas, &dl.s_clear_all, 12.0 * dp, true, dp)))
     } else {
         None
@@ -827,7 +923,8 @@ pub fn build_downloads(
     let mut col_y = [y; 2];
     let mut hit_id = 7100u32;
 
-    for (index, task) in dl.tasks.iter().enumerate() {
+    for original_index in ordered_tasks {
+        let task = &dl.tasks[original_index];
         let col = if cols == 2 && col_y[1] < col_y[0] {
             1
         } else {
@@ -866,7 +963,7 @@ pub fn build_downloads(
         let cr = Rect::new(cx, cy, cw, ch);
 
         if is_visible_y(cy, ch, body_rect, dp) {
-            ctrl.translation_rows.push(index);
+            ctrl.translation_rows.push(original_index);
             list.glass(glass_spec(
                 state,
                 palette,
@@ -1538,5 +1635,102 @@ pub fn build_notice_screen(
     ctrl.max_scroll = (total_h - vp.h).max(0.0);
     if ctrl.scroll_y > ctrl.max_scroll {
         ctrl.scroll_y = ctrl.max_scroll;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn card(id: &str, workshop_name: &str) -> WorkshopCardItem {
+        WorkshopCardItem {
+            id: id.into(),
+            workshop_name: workshop_name.into(),
+            ..Default::default()
+        }
+    }
+
+    fn task(id: u64, running: bool, active: bool) -> DownloadTaskItem {
+        DownloadTaskItem {
+            id,
+            running,
+            active,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn workshop_filters_installed_resources_and_mods() {
+        let mut ws = WorkshopState {
+            is_mod: false,
+            installed_resources: vec!["2".into()],
+            items: vec![card("1", "Alpha"), card("2", "Beta"), card("3", "Gamma")],
+            ..Default::default()
+        };
+        assert_eq!(visible_workshop_indices(&ws), vec![0, 2]);
+
+        ws = WorkshopState {
+            is_mod: true,
+            active_instance: "default".into(),
+            installed_mods: vec![
+                WorkshopModRef {
+                    id: "Alpha".into(),
+                    valid: true,
+                },
+                WorkshopModRef {
+                    id: "BadMod".into(),
+                    valid: false,
+                },
+            ],
+            workshop_tasks: vec![
+                WorkshopDownloadRef {
+                    instance: "default".into(),
+                    status: "completed".into(),
+                    app_id: MODS_APP_ID,
+                    mod_id: "alpha".into(),
+                    item_id: "10".into(),
+                },
+                WorkshopDownloadRef {
+                    instance: "other".into(),
+                    status: "completed".into(),
+                    app_id: MODS_APP_ID,
+                    mod_id: "alpha".into(),
+                    item_id: "11".into(),
+                },
+            ],
+            items: vec![
+                card("10", "Other"),
+                card("11", "Other"),
+                card("12", "Alpha"),
+                card("13", "BadMod"),
+                card("14", "Uninstalled"),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(visible_workshop_indices(&ws), vec![1, 3, 4]);
+        ws.loading = false;
+        ws.has_more = true;
+        assert_eq!(workshop_count_text(&ws, 3), "3+");
+        ws.loading = true;
+        assert_eq!(workshop_count_text(&ws, 0), "…");
+        assert_eq!(workshop_count_text(&ws, 2), "2+");
+        ws.error = "failed".into();
+        assert_eq!(workshop_count_text(&ws, 2), "");
+        assert_eq!(format_compact_count(999), "999");
+        assert_eq!(format_compact_count(1_500), "1.5k");
+        assert_eq!(format_compact_count(2_500_000), "2.5M");
+    }
+
+    #[test]
+    fn downloads_order_running_queued_history() {
+        let tasks = vec![
+            task(1, false, false),
+            task(2, true, true),
+            task(3, false, true),
+            task(4, false, false),
+            task(5, false, true),
+        ];
+        assert_eq!(ordered_download_indices(&tasks), vec![1, 2, 4, 3, 0]);
+        assert!(tasks.iter().any(|task| !task.active));
     }
 }

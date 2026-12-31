@@ -7,7 +7,7 @@ fn gog_decodes_both_phases_and_rejects_incomplete_payloads() {
         buf.extend_from_slice(value.as_bytes());
     }
     for ready in [false, true] {
-        let mut buf = vec![10];
+        let mut buf = vec![11];
         buf.extend_from_slice(&[0; 8 + 4 + 9 * 4]);
         buf.extend_from_slice(&[24, 0]);
         string(&mut buf, "GOG");
@@ -52,7 +52,7 @@ fn gog_decodes_both_phases_and_rejects_incomplete_payloads() {
 
 #[test]
 fn rejects_retired_steam_screen_id() {
-    let mut buf = vec![10];
+    let mut buf = vec![11];
     buf.extend_from_slice(&[0; 8 + 4 + 9 * 4]);
     buf.extend_from_slice(&[23, 0]);
     buf.extend_from_slice(&[0; 128]);
@@ -66,7 +66,7 @@ fn save_pages_decode_favorites_layers_and_item_details() {
         buf.extend_from_slice(value.as_bytes());
     }
     for page in [8, 9] {
-        let mut buf = vec![10];
+        let mut buf = vec![11];
         buf.extend_from_slice(&[0; 8 + 4 + 9 * 4]);
         buf.extend_from_slice(&[page, 0]);
         string(&mut buf, "Library");
@@ -127,7 +127,7 @@ fn versions_keep_the_font_key_and_each_download_status() {
         buf.extend_from_slice(&(value.len() as u32).to_le_bytes());
         buf.extend_from_slice(value.as_bytes());
     }
-    let mut buf = vec![10];
+    let mut buf = vec![11];
     buf.extend_from_slice(&1234u64.to_le_bytes());
     buf.extend_from_slice(&[1, 1, 1, 1]); // Terraria, dark, motion, clear
     buf.extend_from_slice(&[0; 9 * 4]); // appearance parameters and four colors
@@ -175,7 +175,7 @@ fn versions_keep_the_font_key_and_each_download_status() {
 #[test]
 fn kotlin_download_snapshot_preserves_fields_and_rejects_truncation() {
     let mut bytes: Vec<u8> =
-        include_str!("../../../../../../app/src/test/resources/protocol/download-v10.hex")
+        include_str!("../../../../../../app/src/test/resources/protocol/download-v11.hex")
             .split_whitespace()
             .map(|v| u8::from_str_radix(v, 16).unwrap())
             .collect();

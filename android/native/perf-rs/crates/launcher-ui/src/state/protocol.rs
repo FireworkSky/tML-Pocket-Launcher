@@ -4,7 +4,7 @@ use super::*;
 mod sections;
 use sections::{decode_catalog, decode_patches, decode_setting_chips, decode_settings};
 
-const PROTOCOL_VERSION: u8 = 10;
+const PROTOCOL_VERSION: u8 = 11;
 
 struct BinReader<'a> {
     data: &'a [u8],
@@ -943,7 +943,31 @@ impl UiState {
                 let has_more = r.read_bool()?;
                 let filters_open = r.read_bool()?;
                 let query = r.read_str()?;
-                let count_text = r.read_str()?;
+                let active_instance = r.read_str()?;
+                let nr = (r.read_u32()? as usize).min(1024);
+                let mut installed_resources = Vec::with_capacity(nr);
+                for _ in 0..nr {
+                    installed_resources.push(r.read_str()?);
+                }
+                let nm = (r.read_u32()? as usize).min(4096);
+                let mut installed_mods = Vec::with_capacity(nm);
+                for _ in 0..nm {
+                    installed_mods.push(WorkshopModRef {
+                        id: r.read_str()?,
+                        valid: r.read_bool()?,
+                    });
+                }
+                let nt = (r.read_u32()? as usize).min(512);
+                let mut workshop_tasks = Vec::with_capacity(nt);
+                for _ in 0..nt {
+                    workshop_tasks.push(WorkshopDownloadRef {
+                        instance: r.read_str()?,
+                        status: r.read_str()?,
+                        app_id: r.read_i32()?,
+                        mod_id: r.read_str()?,
+                        item_id: r.read_str()?,
+                    });
+                }
                 let error = r.read_str()?;
                 let s_search_hint = r.read_str()?;
                 let s_filters_btn = r.read_str()?;
@@ -960,6 +984,7 @@ impl UiState {
                 for _ in 0..n {
                     items.push(WorkshopCardItem {
                         id: r.read_str()?,
+                        workshop_name: r.read_str()?,
                         title: r.read_str()?,
                         subtitle: r.read_str()?,
                         votes_badge: r.read_str()?,
@@ -980,7 +1005,10 @@ impl UiState {
                     has_more,
                     filters_open,
                     query,
-                    count_text,
+                    active_instance,
+                    installed_resources,
+                    installed_mods,
+                    workshop_tasks,
                     error,
                     s_search_hint,
                     s_filters_btn,
@@ -997,7 +1025,6 @@ impl UiState {
             }
             ScreenMode::Downloads => {
                 let concurrent_limit = r.read_u8()?.clamp(1, 5);
-                let has_history = r.read_bool()?;
                 let s_title = r.read_str()?;
                 let s_limit_label = r.read_str()?;
                 let s_clear_all = r.read_str()?;
@@ -1016,6 +1043,7 @@ impl UiState {
                     let message = r.read_str()?;
                     let progress = r.read_i32()?;
                     let running = r.read_bool()?;
+                    let active = r.read_bool()?;
                     let failed = r.read_bool()?;
                     let completed = r.read_bool()?;
                     let bn = (r.read_u32()? as usize).min(12);
@@ -1038,6 +1066,7 @@ impl UiState {
                         message,
                         progress,
                         running,
+                        active,
                         failed,
                         completed,
                         buttons,
@@ -1045,7 +1074,6 @@ impl UiState {
                 }
                 st.library = LibraryPayload::Downloads(DownloadsState {
                     concurrent_limit,
-                    has_history,
                     s_title,
                     s_limit_label,
                     s_clear_all,

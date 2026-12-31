@@ -854,6 +854,7 @@ pub struct NewsState {
 #[derive(Clone, Debug, Default)]
 pub struct WorkshopCardItem {
     pub id: String,
+    pub workshop_name: String,
     pub title: String,
     pub subtitle: String,
     pub votes_badge: String,
@@ -869,13 +870,31 @@ pub struct WorkshopCardItem {
 }
 
 #[derive(Clone, Debug, Default)]
+pub struct WorkshopModRef {
+    pub id: String,
+    pub valid: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct WorkshopDownloadRef {
+    pub instance: String,
+    pub status: String,
+    pub app_id: i32,
+    pub mod_id: String,
+    pub item_id: String,
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct WorkshopState {
     pub is_mod: bool,
     pub loading: bool,
     pub has_more: bool,
     pub filters_open: bool,
     pub query: String,
-    pub count_text: String,
+    pub active_instance: String,
+    pub installed_resources: Vec<String>,
+    pub installed_mods: Vec<WorkshopModRef>,
+    pub workshop_tasks: Vec<WorkshopDownloadRef>,
     pub error: String,
     pub s_search_hint: String,
     pub s_filters_btn: String,
@@ -901,6 +920,7 @@ pub struct DownloadTaskItem {
     pub message: String,
     pub progress: i32, // -1 if none/indeterminate, else 0..100
     pub running: bool,
+    pub active: bool,
     pub failed: bool,
     pub completed: bool,
     pub buttons: Vec<SettingBtn>,
@@ -909,7 +929,6 @@ pub struct DownloadTaskItem {
 #[derive(Clone, Debug, Default)]
 pub struct DownloadsState {
     pub concurrent_limit: u8,
-    pub has_history: bool,
     pub s_title: String,
     pub s_limit_label: String,
     pub s_clear_all: String,
