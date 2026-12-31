@@ -1055,39 +1055,6 @@ internal object RustUiBridge {
         }
     }
 
-    internal fun visibleMods(ui: LauncherUi, lib: RustLibraryState): List<JSONObject> {
-        val mods = ui.state.optJSONArray("mods").objects()
-        val matches = lib.modsMatches
-        val terms = lib.modsQuery.trim().lowercase().split(Regex("\\s+")).filter(String::isNotBlank)
-
-        return mods.filter { mod ->
-            val id = mod.optString("id")
-            val fOk = when (lib.modsFilter) {
-                "on" -> mod.optBoolean("enabled")
-                "off" -> !mod.optBoolean("enabled")
-                "updates" -> matches[id]?.optBoolean("update") == true
-                else -> true
-            }
-            if (!fOk) return@filter false
-            if (terms.isEmpty()) return@filter true
-            val hay = listOf(stripTerrariaAndBbCode(mod.optString("title")), mod.optString("author"), id, modSideLabel(mod))
-                .joinToString(" ").lowercase()
-            terms.all { hay.contains(it) }
-        }.sortedWith(
-            compareByDescending<JSONObject> {
-                when (lib.modsSort) {
-                    "size" -> it.optLong("size")
-                    "enabled" -> if (it.optBoolean("enabled")) 1L else 0L
-                    "updates" -> if (matches[it.optString("id")]?.optBoolean("update") == true) 1L else 0L
-                    "updated" -> it.optLong("changed")
-                    else -> 0L
-                }
-            }.thenBy(String.CASE_INSENSITIVE_ORDER) {
-                stripTerrariaAndBbCode(it.optString("title")).ifBlank { it.optString("id") }
-            },
-        )
-    }
-
     private fun packMods(w: LauncherStateWriter, ui: LauncherUi, lib: RustLibraryState, translations: TranslationResult) {
         val mods = ui.state.optJSONArray("mods").objects()
         val ready = !ui.state.optBoolean("busy")
@@ -1095,7 +1062,6 @@ internal object RustUiBridge {
         val matches = lib.modsMatches
         val updateCount = mods.count { matches[it.optString("id")]?.optBoolean("update") == true }
         val installCount = lib.pendingModUpdates(ui).size
-        val sorted = visibleMods(ui, lib)
 
         val sortLabel = when (lib.modsSort) {
             "enabled" -> ui.t("Enabled first")
@@ -1140,22 +1106,22 @@ internal object RustUiBridge {
         w.str(ui.t("All local mods in the current instance will be disabled."))
         w.i32(mods.size)
 
-        w.i32(sorted.size)
-        for (mod in sorted) {
+        w.i32(mods.size)
+        for (mod in mods) {
             val id = mod.optString("id")
             val title = stripTerrariaAndBbCode(mod.optString("title")).ifBlank { id }
             val author = mod.libraryString("author").ifEmpty { id }
             val ver = mod.libraryString("version").let { if (it.isNotBlank() && !it.startsWith("v", true)) "v$it" else it }
             val builtin = mod.optBoolean("builtin")
             val side = if (builtin) ui.t("Built-in") else modSideLabel(mod)
-            val status = when (matches[id]?.optString("status")) {
+            val match = matches[id]
+            val status = when (match?.optString("status")) {
                 "failed" -> ui.t("Workshop query failed")
                 "unmatched" -> ui.t("No unique Workshop match")
                 "incompatible" -> ui.t("No compatible version")
                 else -> ""
             }
             val meta = listOf(status, author, ver, side).filter(String::isNotBlank).joinToString(" · ")
-            val match = matches[id]
             val updBadge = if (match?.optBoolean("update") == true && modUpdateTarget(mod, match, title) != null) "↑ ${match.optString("version")}" else ""
 
             w.str(id)
@@ -1167,6 +1133,9 @@ internal object RustUiBridge {
             w.bool(builtin)
             w.bool(mod.optBoolean("enabled"))
             w.u64(lib.modsThumbIds[id] ?: 0L)
+            w.u64(mod.optLong("size"))
+            w.u64(mod.optLong("changed"))
+            w.bool(match?.optBoolean("update") == true)
         }
     }
 

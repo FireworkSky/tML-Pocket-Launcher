@@ -7,7 +7,7 @@ import org.junit.Test
 
 class LauncherStateWriterTest {
     @Test fun runtimeDownloadMatchesRustFixture() {
-        val expected = requireNotNull(javaClass.getResourceAsStream("/protocol/download-v9.hex"))
+        val expected = requireNotNull(javaClass.getResourceAsStream("/protocol/download-v10.hex"))
             .bufferedReader().use { it.readText() }.trim().split(Regex("\\s+")).map { it.toInt(16).toByte() }.toByteArray()
         val w = LauncherStateWriter()
         w.header(JSONObject().put("glassFlowColor0", "#123456"), 0x0102030405060708L, 1, true, 1, 0)

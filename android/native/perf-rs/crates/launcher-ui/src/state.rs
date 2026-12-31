@@ -348,6 +348,9 @@ pub struct ModItem {
     pub builtin: bool,
     pub enabled: bool,
     pub thumb_id: u64,
+    pub size_bytes: i64,
+    pub changed: i64,
+    pub update_available: bool,
 }
 
 #[derive(Clone, Debug, Default)]

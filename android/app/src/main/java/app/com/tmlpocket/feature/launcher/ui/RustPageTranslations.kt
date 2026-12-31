@@ -120,7 +120,7 @@ internal fun rememberRustPageTranslations(
         derivedStateOf {
             when (ui.page) {
                 "mods", "workshop", "workshop-resources" -> RustStorePacker.visibleWorkshop(ui, store)
-                "manage" -> RustUiBridge.visibleMods(ui, lib)
+                "manage" -> ui.state.optJSONArray("mods").objects()
                 "textures" -> RustUiBridge.visibleTextures(lib)
                 else -> emptyList()
             }

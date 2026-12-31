@@ -1777,13 +1777,6 @@ internal object RustSettingsPacker {
             }
             lvl to line.take(240)
         }
-        val filtered = when (cfg.logsFilter) {
-            1 -> allLines.filter { it.first == 3 }
-            2 -> allLines.filter { it.first == 2 || it.first == 3 }
-            3 -> allLines.filter { it.first == 1 }
-            else -> allLines
-        }
-
         w.bool(cfg.logsLoading)
         w.u8(cfg.logsFilter)
         w.str(ui.t("Refresh"))
@@ -1797,8 +1790,8 @@ internal object RustSettingsPacker {
         w.str(ui.t("Info"))
         w.str(ui.t(if (cfg.logsLoading) "Reading…" else "No log entries yet."))
 
-        w.i32(filtered.size)
-        for ((lvl, text) in filtered) {
+        w.i32(allLines.size)
+        for ((lvl, text) in allLines) {
             w.u8(lvl)
             w.str(text)
         }
@@ -1810,7 +1803,7 @@ internal object RustSettingsPacker {
 
     fun packActivity(w: LauncherStateWriter, ui: LauncherUi, cfg: RustSettingsState) {
         val filterName = when (cfg.activityFilter) { 1 -> "Setup"; 2 -> "Tasks"; 3 -> "Notices"; else -> "All" }
-        val entries = ui.history.asReversed().filter { filterName == "All" || it.kind == filterName }
+        val entries = ui.history.asReversed()
         val fmt = DateFormat.getTimeInstance(DateFormat.SHORT, Locale.forLanguageTag(ui.language))
 
         w.u8(cfg.activityFilter)

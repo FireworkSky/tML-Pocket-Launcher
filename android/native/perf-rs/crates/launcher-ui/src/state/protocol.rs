@@ -4,7 +4,7 @@ use super::*;
 mod sections;
 use sections::{decode_catalog, decode_patches, decode_setting_chips, decode_settings};
 
-const PROTOCOL_VERSION: u8 = 9;
+const PROTOCOL_VERSION: u8 = 10;
 
 struct BinReader<'a> {
     data: &'a [u8],
@@ -447,6 +447,9 @@ impl UiState {
                         builtin: r.read_bool()?,
                         enabled: r.read_bool()?,
                         thumb_id: r.read_u64()?,
+                        size_bytes: r.read_u64()? as i64,
+                        changed: r.read_u64()? as i64,
+                        update_available: r.read_bool()?,
                     });
                 }
                 st.library = LibraryPayload::Mods(ModsState {

@@ -499,7 +499,8 @@ fn draw_settings_panel(
     let panel_base = *hit_id;
     let header_slots: u32 = if single_picker { 0 } else { 8 };
     let block_stride: u32 = if single_picker { 1 } else { 128 };
-    let panel_total = header_slots.wrapping_add((panel.blocks.len() as u32).wrapping_mul(block_stride));
+    let panel_total =
+        header_slots.wrapping_add((panel.blocks.len() as u32).wrapping_mul(block_stride));
     if !is_visible_y(start_y, h, pane_rect, dp) {
         // Reserve deterministic panel+block slots so culling never shifts downstream IDs.
         *hit_id = panel_base.wrapping_add(panel_total);
@@ -663,7 +664,17 @@ fn draw_settings_panel(
                 let mut block_hit = panel_base
                     .wrapping_add(header_slots)
                     .wrapping_add((idx as u32).wrapping_mul(block_stride));
-                draw_setting_block(ctrl, state, block, palette, br, dp, &mut block_hit, atlas, list);
+                draw_setting_block(
+                    ctrl,
+                    state,
+                    block,
+                    palette,
+                    br,
+                    dp,
+                    &mut block_hit,
+                    atlas,
+                    list,
+                );
                 // Clean iOS 26 inset hairline between adjacent setting rows inside a frosted panel
                 if liquid && idx + 1 < total_blocks {
                     let is_div = matches!(block, SettingBlock::Divider { .. })
@@ -3095,6 +3106,15 @@ fn draw_control_canvas(
 // 3. Syntax-Highlighted Diagnostic Logs Console
 // ---------------------------------------------------------------------------
 
+fn log_line_visible(level: u8, filter: u8) -> bool {
+    match filter {
+        1 => level == 3,
+        2 => level == 2 || level == 3,
+        3 => level == 1,
+        _ => true,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn build_logs(
     ctrl: &mut UiController,
@@ -3200,7 +3220,13 @@ pub fn build_logs(
         atlas,
         list,
     );
-    let p = ctrl.push_hit(5401, r_cpy, "logs.copy", !lo.lines.is_empty());
+    let visible_lines: Vec<&LogLineItem> = lo
+        .lines
+        .iter()
+        .filter(|line| log_line_visible(line.level, lo.filter))
+        .collect();
+    let has_lines = !visible_lines.is_empty();
+    let p = ctrl.push_hit(5401, r_cpy, "logs.copy", has_lines);
     draw_pill_button(
         state,
         palette,
@@ -3208,7 +3234,7 @@ pub fn build_logs(
         &lo.s_copy,
         Some(icon_id::COPY),
         PillStyle::Normal,
-        !lo.lines.is_empty(),
+        has_lines,
         p,
         dp,
         atlas,
@@ -3290,7 +3316,7 @@ pub fn build_logs(
     // Dark syntax-highlighted console surface (scissor-culled line by line!)
     let pad = 12.0 * dp;
     let line_h = 18.0 * dp;
-    let content_lines = lo.lines.len().max(1);
+    let content_lines = visible_lines.len().max(1);
     let box_h = (content_lines as f32 * line_h + pad * 2.0).max(200.0 * dp);
     let con_r = Rect::new(body_rect.x, y, body_rect.w, box_h);
     list.rect_bordered(
@@ -3302,7 +3328,7 @@ pub fn build_logs(
         1.0 * dp,
     );
 
-    if lo.lines.is_empty() {
+    if !has_lines {
         list.text(
             atlas,
             &lo.s_empty,
@@ -3317,7 +3343,7 @@ pub fn build_logs(
         );
     } else {
         let max_w = (con_r.w - pad * 2.0).max(100.0 * dp);
-        for (i, ln) in lo.lines.iter().enumerate() {
+        for (i, ln) in visible_lines.iter().enumerate() {
             let ly = con_r.y + pad + (i as f32) * line_h;
             if !is_visible_y(ly, line_h, body_rect, dp) {
                 continue;
@@ -3350,6 +3376,15 @@ pub fn build_logs(
 // ---------------------------------------------------------------------------
 // 4. Session Activity Log
 // ---------------------------------------------------------------------------
+
+fn activity_item_visible(icon: u8, filter: u8) -> bool {
+    match filter {
+        1 => icon == 4,
+        2 => icon == 9,
+        3 => icon == 10,
+        _ => true,
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 pub fn build_activity(
@@ -3450,11 +3485,17 @@ pub fn build_activity(
             list,
         );
     }
+    let visible_items: Vec<&ActivityItem> = ac
+        .items
+        .iter()
+        .filter(|item| activity_item_visible(item.icon, ac.filter))
+        .collect();
+    let has_items = !visible_items.is_empty();
     let clr_act = format!(
         "confirm:activity.clear\x1f{}\x1f{}\x1f{}\x1f1",
         ac.s_clear_title, ac.s_clear_msg, ac.s_clear_confirm
     );
-    let p = ctrl.push_hit(5510, r_clr, clr_act, !ac.items.is_empty());
+    let p = ctrl.push_hit(5510, r_clr, clr_act, has_items);
     draw_pill_button(
         state,
         palette,
@@ -3462,7 +3503,7 @@ pub fn build_activity(
         &ac.s_clear,
         Some(icon_id::TRASH),
         PillStyle::Destructive,
-        !ac.items.is_empty(),
+        has_items,
         p,
         dp,
         atlas,
@@ -3480,7 +3521,7 @@ pub fn build_activity(
     );
     y += tb_h + 10.0 * dp;
 
-    if ac.items.is_empty() {
+    if !has_items {
         let er = Rect::new(body_rect.x, y, body_rect.w, 180.0 * dp);
         draw_empty_state(
             state,
@@ -3496,7 +3537,7 @@ pub fn build_activity(
         return (er.bottom() - start_y) + 14.0 * dp;
     }
 
-    for item in &ac.items {
+    for item in visible_items {
         let ch = 64.0 * dp;
         let cr = Rect::new(body_rect.x, y, body_rect.w, ch);
         if is_visible_y(y, ch, body_rect, dp) {

@@ -1595,6 +1595,55 @@ fn build_instances(
 // 5. Local Mod Manager (Flagship Phase 2 Screen!)
 // ---------------------------------------------------------------------------
 
+fn mod_matches_query(item: &crate::state::ModItem, terms: &[String]) -> bool {
+    if terms.is_empty() {
+        return true;
+    }
+    let haystack = format!("{} {} {}", item.title, item.meta, item.id).to_lowercase();
+    terms.iter().all(|term| haystack.contains(term))
+}
+
+fn mod_sort_metric(item: &crate::state::ModItem, sort: u8) -> i64 {
+    match sort {
+        1 => i64::from(item.enabled),
+        2 => item.size_bytes,
+        3 => item.changed,
+        4 => i64::from(item.update_available),
+        _ => 0,
+    }
+}
+
+fn visible_mod_indices(mods: &ModsState) -> Vec<usize> {
+    let terms: Vec<String> = mods
+        .query
+        .split_whitespace()
+        .map(str::to_lowercase)
+        .collect();
+    let mut visible: Vec<(usize, String)> = mods
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| {
+            let filter_ok = match mods.filter {
+                1 => item.enabled,
+                2 => !item.enabled,
+                3 => item.update_available,
+                _ => true,
+            };
+            filter_ok && mod_matches_query(item, &terms)
+        })
+        .map(|(index, item)| (index, item.title.to_lowercase()))
+        .collect();
+    visible.sort_by(|a, b| {
+        let a_item = &mods.items[a.0];
+        let b_item = &mods.items[b.0];
+        mod_sort_metric(b_item, mods.sort)
+            .cmp(&mod_sort_metric(a_item, mods.sort))
+            .then_with(|| a.1.cmp(&b.1))
+    });
+    visible.into_iter().map(|(index, _)| index).collect()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_mods(
     ctrl: &mut UiController,
@@ -1936,8 +1985,9 @@ fn build_mods(
         );
     }
     y += tb_h + 8.0 * dp;
+    let visible_mods = visible_mod_indices(mods);
 
-    if mods.items.is_empty() {
+    if visible_mods.is_empty() {
         let er = Rect::new(body_rect.x, y, body_rect.w, 176.0 * dp);
         draw_empty_state(
             state,
@@ -1996,7 +2046,8 @@ fn build_mods(
     };
 
     let mut max_bottom = y;
-    for (i, m) in mods.items.iter().enumerate() {
+    for (i, original_index) in visible_mods.iter().copied().enumerate() {
+        let m = &mods.items[original_index];
         let col = i % cols;
         let row = i / cols;
         let cx = body_rect.x + (col as f32) * (col_w + gap);
@@ -2007,7 +2058,7 @@ fn build_mods(
             continue;
         }
 
-        ctrl.translation_rows.push(i);
+        ctrl.translation_rows.push(original_index);
         let base_id = 3000 + (i as u32) * 3;
         let p_card = ctrl.push_hit(base_id, cr, format!("mods.detail:{}|overview", m.id), true);
 
@@ -3563,6 +3614,51 @@ pub(crate) fn build_patches(
 #[cfg(test)]
 mod edition_tests {
     use super::*;
+
+    fn mod_item(
+        id: &str,
+        title: &str,
+        enabled: bool,
+        size_bytes: i64,
+        changed: i64,
+        update_available: bool,
+    ) -> crate::state::ModItem {
+        crate::state::ModItem {
+            id: id.into(),
+            title: title.into(),
+            meta: "author · v1 · Both".into(),
+            enabled,
+            size_bytes,
+            changed,
+            update_available,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn mod_filtering_and_sorting_run_in_rust() {
+        let mods = ModsState {
+            items: vec![
+                mod_item("alpha", "Alpha", false, 100, 5, false),
+                mod_item("beta-tool", "Beta Tool", true, 300, 10, true),
+                mod_item("beta-addon", "Beta Addon", false, 50, 20, true),
+            ],
+            ..Default::default()
+        };
+        let mut filtered = mods.clone();
+        filtered.query = "beta".into();
+        filtered.sort = 2;
+        assert_eq!(visible_mod_indices(&filtered), vec![1, 2]);
+
+        let mut enabled = mods.clone();
+        enabled.filter = 1;
+        assert_eq!(visible_mod_indices(&enabled), vec![1]);
+
+        let mut updates = mods.clone();
+        updates.filter = 3;
+        updates.sort = 4;
+        assert_eq!(visible_mod_indices(&updates), vec![2, 1]);
+    }
 
     #[test]
     fn steam_import_fills_the_action_area_without_a_secondary_action() {
