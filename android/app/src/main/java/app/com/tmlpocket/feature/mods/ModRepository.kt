@@ -10,7 +10,6 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
-import org.json.JSONTokener
 
 class ModRepository @JvmOverloads constructor(
     val userData: File,
@@ -43,7 +42,9 @@ class ModRepository @JvmOverloads constructor(
         if (restored) return null
         restored = true
         val file = indexFile ?: return null
-        return runCatching { JSONObject(file.readText()).getJSONObject("mods") }.getOrNull()
+        return runCatching {
+            BoundedJson.parseObject(file, MAX_JSON_BYTES).getJSONObject("mods")
+        }.getOrNull()
     }
 
     private fun saveIndex() {
@@ -236,7 +237,7 @@ class ModRepository @JvmOverloads constructor(
         if (Files.isSymbolicLink(file.toPath())) return null
         val record = sourceRecord(file) ?: return null
         if (!record.isFile) return null
-        val saved = JSONObject(record.readText())
+        val saved = BoundedJson.parseObject(record, MAX_JSON_BYTES)
         if (saved.getString("sha256") != digestOfFile()) return null
         saved.getString("id")
     }.getOrNull()
@@ -422,30 +423,11 @@ class ModRepository @JvmOverloads constructor(
         }
     }
 
-    fun packs(): JSONArray = if (packsFile.isFile) JSONArray(packsFile.readText()) else JSONArray()
+    fun packs(): JSONArray =
+        if (packsFile.isFile) BoundedJson.parseArray(packsFile, MAX_JSON_BYTES) else JSONArray()
 
     fun importPack(file: File, defaultName: String): JSONObject {
-        require(file.length() in 1..MAX_PACK_BYTES) { "The mod pack file is too large." }
-        val bytes = file.readBytes()
-        val charset = when {
-            bytes.size >= 2 && bytes[0] == 0xff.toByte() && bytes[1] == 0xfe.toByte() -> Charsets.UTF_16LE
-            bytes.size >= 2 && bytes[0] == 0xfe.toByte() && bytes[1] == 0xff.toByte() -> Charsets.UTF_16BE
-            else -> Charsets.UTF_8
-        }
-        val reader = JSONTokener(String(bytes, charset).removePrefix("\uFEFF"))
-        val value = reader.nextValue()
-        require(reader.nextClean() == '\u0000') { "Unexpected content after the mod pack JSON." }
-        val (name, list) = when (value) {
-            is JSONArray -> defaultName to value
-            is JSONObject -> {
-                val name = value.opt("name") as? String ?: error("The mod pack has no name.")
-                name to (value.optJSONArray("mods") ?: error("The mod pack is missing its mods list."))
-            }
-            else -> error("Choose a JSON file containing a mod list.")
-        }
-        val ids = (0 until list.length()).map { index ->
-            list.get(index) as? String ?: error("Mod list entry ${index + 1} must be an internal mod name")
-        }
+        val (name, ids) = BoundedJson.parsePack(file, MAX_PACK_BYTES, defaultName)
         return savePack(name, ids)
     }
 
@@ -490,10 +472,11 @@ class ModRepository @JvmOverloads constructor(
     private fun metadata() = scan().mapNotNull { it.second.getOrNull() }.associateBy { it.name }
 
     private fun enabled(): Set<String> =
-        if (enabledFile.isFile) JSONArray(enabledFile.readText()).strings().toSet() else emptySet()
+        if (enabledFile.isFile) BoundedJson.parseArray(enabledFile, MAX_JSON_BYTES).strings().toSet() else emptySet()
 
     companion object {
         internal const val MAX_PACK_BYTES = 16L * 1024 * 1024
+        private const val MAX_JSON_BYTES = 16L * 1024 * 1024
 
         private fun dependencyReference(reference: String): Pair<String, String> =
             reference.substringBefore('@').trim() to reference.substringAfter('@', "").trim()

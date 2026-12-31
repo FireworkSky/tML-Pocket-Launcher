@@ -1,4 +1,6 @@
 pub mod adpf;
+#[cfg(unix)]
+pub mod archive;
 pub mod cpu_scheduling;
 #[cfg(any(target_arch = "aarch64", test))]
 pub mod gpu_clock_pin;

@@ -41,7 +41,7 @@ internal object PackageVersionReader {
         val metadata = File(root, "launcher-package.json")
         if (metadata.isFile && metadata.length() <= 20480)
             runCatching {
-                    val json = JSONObject(metadata.readText())
+                    val json = JSONObject(String(readBoundedFile(metadata, 20480), Charsets.UTF_8))
                     if (json.optInt("format") == 1 && json.optInt("appId") == 105600)
                         terrariaVersion(json.optString("version"))
                     else null
@@ -53,7 +53,7 @@ internal object PackageVersionReader {
         files
             .filter { it.isFile && it.name == "gameinfo" && it.length() <= 20480 }
             .forEach {
-                val lines = it.readLines()
+                val lines = String(readBoundedFile(it, 20480), Charsets.UTF_8).lines()
                 if (lines.firstOrNull()?.trim()?.equals("Terraria", true) == true)
                     terrariaVersion(lines.getOrNull(1))?.let { version ->
                         return version

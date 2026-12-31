@@ -1,7 +1,6 @@
 package app.com.tmlpocket.feature.installation.domain
 
 import java.io.File
-import java.io.FilterOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.channels.Channels
@@ -21,9 +20,6 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CancellationException
 import java.util.zip.CRC32
-import java.util.zip.ZipEntry
-import java.util.zip.ZipFile
-import java.util.zip.ZipOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -727,45 +723,29 @@ internal class SaveBackupRepository(
         }
     }
 
+    private fun archiveLimits() = ArchiveZipLimits(
+        maxArchiveBytes = MAX_BYTES,
+        maxTotalBytes = MAX_BYTES,
+        maxFileBytes = MAX_BYTES,
+        maxEntries = MAX_ENTRIES,
+        maxNameBytes = MAX_PATH_BYTES,
+        maxDepth = MAX_DEPTH,
+    )
+
+    private fun cancelledRequested(cancelled: () -> Boolean): Boolean =
+        cancelled() || Thread.currentThread().isInterrupted
+
     private fun writeArchive(data: Path, staged: Path, cancelled: () -> Boolean) {
-        var files = 0
-        var bytes = 0L
-        val names = Names()
-        FileChannel.open(staged, CREATE_NEW, WRITE, NOFOLLOW_LINKS).use { channel ->
-            val bounded = ArchiveOutput(Channels.newOutputStream(channel))
-            ZipOutputStream(bounded).use { zip ->
-                for (name in TREES) {
-                    val tree = data.resolve(name)
-                    if (!exists(tree)) continue
-                    walk(tree, name, 1, cancelled) { path, relative, attributes ->
-                        val entryName = relative + if (attributes.isDirectory) "/" else ""
-                        names.add(entryName)
-                        val entry = ZipEntry(entryName)
-                        entry.time = attributes.lastModifiedTime().toMillis()
-                        zip.putNextEntry(entry)
-                        if (!attributes.isDirectory) {
-                            checkBackup(attributes.size() <= MAX_BYTES - bytes) { "The save data exceeds 16 GiB." }
-                            val crc = CRC32()
-                            val copied = Files.newInputStream(path, READ, NOFOLLOW_LINKS).use {
-                                copy(it, zip, MAX_BYTES - bytes, cancelled, crc)
-                            }
-                            val after = regular(path)
-                            checkBackup(copied == attributes.size() && copied == after.size() &&
-                                attributes.lastModifiedTime() == after.lastModifiedTime() &&
-                                attributes.fileKey() == after.fileKey()) { "Save files changed during backup. Close the game and try again." }
-                            bytes += copied
-                            files++
-                        }
-                        zip.closeEntry()
-                    }
-                }
-                checkBackup(files > 0) { "There are no save files to back up." }
-                checkCancelled(cancelled)
-                zip.finish()
-                zip.flush()
-                channel.force(true)
-            }
-        }
+        checkCancelled(cancelled)
+        val summary = ArchiveZip.writeTree(
+            sourceRoot = data.toFile(),
+            destination = staged.toFile(),
+            roots = TREES,
+            sync = true,
+            limits = archiveLimits(),
+            cancelled = { cancelledRequested(cancelled) },
+        )
+        checkBackup(summary.files > 0) { "There are no save files to back up." }
         // Validate our own output with the same metadata limits used by restore.
         inspectDirectory(staged, cancelled)
         checkCancelled(cancelled)
@@ -891,27 +871,16 @@ internal class SaveBackupRepository(
         }
     }
 
-    private fun zipParts(entry: ZipEntry): List<String> {
-        val raw = entry.name.removeSuffix("/")
-        val parts = raw.split('/').dropWhile { it == "." }
-        checkBackup(!raw.startsWith('/') && '\\' !in raw && ':' !in raw &&
-            raw.none { it.code < 32 || it.code == 127 } && parts.size <= MAX_DEPTH &&
-            parts.none { it.isEmpty() || it == "." || it == ".." }) { "Unsafe path in ZIP." }
-        return parts
-    }
-
     /** Select one save root. A full game export can also contain Mods/foo/Players or macOS metadata. */
-    private fun savePrefix(zip: ZipFile, cancelled: () -> Boolean): List<String> {
+    private fun savePrefix(entries: List<ArchiveZipEntry>, cancelled: () -> Boolean): List<String> {
         var prefix: List<String>? = null
         var ambiguous = false
-        val entries = zip.entries()
-        while (entries.hasMoreElements()) {
+        for (entry in entries) {
             checkCancelled(cancelled)
-            val entry = entries.nextElement()
-            val parts = zipParts(entry)
+            val parts = entry.name.split('/')
             if ("__MACOSX" in parts) continue
             val start = parts.indexOfFirst { it in TREES }
-            if (start < 0 || (start == parts.lastIndex && !entry.isDirectory)) continue
+            if (start < 0 || (start == parts.lastIndex && !entry.directory)) continue
             val parent = parts.take(start)
             val best = prefix
             if (best == null || start < best.size) {
@@ -928,67 +897,75 @@ internal class SaveBackupRepository(
     private fun processArchive(
         archive: Path, destination: Path?, cancelled: () -> Boolean, wrapped: Boolean = false, batch: ImportBatch? = null
     ): Int {
-        val expectedEntries = inspectDirectory(archive, cancelled)
+        regular(archive)
+        val entries = ArchiveZip.list(archive.toFile(), archiveLimits()) {
+            checkCancelled(cancelled)
+            false
+        }
         if (batch != null) {
-            batch.archiveEntries += expectedEntries
+            batch.archiveEntries += entries.size
             checkBackup(batch.archiveEntries <= MAX_ENTRIES) { "Selected ZIP files contain too many entries." }
         }
         val names = Names()
-        var seen = 0
+        val limit = archiveLimits()
+        val prefix = if (wrapped) savePrefix(entries, cancelled) else null
+        val prefixText = prefix?.takeIf { it.isNotEmpty() }?.joinToString("/")
         var total = batch?.bytes ?: 0L
-        var files = 0
-        ZipFile(archive.toFile()).use { zip ->
-            val prefix = if (wrapped) savePrefix(zip, cancelled) else null
-            val entries = zip.entries()
-            while (entries.hasMoreElements()) {
-                checkCancelled(cancelled)
-                val entry = entries.nextElement()
-                seen++
-                val name = if (prefix != null) {
-                    val parts = zipParts(entry)
-                    // Do not inflate or reinterpret unrelated content, even if it contains another Players tree.
-                    if (parts.size <= prefix.size || parts.subList(0, prefix.size) != prefix ||
-                        parts[prefix.size] !in TREES || (parts.lastIndex == prefix.size && !entry.isDirectory)) continue
-                    parts.drop(prefix.size).joinToString("/") + if (entry.isDirectory) "/" else ""
-                } else entry.name
-                val relative = names.add(name)
-                batch?.names?.add(name, allowExisting = entry.isDirectory)
-                checkBackup(entry.method == ZipEntry.STORED || entry.method == ZipEntry.DEFLATED) { "Unsupported ZIP compression method in the backup." }
-                checkBackup(entry.size in 0..MAX_BYTES && entry.compressedSize in 0..MAX_BYTES) { "Invalid file size in the backup." }
-                val target = destination?.resolve(relative)
-                checkBackup(target == null || target.normalize().startsWith(destination)) { "The backup contains an unsafe path." }
-                if (entry.isDirectory) {
-                    checkBackup(entry.size == 0L) { "A directory entry in the backup contains file data." }
-                    if (target != null) directory(Files.createDirectories(target))
-                } else {
-                    checkBackup(entry.size <= MAX_BYTES - total) { "The extracted backup exceeds 16 GiB." }
-                    val crc = CRC32()
-                    val copied = zip.getInputStream(entry).use { input ->
-                        val limit = minOf(entry.size, MAX_BYTES - total)
-                        if (target == null) {
-                            copy(input, DISCARD, limit, cancelled, crc)
-                        } else {
-                            directory(Files.createDirectories(target.parent))
-                            FileChannel.open(target, CREATE_NEW, WRITE, NOFOLLOW_LINKS).use { output ->
-                                val count = copy(input, Channels.newOutputStream(output), limit, cancelled, crc)
-                                output.force(true)
-                                count
-                            }
-                        }
-                    }
-                    checkBackup(copied == entry.size && crc.value == entry.crc) { "The save backup is damaged or incomplete." }
-                    total += copied
-                    files++
-                }
+        var selected = 0
+        for (entry in entries) {
+            checkCancelled(cancelled)
+            val parts = entry.name.split('/')
+            val selectedParts = if (prefix != null) {
+                if (parts.size <= prefix.size || parts.subList(0, prefix.size) != prefix ||
+                    parts[prefix.size] !in TREES ||
+                    (parts.lastIndex == prefix.size && !entry.directory)
+                ) continue
+                parts.drop(prefix.size)
+            } else parts
+            val name = selectedParts.joinToString("/") + if (entry.directory) "/" else ""
+            names.add(name)
+            batch?.names?.add(name, allowExisting = entry.directory)
+            checkBackup(entry.method == 0 || entry.method == 8) {
+                "Unsupported ZIP compression method in the backup."
             }
+            checkBackup(entry.size in 0..MAX_BYTES && entry.compressedSize in 0..MAX_BYTES) {
+                "Invalid file size in the backup."
+            }
+            if (entry.directory) {
+                checkBackup(entry.size == 0L) { "A directory entry in the backup contains file data." }
+            } else {
+                checkBackup(entry.size <= MAX_BYTES - total) { "The extracted backup exceeds 16 GiB." }
+                total += entry.size
+            }
+            selected++
         }
-        checkBackup(seen == expectedEntries && files > 0) { "Missing Players or Worlds saves or inconsistent ZIP directories." }
-        batch?.bytes = total
+        checkBackup(selected > 0) { "Missing Players or Worlds saves or inconsistent ZIP directories." }
+        val destinationFile = destination?.toFile()
+        val summary = ArchiveZip.extract(
+            archive = archive.toFile(),
+            destination = destinationFile,
+            prefix = prefixText,
+            saveOnly = true,
+            syncFiles = destinationFile != null,
+            limits = limit,
+            cancelled = { cancelledRequested(cancelled) },
+        )
+        val files = summary.files.toInt()
+        checkBackup(summary.entries.toInt() == selected && files > 0) {
+            "Missing Players or Worlds saves or inconsistent ZIP directories."
+        }
+        batch?.bytes = (batch?.bytes ?: 0L) + summary.bytes
+        if (batch != null) checkBackup(batch.bytes <= MAX_BYTES) { "The extracted backup exceeds 16 GiB." }
         return files
     }
 
-    private fun inspectDirectory(archive: Path, cancelled: () -> Boolean): Int =
-        ZipDirectory.inspect(archive.toFile(), regular(archive).size(), MAX_BYTES, MAX_ENTRIES) { checkCancelled(cancelled) }
+    private fun inspectDirectory(archive: Path, cancelled: () -> Boolean): Int {
+        regular(archive)
+        return ArchiveZip.list(archive.toFile(), archiveLimits()) {
+            checkCancelled(cancelled)
+            false
+        }.size
+    }
 
     private fun archives(backups: Path): List<Path> {
         val result = ArrayList<Path>()
@@ -1113,20 +1090,6 @@ internal class SaveBackupRepository(
         }
     }
 
-    private class ArchiveOutput(output: OutputStream) : FilterOutputStream(output) {
-        private var size = 0L
-        override fun write(value: Int) {
-            checkBackup(size < MAX_BYTES) { "The backup exceeds 16 GiB." }
-            out.write(value)
-            size++
-        }
-        override fun write(bytes: ByteArray, offset: Int, length: Int) {
-            checkBackup(length.toLong() <= MAX_BYTES - size) { "The backup exceeds 16 GiB." }
-            out.write(bytes, offset, length)
-            size += length
-        }
-    }
-
     /** Also rejects case/Unicode aliases and file-vs-directory collisions on portable storage. */
     private class Names {
         private val explicit = HashSet<String>()
@@ -1173,10 +1136,6 @@ internal class SaveBackupRepository(
 
     private companion object {
         val MONITOR = Any()
-        val DISCARD = object : OutputStream() {
-            override fun write(value: Int) = Unit
-            override fun write(bytes: ByteArray, offset: Int, length: Int) = Unit
-        }
         val TREES = listOf("Players", "Worlds")
         const val TRANSACTION = ".save-backup-restore"
         const val MAX_BYTES = 16L * 1024 * 1024 * 1024

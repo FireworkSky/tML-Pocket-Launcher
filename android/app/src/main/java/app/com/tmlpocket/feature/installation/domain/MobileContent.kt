@@ -23,7 +23,9 @@ internal object MobileContent {
         cachedReport?.takeIf { it.path == path && it.modified == modified && it.size == size }?.let {
             return it.value
         }
-        val value = runCatching { JSONObject(file.readText()) }.getOrNull() ?: return null
+        val value = runCatching {
+            JSONObject(String(readBoundedFile(file, 16L * 1024 * 1024), Charsets.UTF_8))
+        }.getOrNull() ?: return null
         cachedReport = CachedReport(path, modified, size, value)
         return value
     }
@@ -31,7 +33,10 @@ internal object MobileContent {
     fun convertedControlArt(terrariaRoot: File): File? {
         val art = File(terrariaRoot, CONTROL_ART_DIRECTORY)
         val revision = File(art, "revision")
-        return art.takeIf { revision.isFile && revision.readText() == CONTROL_ART_REVISION }
+        val marker = runCatching {
+            String(readBoundedFile(revision, 64), Charsets.UTF_8).trim()
+        }.getOrNull()
+        return art.takeIf { marker == CONTROL_ART_REVISION }
     }
 
     fun excluded(root: File): Set<String> {

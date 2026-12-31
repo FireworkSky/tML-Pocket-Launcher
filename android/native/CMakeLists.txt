@@ -395,6 +395,7 @@ add_dependencies(tml_perf_core_rs tml_perf_core_rs_build)
 add_library(main SHARED
     src/android_bridge.cpp
     src/discord_presence.cpp
+    src/archive_jni.cpp
     src/jni_entry.cpp
     src/launch_verify_jni.cpp
     src/store_ipc_jni.cpp

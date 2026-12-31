@@ -572,7 +572,7 @@ internal class LauncherController(private val context: Context) {
                                 "files.image" -> fileBrowser.image(params)
                                 "textures.list" -> {
                                     check(params.getString("instance") == instances.activeId()) { "The active instance changed. Refresh the list." }
-                                    app.com.tmlpocket.feature.mods.DownloadedTextures(gameStorage.userData()).list()
+                                    app.com.tmlpocket.feature.mods.DownloadedTextures(gameStorage.userData()).listWithIcons()
                                 }
                                 "mods.icons" -> mods.icons(params.getJSONArray("ids").strings())
                                 "mods.configs.list" -> app.com.tmlpocket.feature.mods.ModConfigRepository.list(

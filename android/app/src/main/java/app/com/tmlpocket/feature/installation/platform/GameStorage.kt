@@ -241,6 +241,6 @@ internal object SharedGameMigration {
 
 private fun packageInstaller(root: File, steam: SteamGameLibrary? = null) = GamePackageInstaller(
     root,
-    if (Build.VERSION.SDK_INT < 26) PackageZipReader.LEGACY else PackageZipReader.COMMONS,
+    PackageZipReader.NATIVE,
     steam,
 )

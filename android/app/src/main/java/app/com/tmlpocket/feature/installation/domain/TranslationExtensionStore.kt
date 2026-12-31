@@ -11,7 +11,6 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.zip.ZipEntry
-import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
@@ -145,26 +144,53 @@ internal class TranslationExtensionStore(
     private fun extract(file: File, destination: File, checkCancelled: () -> Unit) {
         if (destination.exists()) check(destination.deleteRecursively())
         check(destination.mkdir())
-        val count = ZipDirectory.inspect(file, file.length(), LIMIT, MAX_ENTRIES, checkCancelled)
-        ZipFile(file).use { zip ->
-            require(count == zip.size())
-            val seen = mutableSetOf<String>()
-            var remaining = LIMIT
-            for (entry in zip.entries()) {
+        val limits = ArchiveZipLimits(
+            maxArchiveBytes = LIMIT,
+            maxTotalBytes = LIMIT,
+            maxFileBytes = LIMIT,
+            maxEntries = MAX_ENTRIES,
+            maxNameBytes = 1024,
+            maxDepth = 64,
+        )
+        var cancelled = false
+        val entries = ArchiveZip.list(file, limits) {
+            if (cancelled) true else try {
                 checkCancelled()
-                val path = checkedPath(if (entry.isDirectory) entry.name.removeSuffix("/") else entry.name)
-                require(seen.add(path.lowercase(Locale.ROOT))) { "Duplicate translation package path" }
-                if (entry.isDirectory) continue
-                val perFileLimit = payloadLimit(path)
-                require(entry.size >= 0 && entry.size <= minOf(remaining, perFileLimit))
-                if (entry.size == 0L) require(path == CORRECTIONS)
-                val target = File(destination, path)
-                check(target.parentFile!!.mkdirs() || target.parentFile!!.isDirectory)
-                val size = zip.getInputStream(entry).use { input -> target.outputStream().use { copy(input, it, entry.size, checkCancelled) } }
-                require(size == entry.size)
-                remaining -= size
+                false
+            } catch (_: java.util.concurrent.CancellationException) {
+                cancelled = true
+                true
             }
         }
+        val seen = mutableSetOf<String>()
+        var remaining = LIMIT
+        for (entry in entries) {
+            checkCancelled()
+            val path = checkedPath(entry.name)
+            require(seen.add(path.lowercase(Locale.ROOT))) { "Duplicate translation package path" }
+            if (entry.directory) continue
+            val perFileLimit = payloadLimit(path)
+            require(entry.size >= 0 && entry.size <= minOf(remaining, perFileLimit))
+            if (entry.size == 0L) require(path == CORRECTIONS)
+            remaining -= entry.size
+        }
+        ArchiveZip.extract(
+            archive = file,
+            destination = destination,
+            prefix = null,
+            saveOnly = false,
+            syncFiles = false,
+            limits = limits,
+            cancelled = {
+                if (cancelled) true else try {
+                    checkCancelled()
+                    false
+                } catch (_: java.util.concurrent.CancellationException) {
+                    cancelled = true
+                    true
+                }
+            },
+        )
     }
 
     private fun validatePackage(directory: File, payload: Map<String, String>): TranslationPack {

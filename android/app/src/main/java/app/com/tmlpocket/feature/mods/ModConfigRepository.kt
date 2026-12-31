@@ -52,7 +52,7 @@ internal object ModConfigRepository {
         val file = safeConfigFile(userData, fileName)
         require(file.isFile) { "Configuration file not found: $fileName" }
         require(file.length() <= MAX_CONFIG_BYTES) { "Configuration file exceeds 2 MB" }
-        val text = file.readText(Charsets.UTF_8)
+        val text = BoundedJson.readUtf8(file, MAX_CONFIG_BYTES)
         val parsedOk = runCatching { JSONObject(text) }.isSuccess
         return JSONObject()
             .put("name", file.name)
