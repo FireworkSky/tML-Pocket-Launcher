@@ -76,8 +76,10 @@ internal class RustLauncherView(
     private val vsyncScheduled = AtomicBoolean(false)
     private var latestState: ByteArray? = null
     private data class PendingThumb(val id: Long, val w: Int, val h: Int, val argb: IntArray)
-    private val pendingThumbs = ArrayDeque<PendingThumb>()
+    private val thumbLock = Any()
+    private val pendingThumbs = LinkedHashMap<Long, PendingThumb>()
     private var pendingThumbBytes = 0L
+    private var thumbDrainPosted = false
     private data class PendingState(
         val bytes: ByteArray,
         val style: String,
@@ -150,9 +152,11 @@ internal class RustLauncherView(
             stateDrainPosted = false
             pendingState.also { pendingState = null }
         } ?: return@Runnable
+        var visualChange = false
         if (next.style != fontStyle || next.fontVersion != fontRevision) {
             fontStyle = next.style
             fontRevision = next.fontVersion
+            visualChange = true
             font = when (next.style) {
                 "sans" -> Typeface.SANS_SERIF
                 "serif" -> Typeface.SERIF
@@ -164,14 +168,18 @@ internal class RustLauncherView(
         }
         if (next.iconVersion != iconRevision) {
             iconRevision = next.iconVersion
+            visualChange = true
             if (surfaceAttached && handle != 0L) RustUiBridge.uploadAllIcons(context, handle, density, logoOnly = true)
             else iconsUploaded = false
         }
-        latestState = next.bytes
+        val bytesChanged = latestState?.let { !it.contentEquals(next.bytes) } ?: true
+        if (bytesChanged) {
+            latestState = next.bytes
+            if (handle != 0L) RustUiBridge.nativeSetState(handle, next.bytes)
+        }
         if (handle != 0L) {
-            RustUiBridge.nativeSetState(handle, next.bytes)
             applyScalarsOnRenderThread()
-            if (surfaceAttached && !renderPaused) {
+            if ((bytesChanged || visualChange) && surfaceAttached && !renderPaused) {
                 scheduleNextFrameOnRenderThread()
             }
         }
@@ -234,25 +242,43 @@ internal class RustLauncherView(
 
     fun uploadThumb(thumbId: Long, width: Int, height: Int, argb: IntArray) {
         if (!RustUiBridge.isLoaded || thumbId == 0L) return
-        renderHandler.post {
-            if (handle != 0L && surfaceAttached) {
-                RustUiBridge.nativeUploadThumbArgb(handle, thumbId, width, height, argb, false)
-                if (!renderPaused) {
-                    scheduleNextFrameOnRenderThread()
-                }
-            } else {
-                val bytes = argb.size.toLong() * 4L
-                if (bytes <= MAX_PENDING_THUMB_BYTES) {
-                    while (pendingThumbs.isNotEmpty() &&
-                        (pendingThumbs.size >= MAX_PENDING_THUMBS || pendingThumbBytes + bytes > MAX_PENDING_THUMB_BYTES)
-                    ) {
-                        pendingThumbBytes -= pendingThumbs.removeFirst().argb.size.toLong() * 4L
-                    }
-                    pendingThumbs.addLast(PendingThumb(thumbId, width, height, argb))
-                    pendingThumbBytes += bytes
-                }
+        val bytes = argb.size.toLong() * 4L
+        if (bytes > MAX_PENDING_THUMB_BYTES) return
+        val schedule = synchronized(thumbLock) {
+            pendingThumbs.remove(thumbId)?.let { pendingThumbBytes -= it.argb.size.toLong() * 4L }
+            while (pendingThumbs.isNotEmpty() &&
+                (pendingThumbs.size >= MAX_PENDING_THUMBS || pendingThumbBytes + bytes > MAX_PENDING_THUMB_BYTES)
+            ) {
+                val oldest = pendingThumbs.keys.first()
+                pendingThumbs.remove(oldest)?.let { pendingThumbBytes -= it.argb.size.toLong() * 4L }
+            }
+            pendingThumbs[thumbId] = PendingThumb(thumbId, width, height, argb)
+            pendingThumbBytes += bytes
+            if (thumbDrainPosted) false else {
+                thumbDrainPosted = true
+                true
             }
         }
+        if (schedule) renderHandler.post(thumbDrain)
+    }
+
+    private val thumbDrain = Runnable {
+        if (handle == 0L || !surfaceAttached) {
+            synchronized(thumbLock) { thumbDrainPosted = false }
+            return@Runnable
+        }
+        val batch = synchronized(thumbLock) {
+            thumbDrainPosted = false
+            val values = pendingThumbs.values.toList()
+            pendingThumbs.clear()
+            pendingThumbBytes = 0L
+            values
+        }
+        if (batch.isEmpty()) return@Runnable
+        for (thumb in batch) {
+            RustUiBridge.nativeUploadThumbArgb(handle, thumb.id, thumb.w, thumb.h, thumb.argb, false)
+        }
+        if (!renderPaused) scheduleNextFrameOnRenderThread()
     }
 
     fun setWallpaper(file: File?, audio: Boolean) {
@@ -321,11 +347,16 @@ internal class RustLauncherView(
                     RustUiBridge.uploadAllIcons(context.applicationContext, handle, density)
                     iconsUploaded = true
                 }
-                while (pendingThumbs.isNotEmpty()) {
-                    val t = pendingThumbs.removeFirst()
+                val thumbs = synchronized(thumbLock) {
+                    val values = pendingThumbs.values.toList()
+                    pendingThumbs.clear()
+                    pendingThumbBytes = 0L
+                    thumbDrainPosted = false
+                    values
+                }
+                for (t in thumbs) {
                     RustUiBridge.nativeUploadThumbArgb(handle, t.id, t.w, t.h, t.argb, false)
                 }
-                pendingThumbBytes = 0L
                 latestState?.let { RustUiBridge.nativeSetState(handle, it) }
                 applyScalarsOnRenderThread()
                 lastFrameNanos = 0L

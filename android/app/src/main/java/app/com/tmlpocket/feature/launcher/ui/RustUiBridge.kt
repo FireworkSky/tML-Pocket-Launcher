@@ -45,6 +45,29 @@ internal fun steamEditionPrimary(installed: JSONObject?, activeSource: String): 
 internal object RustUiBridge {
     private const val TAG = "tMLRustUI"
 
+    private class SameRef(val value: Any?) {
+        override fun equals(other: Any?) = other is SameRef && other.value === value
+        override fun hashCode() = System.identityHashCode(value)
+    }
+
+    private class ScreenPayloadCache {
+        private var mode = -1
+        private var key: Any? = null
+        private var bytes: ByteArray? = null
+
+        @Synchronized
+        fun pack(mode: Int, key: Any, build: () -> ByteArray): ByteArray {
+            if (this.mode == mode && this.key == key) bytes?.let { return it }
+            val created = build()
+            this.mode = mode
+            this.key = key
+            this.bytes = created
+            return created
+        }
+    }
+
+    private val screenPayloadCache = ScreenPayloadCache()
+
     val isLoaded: Boolean = try {
         loadNativeLibrary("tml_ui")
         true
@@ -664,16 +687,47 @@ internal object RustUiBridge {
             6 -> packMods(w, ui, lib, translations)
             7 -> packPacks(w, ui, lib)
             8, 9 -> packSaves(w, ui, lib, context, isPlayer = screenMode == 8)
-            10 -> packTextures(w, ui, lib, translations)
-            11 -> packBackups(w, ui, lib)
+            10 -> w.raw(screenPayloadCache.pack(10, listOf(
+                SameRef(lib.texturesEntries), SameRef(lib.texturesThumbIds), lib.texturesLoading,
+                lib.texturesError, lib.texturesQuery, ui.language, SameRef(translations),
+            )) {
+                val payload = LauncherStateWriter()
+                packTextures(payload, ui, lib, translations)
+                payload.toByteArray()
+            })
+            11 -> w.raw(screenPayloadCache.pack(11, listOf(
+                SameRef(lib.backupsEntries), lib.backupsLoading, lib.backupsError, ui.language,
+            )) {
+                val payload = LauncherStateWriter()
+                packBackups(payload, ui, lib)
+                payload.toByteArray()
+            })
             12 -> packFiles(w, ui)
             13 -> packPatches(w, ui, lib)
             14 -> RustSettingsPacker.packSettings(w, context, ui, lib, cfg)
             24 -> RustStorePacker.packGog(w, ui, store, context.resources.configuration.screenWidthDp)
             15 -> RustSettingsPacker.packControls(w, ui, cfg)
-            16 -> RustSettingsPacker.packLogs(w, ui, cfg)
-            17 -> RustSettingsPacker.packActivity(w, ui, cfg)
-            18 -> RustSettingsPacker.packNews(w, ui, cfg)
+            16 -> w.raw(screenPayloadCache.pack(16, listOf(
+                cfg.logsLoading, cfg.logsFilter, SameRef(cfg.logsLines), ui.language,
+            )) {
+                val payload = LauncherStateWriter()
+                RustSettingsPacker.packLogs(payload, ui, cfg)
+                payload.toByteArray()
+            })
+            17 -> w.raw(screenPayloadCache.pack(17, listOf(
+                cfg.activityFilter, ui.history.size, ui.history.lastOrNull(), ui.language,
+            )) {
+                val payload = LauncherStateWriter()
+                RustSettingsPacker.packActivity(payload, ui, cfg)
+                payload.toByteArray()
+            })
+            18 -> w.raw(screenPayloadCache.pack(18, listOf(
+                SameRef(cfg.newsEntries), cfg.newsFailed, cfg.newsLoading, ui.language,
+            )) {
+                val payload = LauncherStateWriter()
+                RustSettingsPacker.packNews(payload, ui, cfg)
+                payload.toByteArray()
+            })
             19 -> RustStorePacker.packWorkshop(w, ui, store, translations)
             20 -> RustStorePacker.packDownloads(w, ui, translations)
             21 -> RustStorePacker.packModProjects(w, context, ui, store)

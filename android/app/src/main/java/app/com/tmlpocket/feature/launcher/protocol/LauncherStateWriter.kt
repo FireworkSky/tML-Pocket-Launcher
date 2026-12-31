@@ -24,6 +24,8 @@ internal class LauncherStateWriter(initialCap: Int = 4096) {
         i32(b.size)
         out.write(b)
     }
+    fun raw(bytes: ByteArray) = out.write(bytes)
+
     fun toByteArray(): ByteArray = out.toByteArray()
 
     fun header(prefs: JSONObject, fontKey: Long, skinCode: Int, dark: Boolean, screenMode: Int, modalKind: Int) {

@@ -23,4 +23,12 @@ class LauncherStateWriterTest {
         w.download("Прогресс", ".NET 11", localeFixture("cancel"))
         assertArrayEquals(expected, w.toByteArray())
     }
+
+    @Test fun rawAppendsCachedScreenPayloadBytes() {
+        val w = LauncherStateWriter()
+        w.bool(true)
+        w.raw(byteArrayOf(3, 4, 5))
+        w.u8(6)
+        assertArrayEquals(byteArrayOf(1, 3, 4, 5, 6), w.toByteArray())
+    }
 }
