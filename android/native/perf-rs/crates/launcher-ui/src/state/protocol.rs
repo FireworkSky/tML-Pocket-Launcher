@@ -4,7 +4,7 @@ use super::*;
 mod sections;
 use sections::{decode_catalog, decode_patches, decode_setting_chips, decode_settings};
 
-const PROTOCOL_VERSION: u8 = 12;
+const PROTOCOL_VERSION: u8 = 13;
 
 struct BinReader<'a> {
     data: &'a [u8],
@@ -37,6 +37,11 @@ impl<'a> BinReader<'a> {
         let b: [u8; 8] = self.data.get(self.pos..self.pos + 8)?.try_into().ok()?;
         self.pos += 8;
         Some(u64::from_le_bytes(b))
+    }
+    fn read_i64(&mut self) -> Option<i64> {
+        let b: [u8; 8] = self.data.get(self.pos..self.pos + 8)?.try_into().ok()?;
+        self.pos += 8;
+        Some(i64::from_le_bytes(b))
     }
     fn read_f32(&mut self) -> Option<f32> {
         let b: [u8; 4] = self.data.get(self.pos..self.pos + 4)?.try_into().ok()?;
@@ -554,7 +559,7 @@ impl UiState {
                     ..Default::default()
                 };
                 let labels = r.read_u32()?;
-                if !(79..=96).contains(&labels) {
+                if !(94..=96).contains(&labels) {
                     return None;
                 }
                 for _ in 0..labels {
@@ -572,58 +577,112 @@ impl UiState {
                 saves.group = r.read_i32()?;
                 saves.horizontal = r.read_bool()?;
                 saves.partial = r.read_bool()?;
-                let count = r.read_u32()?;
-                if count > 1024 {
+                let bank_count = r.read_u32()? as usize;
+                if bank_count > 16 {
                     return None;
                 }
-                for _ in 0..count {
-                    saves.contents.push(StoredItem {
-                        slot: r.read_i32()?,
-                        sprite: r.read_u64()?,
-                        stack: r.read_i32()?,
-                        favorite: r.read_bool()?,
-                        name: r.read_str()?,
-                        section: r.read_str()?,
-                        location: r.read_str()?,
-                        tip: r.read_str()?,
-                        source: r.read_str()?,
-                        prefix: r.read_str()?,
-                        bonus: r.read_str()?,
-                        item_id: r.read_i32()?,
-                        defense: r.read_i32()?,
-                        wing: r.read_bool()?,
-                        hidden: r.read_bool()?,
-                        pending: r.read_bool()?,
-                        frames: r.read_i32()?,
-                    });
+                let mut groups = Vec::with_capacity(bank_count);
+                let mut total_items = 0usize;
+                for _ in 0..bank_count {
+                    let bank = r.read_i32()?;
+                    let count = r.read_u32()? as usize;
+                    if count > 1024 || total_items.saturating_add(count) > 2048 {
+                        return None;
+                    }
+                    total_items += count;
+                    let mut items = Vec::with_capacity(count);
+                    for _ in 0..count {
+                        items.push(StoredItem {
+                            slot: r.read_i32()?,
+                            sprite: r.read_u64()?,
+                            stack: r.read_i32()?,
+                            favorite: r.read_bool()?,
+                            name: r.read_str()?,
+                            section: r.read_str()?,
+                            location: r.read_str()?,
+                            tip: r.read_str()?,
+                            source: r.read_str()?,
+                            prefix: r.read_str()?,
+                            bonus: r.read_str()?,
+                            item_id: r.read_i32()?,
+                            defense: r.read_i32()?,
+                            wing: r.read_bool()?,
+                            hidden: r.read_bool()?,
+                            pending: r.read_bool()?,
+                            frames: r.read_i32()?,
+                        });
+                    }
+                    groups.push((bank, items));
                 }
+                saves.contents = super::saves::save_contents(groups, saves.group);
+                let selected_file = r.read_str()?;
                 let count = r.read_u32()?;
                 if count > 10000 {
                     return None;
                 }
                 for _ in 0..count {
+                    let file = r.read_str()?;
+                    let name = r.read_str()?;
+                    let favorite = r.read_bool()?;
+                    let readable = r.read_bool()?;
+                    let can_rename = r.read_bool()?;
+                    let partial = r.read_bool()?;
+                    let snapshot = r.read_bool()?;
+                    let drawn_wing = r.read_bool()?;
+                    let female = r.read_bool()?;
+                    let mode = r.read_i32()?;
+                    let seconds = r.read_i64()?;
+                    let width = r.read_i32()?;
+                    let height = r.read_i32()?;
+                    let raw_difficulty = r.read_str()?;
+                    let raw_hp_or_date = r.read_str()?;
+                    let raw_mp_or_seed = r.read_str()?;
+                    let wings = [
+                        (r.read_i32()?, r.read_u64()?),
+                        (r.read_i32()?, r.read_u64()?),
+                    ];
+                    let sprite = r.read_u64()?;
+                    let labels = &saves.labels;
                     let mut item = SaveItem {
-                        file: r.read_str()?,
-                        name: r.read_str()?,
-                        selected: r.read_bool()?,
-                        favorite: r.read_bool()?,
-                        readable: r.read_bool()?,
-                        can_rename: r.read_bool()?,
-                        partial: r.read_bool()?,
-                        snapshot: r.read_bool()?,
-                        drawn_wing: r.read_bool()?,
-                        female: r.read_bool()?,
-                        special: r.read_bool()?,
-                        wings: [
-                            (r.read_i32()?, r.read_u64()?),
-                            (r.read_i32()?, r.read_u64()?),
-                        ],
-                        difficulty: r.read_str()?,
-                        duration_or_size: r.read_str()?,
-                        hp_or_date: r.read_str()?,
-                        mp_or_seed: r.read_str()?,
-                        dimensions: r.read_str()?,
-                        sprite: r.read_u64()?,
+                        selected: file == selected_file,
+                        file,
+                        name,
+                        favorite,
+                        readable,
+                        can_rename,
+                        partial,
+                        snapshot,
+                        drawn_wing,
+                        female,
+                        special: super::saves::save_special(&raw_difficulty),
+                        wings,
+                        difficulty: super::saves::save_difficulty(
+                            saves.is_player,
+                            mode,
+                            &raw_difficulty,
+                            labels,
+                        ),
+                        duration_or_size: super::saves::save_duration_or_size(
+                            saves.is_player,
+                            readable,
+                            seconds,
+                            width,
+                            labels,
+                        ),
+                        hp_or_date: super::saves::save_dash_fallback(raw_hp_or_date, labels),
+                        mp_or_seed: super::saves::save_mp_or_seed(
+                            saves.is_player,
+                            raw_mp_or_seed,
+                            labels,
+                        ),
+                        dimensions: super::saves::save_dimensions(
+                            saves.is_player,
+                            readable,
+                            width,
+                            height,
+                            labels,
+                        ),
+                        sprite,
                         ..Default::default()
                     };
                     for id in &mut item.layers {

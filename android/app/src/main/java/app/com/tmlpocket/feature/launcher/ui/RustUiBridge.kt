@@ -1212,7 +1212,9 @@ internal object RustUiBridge {
             "Import", "Choose the type of file to import.", "Import mods", "Select one or more local .tmod files", "Import a resource pack", "Terraria resource pack ZIP",
             "Import a mod pack", "Launcher mod pack manifest (JSON)", "Import saves", "Characters, worlds, ZIP files or folders",
             "Choose files", if (isPlayer) ".plr · .tplr · ZIP" else ".wld · .twld · ZIP", "Choose a folder",
-            if (isPlayer) "Characters" else "Manage maps")
+            if (isPlayer) "Characters" else "Manage maps",
+            "Classic", "Mediumcore", "Hardcore", "Journey", "Expert", "Master", "Revengeance", "Death",
+            "Small", "Medium", "Large", "Custom", "Couldn’t read character save", "World save is damaged or unsupported.", "—")
         w.i32(labels.size)
         labels.forEachIndexed { i, text ->
             w.str(if (i in 1..4) saves.containerNames.getOrNull(i - 1).orEmpty().ifBlank { ui.t(text) } else ui.t(text))
@@ -1230,53 +1232,51 @@ internal object RustUiBridge {
         w.bool(detail?.optBoolean("horizontal") == true)
         w.bool(detail?.optBoolean("partial") == true)
         val groups = detail?.optJSONArray("groups")
-        val banks = if (saves.group == 1) listOf(1, 2, 3, 4, 9, 10, 11) else listOf(saves.group)
-        val contents = banks.flatMap { bank ->
-            groups?.optJSONArray(bank).objects().sortedBy { it.optInt("slot") }
+        val groupCount = groups?.length() ?: 0
+        w.i32(groupCount)
+        for (bank in 0 until groupCount) {
+            val items = groups?.optJSONArray(bank).objects()
+            w.i32(bank)
+            w.i32(items.size)
+            for (item in items) {
+                w.i32(item.optInt("slot"))
+                w.u64(item.optLong("sprite"))
+                w.i32(item.optInt("stack"))
+                w.bool(item.optBoolean("favorite"))
+                w.str(item.optString("name"))
+                w.str(ui.t(item.libraryString("section")))
+                w.str(ui.t(item.libraryString("location")))
+                w.str(item.libraryString("tip"))
+                w.str(item.libraryString("mod").takeUnless { it == "Terraria" }.orEmpty())
+                w.str(item.libraryString("prefixName").ifBlank { item.optInt("prefix").takeIf { it > 0 }?.let { "#$it" }.orEmpty() })
+                w.str(item.libraryString("bonus"))
+                w.i32(item.optInt("id"))
+                w.i32(item.optInt("defense"))
+                w.bool(item.optBoolean("wing"))
+                w.bool(item.optBoolean("hidden"))
+                w.bool(item.optBoolean("pending"))
+                w.i32(item.optInt("frames", 1))
+            }
         }
-        w.i32(contents.size)
-        for (item in contents) {
-            w.i32(item.optInt("slot"))
-            w.u64(item.optLong("sprite"))
-            w.i32(item.optInt("stack"))
-            w.bool(item.optBoolean("favorite"))
-            w.str(item.optString("name"))
-            w.str(ui.t(item.libraryString("section")))
-            w.str(ui.t(item.libraryString("location")))
-            w.str(item.libraryString("tip"))
-            w.str(item.libraryString("mod").takeUnless { it == "Terraria" }.orEmpty())
-            w.str(item.libraryString("prefixName").ifBlank { item.optInt("prefix").takeIf { it > 0 }?.let { "#$it" }.orEmpty() })
-            w.str(item.libraryString("bonus"))
-            w.i32(item.optInt("id"))
-            w.i32(item.optInt("defense"))
-            w.bool(item.optBoolean("wing"))
-            w.bool(item.optBoolean("hidden"))
-            w.bool(item.optBoolean("pending"))
-            w.i32(item.optInt("frames", 1))
-        }
+        w.str(saves.selected)
         w.i32(entries.size)
         for (entry in entries) {
-            val mode = entry.optInt("mode", -1)
-            val seconds = entry.optLong("seconds")
-            val modes = if (isPlayer) listOf("Classic", "Mediumcore", "Hardcore", "Journey") else listOf("Classic", "Expert", "Master", "Journey")
             w.str(entry.getString("file"))
             w.str(entry.optString("name"))
-            w.bool(saves.selected == entry.optString("file"))
             w.bool(entry.optBoolean("favorite"))
             w.bool(!entry.optBoolean("unreadable"))
             for (key in listOf("canRename", "partial", "snapshot", "drawnWing", "female")) w.bool(entry.optBoolean(key))
-            w.bool(entry.libraryString("difficulty") in setOf("Revengeance", "Death"))
+            w.i32(entry.optInt("mode", -1))
+            w.i64(entry.optLong("seconds"))
+            w.i32(entry.optInt("width"))
+            w.i32(entry.optInt("height"))
+            w.str(entry.libraryString("difficulty"))
+            w.str(entry.libraryString(if (isPlayer) "hp" else "created"))
+            w.str(entry.libraryString(if (isPlayer) "mp" else "seed"))
             for (key in listOf("wings", "trialWings")) {
                 w.i32(entry.optInt(key))
                 w.u64(entry.optLong(key + "Sprite"))
             }
-            w.str(ui.t(entry.libraryString("difficulty").ifBlank { modes.getOrNull(mode) ?: "—" }))
-            w.str(if (entry.optBoolean("unreadable")) "—" else if (isPlayer) String.format(java.util.Locale.ROOT, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
-                else ui.t(when (entry.optInt("width")) { 4200 -> "Small"; 6400 -> "Medium"; 8400 -> "Large"; else -> "Custom" }))
-            w.str(entry.libraryString(if (isPlayer) "hp" else "created").ifBlank { "—" })
-            w.str(if (isPlayer) entry.libraryString("mp").ifBlank { "—" } else entry.libraryString("seed"))
-            w.str(if (entry.optBoolean("unreadable")) ui.t(if (isPlayer) "Couldn’t read character save" else "World save is damaged or unsupported.")
-                else "${entry.optInt("width")} × ${entry.optInt("height")}")
             w.u64(entry.optLong("sprite"))
             for (layer in 0..25) w.u64(entry.optLong("layer$layer"))
             for (color in listOf("skinColor", "eyeColor", "hairColor", "shirt", "under", "pants", "shoes")) w.i32(entry.optInt(color))

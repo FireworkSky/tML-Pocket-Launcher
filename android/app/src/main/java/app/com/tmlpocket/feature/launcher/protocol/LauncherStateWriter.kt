@@ -18,6 +18,7 @@ internal class LauncherStateWriter(initialCap: Int = 4096) {
     fun u64(v: Long) {
         for (shift in 0..56 step 8) out.write(((v ushr shift) and 0xFFL).toInt())
     }
+    fun i64(v: Long) = u64(v)
     fun str(s: String) {
         val b = s.toByteArray(Charsets.UTF_8)
         i32(b.size)
@@ -53,6 +54,6 @@ internal class LauncherStateWriter(initialCap: Int = 4096) {
     }
 
     private companion object {
-        const val VERSION = 12
+        const val VERSION = 13
     }
 }
