@@ -48,12 +48,17 @@ internal object LoadingArtwork {
     private const val MAX_DECODED_TEXTURE_PIXELS = 16_777_216L
     private val IMAGE_MIME_TYPES = setOf("image/gif", "image/webp", "image/png", "image/jpeg")
 
+    private val inspectCache = ArtworkMetadataCache<ArtworkInfo>()
+    private val videoCache = ArtworkMetadataCache<Boolean>()
+
     fun custom(context: Context, background: Boolean = false) =
         File(context.noBackupFilesDir, if (background) "launch-background" else "launch-animation")
 
     fun isCustomVideo(context: Context, background: Boolean = false): Boolean {
         val file = custom(context, background).takeIf(File::isFile) ?: return false
-        return runCatching { isVideo(file) }.getOrDefault(false)
+        return videoCache.getOrLoad(background, file) {
+            runCatching { isVideo(file) }.getOrDefault(false)
+        }
     }
 
     fun aspectRatio(context: Context, background: Boolean = false): Float {
@@ -94,20 +99,35 @@ internal object LoadingArtwork {
     fun clear(context: Context, background: Boolean = false): Boolean {
         spritesheetSpecFile(context, background).delete()
         val file = custom(context, background)
-        return !file.exists() || file.delete()
+        val cleared = !file.exists() || file.delete()
+        inspectCache.invalidate(background)
+        videoCache.invalidate(background)
+        return cleared
     }
 
     fun inspect(context: Context, background: Boolean = false): ArtworkInfo {
-        val file = custom(context, background).takeIf(File::isFile) ?: return ArtworkInfo(ArtworkKind.DEFAULT)
-        if (runCatching { isVideo(file) }.getOrDefault(false)) return ArtworkInfo(ArtworkKind.VIDEO)
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return ArtworkInfo(ArtworkKind.DEFAULT)
-        if (runCatching { AnimatedContainerDetector.isAnimated(file, bounds.outMimeType) }.getOrDefault(false)) {
-            return ArtworkInfo(ArtworkKind.ANIMATED_IMAGE, bounds.outWidth, bounds.outHeight)
+        val file = custom(context, background)
+        val specFile = spritesheetSpecFile(context, background)
+        return inspectCache.getOrLoad(background, file, specFile) {
+            val info = if (!file.isFile) {
+                ArtworkInfo(ArtworkKind.DEFAULT)
+            } else if (runCatching { isVideo(file) }.getOrDefault(false)) {
+                ArtworkInfo(ArtworkKind.VIDEO)
+            } else {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.path, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                    ArtworkInfo(ArtworkKind.DEFAULT)
+                } else if (runCatching { AnimatedContainerDetector.isAnimated(file, bounds.outMimeType) }.getOrDefault(false)) {
+                    ArtworkInfo(ArtworkKind.ANIMATED_IMAGE, bounds.outWidth, bounds.outHeight)
+                } else {
+                    val spec = readSpritesheetSpec(context, background) ?: SpritesheetSpec()
+                    ArtworkInfo(ArtworkKind.STATIC_OR_SPRITESHEET, bounds.outWidth, bounds.outHeight, spec)
+                }
+            }
+            if (file.isFile) videoCache.put(background, file, value = info.kind == ArtworkKind.VIDEO)
+            info
         }
-        val spec = readSpritesheetSpec(context, background) ?: SpritesheetSpec()
-        return ArtworkInfo(ArtworkKind.STATIC_OR_SPRITESHEET, bounds.outWidth, bounds.outHeight, spec)
     }
 
     fun saveSpritesheetSpec(context: Context, background: Boolean, spec: SpritesheetSpec): SpritesheetSpec {
@@ -120,6 +140,8 @@ internal object LoadingArtwork {
         } finally {
             temp.delete()
         }
+        inspectCache.invalidate(background)
+        videoCache.invalidate(background)
         return normalized
     }
 
@@ -239,6 +261,8 @@ internal object LoadingArtwork {
             }
         } finally {
             temp.delete()
+            inspectCache.invalidate(background)
+            videoCache.invalidate(background)
         }
     }
 

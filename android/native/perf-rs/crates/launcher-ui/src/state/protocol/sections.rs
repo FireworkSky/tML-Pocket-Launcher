@@ -1,4 +1,5 @@
 //! Variable-length catalog, patch and settings payloads.
+use super::super::settings;
 use super::*;
 
 pub(super) fn decode_catalog(r: &mut BinReader<'_>) -> Option<CatalogState> {
@@ -175,6 +176,44 @@ pub(super) fn decode_settings(r: &mut BinReader<'_>) -> Option<SettingsState> {
     } else {
         None
     };
+    let search_panel = if !search_query.is_empty() {
+        let language_label = r.read_str()?;
+        let results_title = r.read_str()?;
+        let no_matches = r.read_str()?;
+        let empty_label = r.read_str()?;
+        let platform = settings::SearchPlatform {
+            deck_pocket: r.read_bool()?,
+            modern_sdk: r.read_bool()?,
+            multiple_runtimes: r.read_bool()?,
+        };
+        let hit_n = (r.read_u32()? as usize).min(256);
+        let mut hits = Vec::with_capacity(hit_n);
+        for _ in 0..hit_n {
+            hits.push(settings::SearchHit {
+                source_title: r.read_str()?,
+                source_desc: r.read_str()?,
+                source_keywords: r.read_str()?,
+                title: r.read_str()?,
+                desc: r.read_str()?,
+                keywords: r.read_str()?,
+                section: r.read_str()?,
+                section_label: r.read_str()?,
+                flag: r.read_str()?,
+                gate: r.read_u8()?,
+            });
+        }
+        Some(settings::build_search_panel(
+            &search_query,
+            &hits,
+            platform,
+            &language_label,
+            results_title,
+            no_matches,
+            empty_label,
+        ))
+    } else {
+        None
+    };
     let panel_n = (r.read_u32()? as usize).min(64);
     let mut panels = Vec::with_capacity(panel_n);
     for _ in 0..panel_n {
@@ -330,6 +369,10 @@ pub(super) fn decode_settings(r: &mut BinReader<'_>) -> Option<SettingsState> {
             master_action,
             blocks,
         });
+    }
+    if let Some(panel) = search_panel {
+        panels.clear();
+        panels.push(panel);
     }
     Some(SettingsState {
         standalone,

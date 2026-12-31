@@ -1259,3 +1259,4 @@ mod protocol;
 #[cfg(test)]
 mod protocol_tests;
 mod saves;
+mod settings;

@@ -7,7 +7,7 @@ fn gog_decodes_both_phases_and_rejects_incomplete_payloads() {
         buf.extend_from_slice(value.as_bytes());
     }
     for ready in [false, true] {
-        let mut buf = vec![13];
+        let mut buf = vec![14];
         buf.extend_from_slice(&[0; 8 + 4 + 9 * 4]);
         buf.extend_from_slice(&[24, 0]);
         string(&mut buf, "GOG");
@@ -52,7 +52,7 @@ fn gog_decodes_both_phases_and_rejects_incomplete_payloads() {
 
 #[test]
 fn rejects_retired_steam_screen_id() {
-    let mut buf = vec![13];
+    let mut buf = vec![14];
     buf.extend_from_slice(&[0; 8 + 4 + 9 * 4]);
     buf.extend_from_slice(&[23, 0]);
     buf.extend_from_slice(&[0; 128]);
@@ -122,7 +122,7 @@ fn save_pages_decode_formatted_cards_selected_banks_and_item_details() {
         }
     }
     for page in [8, 9] {
-        let mut buf = vec![13];
+        let mut buf = vec![14];
         buf.extend_from_slice(&[0; 8 + 4 + 9 * 4]);
         buf.extend_from_slice(&[page, 0]);
         string(&mut buf, "Library");
@@ -267,7 +267,7 @@ fn versions_keep_the_font_key_and_each_download_status() {
         buf.extend_from_slice(&(value.len() as u32).to_le_bytes());
         buf.extend_from_slice(value.as_bytes());
     }
-    let mut buf = vec![13];
+    let mut buf = vec![14];
     buf.extend_from_slice(&1234u64.to_le_bytes());
     buf.extend_from_slice(&[1, 1, 1, 1]); // Terraria, dark, motion, clear
     buf.extend_from_slice(&[0; 9 * 4]); // appearance parameters and four colors
@@ -313,9 +313,162 @@ fn versions_keep_the_font_key_and_each_download_status() {
 }
 
 #[test]
+fn settings_search_matching_decodes_in_rust() {
+    fn string(buf: &mut Vec<u8>, value: &str) {
+        buf.extend_from_slice(&(value.len() as u32).to_le_bytes());
+        buf.extend_from_slice(value.as_bytes());
+    }
+    fn header(buf: &mut Vec<u8>, screen_mode: u8) {
+        buf.extend_from_slice(&[0; 8 + 4 + 9 * 4]);
+        buf.extend_from_slice(&[screen_mode, 0]);
+        string(buf, "Settings");
+        buf.extend_from_slice(&[1, 1, 0]);
+        for _ in 0..6 {
+            string(buf, "");
+        }
+        buf.extend_from_slice(&[0; 11]);
+    }
+    fn search_payload(buf: &mut Vec<u8>, deck_pocket: bool, query: &str) {
+        string(buf, query);
+        string(buf, "Search settings");
+        buf.extend_from_slice(&0u32.to_le_bytes());
+        buf.push(0);
+        string(buf, "Language-L");
+        string(buf, "Results-L");
+        string(buf, "No matches-L");
+        string(buf, "Empty-L");
+        buf.push(deck_pocket as u8);
+        buf.push(1);
+        buf.push(0);
+        buf.extend_from_slice(&2u32.to_le_bytes());
+        for (source_title, title, gate, section, section_label, flag) in [
+            ("Steam settings", "Steam-L", 1u8, "Storage", "Storage-L", ""),
+            (
+                "Performance Profile",
+                "Profile-L",
+                0u8,
+                "Performance and runtime",
+                "Performance-L",
+                "adv",
+            ),
+        ] {
+            for text in [
+                source_title,
+                "desc",
+                "keywords",
+                title,
+                "desc-L",
+                "keywords-L",
+                section,
+                section_label,
+                flag,
+            ] {
+                string(buf, text);
+            }
+            buf.push(gate);
+        }
+        buf.extend_from_slice(&0u32.to_le_bytes());
+    }
+
+    for (deck_pocket, query, expected_title, expected_label, expected_action) in [
+        (
+            true,
+            "steam",
+            "Steam-L",
+            "Storage-L",
+            "settings.cat:Storage",
+        ),
+        (
+            true,
+            "profile",
+            "Profile-L",
+            "Performance-L",
+            "settings.cat:Performance and runtime|adv",
+        ),
+    ] {
+        let mut buf = vec![14];
+        header(&mut buf, 14);
+        buf.push(0);
+        search_payload(&mut buf, deck_pocket, query);
+        let state = UiState::decode(&buf).expect("settings search");
+        let LibraryPayload::Settings(settings) = state.library else {
+            panic!("expected settings")
+        };
+        assert_eq!(settings.panels.len(), 1);
+        assert_eq!(settings.panels[0].title, "Results-L");
+        assert!(matches!(
+            &settings.panels[0].blocks[0],
+            SettingBlock::ActionRow { title, buttons, .. }
+                if title == expected_title
+                    && buttons[0].label == expected_label
+                    && buttons[0].action == expected_action
+        ));
+    }
+
+    let mut buf = vec![14];
+    header(&mut buf, 14);
+    buf.push(0);
+    search_payload(&mut buf, false, "steam");
+    let state = UiState::decode(&buf).expect("gated search");
+    let LibraryPayload::Settings(settings) = state.library else {
+        panic!("expected settings")
+    };
+    assert!(matches!(
+        &settings.panels[0].blocks[0],
+        SettingBlock::Banner { text, btn_label, btn_action, .. }
+            if text == "No matches-L"
+                && btn_label == "Empty-L"
+                && btn_action == "settings.clearSearch"
+    ));
+    buf.pop();
+    assert!(UiState::decode(&buf).is_none());
+}
+
+#[test]
+fn logs_decode_classifies_lines_in_rust() {
+    fn string(buf: &mut Vec<u8>, value: &str) {
+        buf.extend_from_slice(&(value.len() as u32).to_le_bytes());
+        buf.extend_from_slice(value.as_bytes());
+    }
+    let mut buf = vec![14];
+    buf.extend_from_slice(&[0; 8 + 4 + 9 * 4]);
+    buf.extend_from_slice(&[16, 0]);
+    string(&mut buf, "Logs");
+    buf.extend_from_slice(&[1, 1, 0]);
+    for _ in 0..6 {
+        string(&mut buf, "");
+    }
+    buf.extend_from_slice(&[0; 11]);
+    buf.extend_from_slice(&[1, 2]);
+    for text in [
+        "Refresh", "Copy", "Game", "Crash", "Launcher", "All", "Error", "Warn", "Info", "Empty",
+    ] {
+        string(&mut buf, text);
+    }
+    let lines = ["[Error] bad", "[Warn] slow", "[Info] ok", "  D  ", "plain"];
+    buf.extend_from_slice(&(lines.len() as u32).to_le_bytes());
+    for line in lines {
+        string(&mut buf, line);
+    }
+    let state = UiState::decode(&buf).expect("logs");
+    let LibraryPayload::Logs(logs) = state.library else {
+        panic!("expected logs")
+    };
+    assert!(logs.loading);
+    assert_eq!(logs.filter, 2);
+    assert_eq!(
+        logs.lines.iter().map(|line| line.level).collect::<Vec<_>>(),
+        vec![3, 2, 1, 4, 0]
+    );
+    assert_eq!(logs.lines[0].text, "[Error] bad");
+    buf.pop();
+    assert!(UiState::decode(&buf).is_none());
+}
+
+#[test]
 fn kotlin_download_snapshot_preserves_fields_and_rejects_truncation() {
     let mut bytes: Vec<u8> =
-        include_str!("../../../../../../app/src/test/resources/protocol/download-v13.hex")
+        include_str!("../../../../../../app/src/test/resources/protocol/download-v14.hex")
             .split_whitespace()
             .map(|v| u8::from_str_radix(v, 16).unwrap())
             .collect();

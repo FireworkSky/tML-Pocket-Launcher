@@ -36,10 +36,11 @@ internal object RustSettingsPacker {
         val desc: String,
         val keywords: String,
         val flag: String = "",
+        val gate: Int = 0,
     )
     private val searchHits = listOf(
-        SearchHit("Performance and runtime", "Load mods in the background", "Keep loading mods while using other apps. On some devices this can prevent the system FPS monitor from showing a reading. Takes effect on the next game launch.", "background mod loading system fps monitor"),
-        SearchHit("Performance and runtime", "C# component runtime", "Steam, GOG, mod builds and C# analysis", "dotnet .net runtime 10 11 csharp", flag = "adv"),
+        SearchHit("Performance and runtime", "Load mods in the background", "Keep loading mods while using other apps. On some devices this can prevent the system FPS monitor from showing a reading. Takes effect on the next game launch.", "background mod loading system fps monitor", gate = 2),
+        SearchHit("Performance and runtime", "C# component runtime", "Steam, GOG, mod builds and C# analysis", "dotnet .net runtime 10 11 csharp", flag = "adv", gate = 3),
         SearchHit("Game Rendering", "Display Upscale Filter", "CAS Sharpen (Crisp Details)", "upscale filter smooth crisp sharp pixel"),
         SearchHit("Game Rendering", "Low-Precision Shaders (mediump, Experimental)", "GLES offscreen rendering optimization (experimental)", "gles shader precision"),
         SearchHit("Appearance", "Launcher font", "Custom in-app icon", "launcher font icon ttf otf"),
@@ -74,7 +75,7 @@ internal object RustSettingsPacker {
         SearchHit("Controls", "Hide system mouse pointer", "Hide the Android pointer when using a physical mouse or trackpad in-game, keeping Terraria's own pointer. Applies on the next game launch.", "kbm mouse cursor pointer Android hide trackpad"),
         SearchHit("Controls", "Mod Hotkey Wheel", "4-way touch wheel for Rage, Adrenaline, Dash, etc.", "hotkey wheel calamity rage adrenaline dash"),
         SearchHit("Controls", "Game patches", "Built-in patches are updated with the launcher.", "patch perfconfig optimization suite", flag = "patches"),
-        SearchHit("Storage", "Steam settings", "Steam downloads and storage", "deck steam update repair cache"),
+        SearchHit("Storage", "Steam settings", "Steam downloads and storage", "deck steam update repair cache", gate = 1),
         SearchHit("Storage", "Storage & Downloads", "Save backups, Wi-Fi-only downloads, and cache cleanup", "storage folder backup wifi cache downloads"),
         SearchHit("Storage", "Reset game settings", "If menu buttons light up but don't respond, try resetting input first.", "reset controls keybinds input mouse profiles.json config.json"),
         SearchHit("Storage", "Reset mod settings", "Mod settings are kept by default. Resetting them keeps your enabled mods.", "mods modconfigs json reset clear"),
@@ -96,6 +97,30 @@ internal object RustSettingsPacker {
         val masterAction: String = "",
         val blocks: MutableList<BlockOut> = mutableListOf(),
     )
+
+    private data class ControlNodeOut(
+        val x: Float,
+        val y: Float,
+        val width: Float,
+        val height: Float,
+        val kind: Int,
+        val isRect: Boolean,
+        val label: String,
+        val bgArgb: Int,
+        val strokeArgb: Int,
+        val opacity: Float,
+        val knob: Float,
+    )
+    private data class ControlNodeKey(
+        val preview: JSONObject?,
+        val textureSource: String,
+        val language: String,
+        val showBg: Boolean,
+        val missingPe: Boolean,
+        val canPe: Boolean,
+    )
+    private var controlNodeKey: ControlNodeKey? = null
+    private var controlNodesCache: List<ControlNodeOut> = emptyList()
 
     private data class BtnOut(val label: String, val action: String, val style: Int = 0, val enabled: Boolean = true)
     private data class ChipOut(val label: String, val action: String, val selected: Boolean = false, val enabled: Boolean = true, val progress: Int = -1)
@@ -267,11 +292,30 @@ internal object RustSettingsPacker {
 
         // Patch settings are integrated into Controls.
         w.bool(false)
-
-        val panels = mutableListOf<PanelOut>()
         if (query.isNotEmpty()) {
-            buildSearchResults(ui, query, panels)
-        } else {
+            w.str(ui.t("Language"))
+            w.str(ui.t("Search results"))
+            w.str(ui.t("No matching settings found."))
+            w.str(ui.t("Empty"))
+            w.bool(BuildConfig.DECK_POCKET)
+            w.bool(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+            w.bool((ui.state.optJSONArray("dotnetRuntimes")?.length() ?: 0) > 1)
+            w.i32(searchHits.size)
+            for (hit in searchHits) {
+                w.str(hit.title)
+                w.str(hit.desc)
+                w.str(hit.keywords)
+                w.str(ui.settingsText(hit.title))
+                w.str(ui.settingsText(hit.desc))
+                w.str(ui.settingsText(hit.keywords))
+                w.str(hit.section)
+                w.str(ui.settingsText(hit.section))
+                w.str(hit.flag)
+                w.u8(hit.gate)
+            }
+        }
+        val panels = mutableListOf<PanelOut>()
+        if (query.isEmpty()) {
             when (activeSection) {
                 "Performance and runtime" -> buildPerformance(ui, cfg, panels)
                 "Game Rendering" -> buildRendering(context, ui, panels)
@@ -285,36 +329,6 @@ internal object RustSettingsPacker {
 
         w.i32(panels.size)
         for (p in panels) writePanel(w, p)
-    }
-
-    private fun buildSearchResults(ui: LauncherUi, keyword: String, out: MutableList<PanelOut>) {
-        val matched = searchHits.filter { hit ->
-            if (hit.title == "Steam settings" && !BuildConfig.DECK_POCKET) return@filter false
-            if (hit.title == "Load mods in the background" && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@filter false
-            if (hit.title == "C# component runtime" && (ui.state.optJSONArray("dotnetRuntimes")?.length() ?: 0) <= 1) return@filter false
-            // Keep the former localized row label searchable after moving it out of Appearance.
-            if (hit.title == "System language" && ui.t("Language").contains(keyword, true)) return@filter true
-            listOf(
-                hit.title, hit.desc, hit.keywords,
-                ui.settingsText(hit.title), ui.settingsText(hit.desc), ui.settingsText(hit.keywords),
-            ).any { it.contains(keyword, true) }
-        }
-        val p = PanelOut(title = ui.t("Search results"))
-        if (matched.isEmpty()) {
-            p.blocks.add(BlockOut.Banner(ui.t("No matching settings found."), btnLabel = ui.t("Empty"), btnAction = "settings.clearSearch"))
-        } else {
-            for (hit in matched) {
-                val target = if (hit.flag.isEmpty()) "settings.cat:${hit.section}" else "settings.cat:${hit.section}|${hit.flag}"
-                p.blocks.add(
-                    BlockOut.ActionRow(
-                        title = ui.settingsText(hit.title),
-                        detail = ui.settingsText(hit.desc),
-                        buttons = listOf(BtnOut(ui.settingsText(hit.section), target, style = 2)),
-                    ),
-                )
-            }
-        }
-        out.add(p)
     }
 
     private fun fmtMiB(mib: Int): String =
@@ -1703,80 +1717,86 @@ internal object RustSettingsPacker {
         }
 
         // Compute real control layout positions for 16:9 canvas
-        val nodes = if (preview != null && !cfg.controlArtworkLoading && !missingPe && !preview.optBoolean("HideGameControls")) {
-            val aspect = 16f / 9f
-            val uiScale = preview.previewHudRatio
-            val baseOpacity = if (cfg.controlShowBg) preview.num("Opacity", 0.78f) else 1f
-            preview.previewControls()
-                .map { c ->
-                    val bounds = controlBounds(c, preview, aspect, uiScale)
-                    val compact = c.compactPaint(preview.optString("textureSource"))
-                    val data = c.paint ?: compact
-                    val pad = data?.takeIf { it.optString("type") == "touchpad" }
-                    val b = if (pad == null) bounds else bounds.thumbnailFrame(pad).let {
-                        bounds.copy(width = it.spanX / 1920, height = it.spanY / 1080)
-                    }
-                    val k = c.kind
-                    val act = c.index("Action", gameActions)
-                    val toolbar = k == 1 && act in listOf(13, 14, 16, 37, 48)
-                    val shapeStr = data?.optString("shape", if (k == 4 || toolbar) "RECTANGLE" else "CIRCLE") ?: if (k == 4 || toolbar) "RECTANGLE" else "CIRCLE"
-                    val defaultFill = when {
-                        k == 0 -> 0xB8243648L
-                        toolbar -> 0xCC1E2D40L
-                        act in listOf(0, 7, 8, 9, 19, 36, 38, 39, 40, 41, 42, 46, 47) -> 0xCC1B5C6BL
-                        act in listOf(1, 5, 25) -> 0xCC216342L
-                        else -> 0xCC4B2E6BL
-                    }
-                    val bgArgb = (data?.optLong("bgColor", defaultFill) ?: defaultFill).toInt()
-                    val strokeArgb = (data?.optLong("strokeColor", 0xAAD8E6FFL) ?: 0xAAD8E6FFL).toInt()
-                    // The touchpad and compact faces bake each layer's alpha into the thumbnail.
-                    val op = if (pad != null || compact != null) baseOpacity else
-                        (baseOpacity * (data?.num("opacity", 0.85f) ?: 0.85f)).coerceIn(0.15f, 1f)
-                    val knob = (data?.num("stickKnobSize", 0.42f) ?: 0.42f).coerceIn(0.2f, 0.75f)
-                    val label = if (k == 0 || pad != null) "" else c.controlName(ui).take(8)
-                    Triple(b, Triple(k, shapeStr == "RECTANGLE", label), Triple(bgArgb, strokeArgb, Pair(op, knob)))
-                }
-        } else emptyList()
-
+        val nodes = controlCanvasNodes(ui, cfg, preview, missingPe, canPe)
         w.i32(nodes.size)
         for ((index, node) in nodes.withIndex()) {
-            val (b, mid, style) = node
-            w.f32(b.x)
-            w.f32(b.y)
-            w.f32(b.width)
-            w.f32(b.height)
-            w.u8(mid.first)
-            w.bool(mid.second)
-            w.str(mid.third)
-            w.i32(style.first)
-            w.i32(style.second)
-            w.f32(style.third.first)
-            w.f32(style.third.second)
+            w.f32(node.x)
+            w.f32(node.y)
+            w.f32(node.width)
+            w.f32(node.height)
+            w.u8(node.kind)
+            w.bool(node.isRect)
+            w.str(node.label)
+            w.i32(node.bgArgb)
+            w.i32(node.strokeArgb)
+            w.f32(node.opacity)
+            w.f32(node.knob)
             w.u64(cfg.controlThumbs[index] ?: 0L)
         }
+    }
+
+    private fun controlCanvasNodes(
+        ui: LauncherUi,
+        cfg: RustSettingsState,
+        preview: JSONObject?,
+        missingPe: Boolean,
+        canPe: Boolean,
+    ): List<ControlNodeOut> {
+        if (preview == null || cfg.controlArtworkLoading || missingPe || preview.optBoolean("HideGameControls")) {
+            controlNodeKey = null
+            controlNodesCache = emptyList()
+            return emptyList()
+        }
+        val key = ControlNodeKey(
+            preview = preview,
+            textureSource = preview.optString("textureSource"),
+            language = ui.language,
+            showBg = cfg.controlShowBg,
+            missingPe = missingPe,
+            canPe = canPe,
+        )
+        if (key == controlNodeKey) return controlNodesCache
+        val aspect = 16f / 9f
+        val uiScale = preview.previewHudRatio
+        val baseOpacity = if (cfg.controlShowBg) preview.num("Opacity", 0.78f) else 1f
+        val nodes = preview.previewControls().map { c ->
+            val bounds = controlBounds(c, preview, aspect, uiScale)
+            val compact = c.compactPaint(preview.optString("textureSource"))
+            val data = c.paint ?: compact
+            val pad = data?.takeIf { it.optString("type") == "touchpad" }
+            val b = if (pad == null) bounds else bounds.thumbnailFrame(pad).let {
+                bounds.copy(width = it.spanX / 1920, height = it.spanY / 1080)
+            }
+            val k = c.kind
+            val act = c.index("Action", gameActions)
+            val toolbar = k == 1 && act in listOf(13, 14, 16, 37, 48)
+            val shapeStr = data?.optString("shape", if (k == 4 || toolbar) "RECTANGLE" else "CIRCLE") ?: if (k == 4 || toolbar) "RECTANGLE" else "CIRCLE"
+            val defaultFill = when {
+                k == 0 -> 0xB8243648L
+                toolbar -> 0xCC1E2D40L
+                act in listOf(0, 7, 8, 9, 19, 36, 38, 39, 40, 41, 42, 46, 47) -> 0xCC1B5C6BL
+                act in listOf(1, 5, 25) -> 0xCC216342L
+                else -> 0xCC4B2E6BL
+            }
+            val bgArgb = (data?.optLong("bgColor", defaultFill) ?: defaultFill).toInt()
+            val strokeArgb = (data?.optLong("strokeColor", 0xAAD8E6FFL) ?: 0xAAD8E6FFL).toInt()
+            // The touchpad and compact faces bake each layer's alpha into the thumbnail.
+            val op = if (pad != null || compact != null) baseOpacity else
+                (baseOpacity * (data?.num("opacity", 0.85f) ?: 0.85f)).coerceIn(0.15f, 1f)
+            val knob = (data?.num("stickKnobSize", 0.42f) ?: 0.42f).coerceIn(0.2f, 0.75f)
+            val label = if (k == 0 || pad != null) "" else c.controlName(ui).take(8)
+            ControlNodeOut(b.x, b.y, b.width, b.height, k, shapeStr == "RECTANGLE", label, bgArgb, strokeArgb, op, knob)
+        }
+        controlNodeKey = key
+        controlNodesCache = nodes
+        return nodes
     }
 
     // -----------------------------------------------------------------------
     // 3. Diagnostic Logs
     // -----------------------------------------------------------------------
 
-    private val errRegex = Regex("""(\[(Error|Fatal|Assert)]|\s[EF]\s|\[SDL error]|\[.NET error]|\[stderr]|\[crash]|Exception)""", RegexOption.IGNORE_CASE)
-    private val warnRegex = Regex("""(\[(Warn|Warning)]|\sW\s|\[SDL warning])""", RegexOption.IGNORE_CASE)
-    private val infoRegex = Regex("""(\[Info]|\sI\s|\[SDL]|\[.NET]|\[stdout]|\[startup])""", RegexOption.IGNORE_CASE)
-    private val dbgRegex = Regex("""(\[(Debug|Trace|Verbose)]|\s[DV]\s)""", RegexOption.IGNORE_CASE)
-
     fun packLogs(w: LauncherStateWriter, ui: LauncherUi, cfg: RustSettingsState) {
-        val raw = cfg.logsRawText
-        val allLines = if (raw.isEmpty()) emptyList() else raw.lines().takeLast(600).map { line ->
-            val lvl = when {
-                errRegex.containsMatchIn(line) -> 3
-                warnRegex.containsMatchIn(line) -> 2
-                infoRegex.containsMatchIn(line) -> 1
-                dbgRegex.containsMatchIn(line) -> 4
-                else -> 0
-            }
-            lvl to line.take(240)
-        }
         w.bool(cfg.logsLoading)
         w.u8(cfg.logsFilter)
         w.str(ui.t("Refresh"))
@@ -1790,11 +1810,8 @@ internal object RustSettingsPacker {
         w.str(ui.t("Info"))
         w.str(ui.t(if (cfg.logsLoading) "Reading…" else "No log entries yet."))
 
-        w.i32(allLines.size)
-        for ((lvl, text) in allLines) {
-            w.u8(lvl)
-            w.str(text)
-        }
+        w.i32(cfg.logsLines.size)
+        for (line in cfg.logsLines) w.str(line)
     }
 
     // -----------------------------------------------------------------------

@@ -28,6 +28,9 @@ import java.io.InterruptedIOException
 import java.net.HttpURLConnection
 import java.net.URL
 
+internal fun prepareLogLines(raw: String): List<String> =
+    if (raw.isEmpty()) emptyList() else raw.lines().takeLast(600).map { it.take(240) }
+
 /**
  * Reactive async state holder for all Phase 3 Rust OpenGL ES 3.0 screens:
  * `settings`, `storage`, `about`, `controls`, `logs`, `activity`, and `news`.
@@ -138,6 +141,8 @@ internal class RustSettingsState(
 
     // ---- Diagnostic Logs state ----
     var logsRawText by mutableStateOf("")
+    var logsLines by mutableStateOf<List<String>>(emptyList())
+        private set
     var logsLoading by mutableStateOf(false)
     var logsFilter by mutableIntStateOf(0) // 0=all, 1=error, 2=warn, 3=info
     private var logsLoadedOnce = false
@@ -496,11 +501,15 @@ internal class RustSettingsState(
         logsLoadedOnce = true
         scope.launch {
             try {
-                logsRawText = (ui.request("logs") as JSONObject).optString("text")
+                val text = (ui.request("logs") as JSONObject).optString("text")
+                logsRawText = text
+                logsLines = prepareLogLines(text)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                logsRawText = e.localizedMessage.orEmpty()
+                val text = e.localizedMessage.orEmpty()
+                logsRawText = text
+                logsLines = prepareLogLines(text)
             } finally {
                 logsLoading = false
             }

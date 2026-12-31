@@ -1,10 +1,11 @@
 //! Wire format shared with LauncherStateWriter and the page packers on Android.
+use super::settings;
 use super::*;
 
 mod sections;
 use sections::{decode_catalog, decode_patches, decode_setting_chips, decode_settings};
 
-const PROTOCOL_VERSION: u8 = 13;
+const PROTOCOL_VERSION: u8 = 14;
 
 struct BinReader<'a> {
     data: &'a [u8],
@@ -906,9 +907,10 @@ impl UiState {
                 let ln = (r.read_u32()? as usize).min(1000);
                 let mut lines = Vec::with_capacity(ln);
                 for _ in 0..ln {
+                    let text = r.read_str()?;
                     lines.push(LogLineItem {
-                        level: r.read_u8()?,
-                        text: r.read_str()?,
+                        level: settings::classify_log_line(&text),
+                        text,
                     });
                 }
                 st.library = LibraryPayload::Logs(LogsState {
