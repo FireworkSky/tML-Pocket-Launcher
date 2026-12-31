@@ -7,7 +7,7 @@ fn gog_decodes_both_phases_and_rejects_incomplete_payloads() {
         buf.extend_from_slice(value.as_bytes());
     }
     for ready in [false, true] {
-        let mut buf = vec![14];
+        let mut buf = vec![15];
         buf.extend_from_slice(&[0; 8 + 4 + 9 * 4]);
         buf.extend_from_slice(&[24, 0]);
         string(&mut buf, "GOG");
@@ -26,10 +26,19 @@ fn gog_decodes_both_phases_and_rejects_incomplete_payloads() {
             for _ in 0..5 {
                 string(&mut buf, "label");
             }
-            buf.extend_from_slice(&1u32.to_le_bytes());
+            buf.extend_from_slice(&2u32.to_le_bytes());
             string(&mut buf, "123");
             string(&mut buf, "1.4");
+            string(&mut buf, "GOG backup");
+            string(&mut buf, "en");
+            buf.extend_from_slice(&1_500_000i64.to_le_bytes());
             buf.push(1);
+            string(&mut buf, "456");
+            string(&mut buf, "");
+            string(&mut buf, "Fallback name");
+            string(&mut buf, "de");
+            buf.extend_from_slice(&0i64.to_le_bytes());
+            buf.push(0);
         } else {
             string(&mut buf, "");
             for _ in 0..6 {
@@ -42,6 +51,8 @@ fn gog_decodes_both_phases_and_rejects_incomplete_payloads() {
         assert_eq!(s.ready, ready);
         if ready {
             assert_eq!(s.installers[0].action, "gog.selectInstaller:123");
+            assert_eq!(s.installers[0].label, "1.4 · en · 2 MB");
+            assert_eq!(s.installers[1].label, "Fallback name · de · 0 MB");
         } else {
             assert_eq!(s.labels[1], "label GOG");
         }
@@ -52,7 +63,7 @@ fn gog_decodes_both_phases_and_rejects_incomplete_payloads() {
 
 #[test]
 fn rejects_retired_steam_screen_id() {
-    let mut buf = vec![14];
+    let mut buf = vec![15];
     buf.extend_from_slice(&[0; 8 + 4 + 9 * 4]);
     buf.extend_from_slice(&[23, 0]);
     buf.extend_from_slice(&[0; 128]);
@@ -122,7 +133,7 @@ fn save_pages_decode_formatted_cards_selected_banks_and_item_details() {
         }
     }
     for page in [8, 9] {
-        let mut buf = vec![14];
+        let mut buf = vec![15];
         buf.extend_from_slice(&[0; 8 + 4 + 9 * 4]);
         buf.extend_from_slice(&[page, 0]);
         string(&mut buf, "Library");
@@ -267,7 +278,7 @@ fn versions_keep_the_font_key_and_each_download_status() {
         buf.extend_from_slice(&(value.len() as u32).to_le_bytes());
         buf.extend_from_slice(value.as_bytes());
     }
-    let mut buf = vec![14];
+    let mut buf = vec![15];
     buf.extend_from_slice(&1234u64.to_le_bytes());
     buf.extend_from_slice(&[1, 1, 1, 1]); // Terraria, dark, motion, clear
     buf.extend_from_slice(&[0; 9 * 4]); // appearance parameters and four colors
@@ -386,7 +397,7 @@ fn settings_search_matching_decodes_in_rust() {
             "settings.cat:Performance and runtime|adv",
         ),
     ] {
-        let mut buf = vec![14];
+        let mut buf = vec![15];
         header(&mut buf, 14);
         buf.push(0);
         search_payload(&mut buf, deck_pocket, query);
@@ -405,7 +416,7 @@ fn settings_search_matching_decodes_in_rust() {
         ));
     }
 
-    let mut buf = vec![14];
+    let mut buf = vec![15];
     header(&mut buf, 14);
     buf.push(0);
     search_payload(&mut buf, false, "steam");
@@ -430,7 +441,7 @@ fn logs_decode_classifies_lines_in_rust() {
         buf.extend_from_slice(&(value.len() as u32).to_le_bytes());
         buf.extend_from_slice(value.as_bytes());
     }
-    let mut buf = vec![14];
+    let mut buf = vec![15];
     buf.extend_from_slice(&[0; 8 + 4 + 9 * 4]);
     buf.extend_from_slice(&[16, 0]);
     string(&mut buf, "Logs");
@@ -466,9 +477,65 @@ fn logs_decode_classifies_lines_in_rust() {
 }
 
 #[test]
+fn workshop_decode_ranks_raw_items_and_keeps_original_order_indices() {
+    fn string(buf: &mut Vec<u8>, value: &str) {
+        buf.extend_from_slice(&(value.len() as u32).to_le_bytes());
+        buf.extend_from_slice(value.as_bytes());
+    }
+    fn payload(buf: &mut Vec<u8>, keep_server_sort: bool) {
+        buf.extend_from_slice(&[0, 0, 0, 0, keep_server_sort as u8]);
+        string(buf, "magic");
+        string(buf, "default");
+        buf.extend_from_slice(&[0; 3 * 4]);
+        for _ in 0..10 {
+            string(buf, "");
+        }
+        buf.extend_from_slice(&0u32.to_le_bytes());
+        buf.extend_from_slice(&2u32.to_le_bytes());
+        for (id, workshop_name, title, rank_title, rank_internal_name, subscriptions, votes_up) in [
+            ("other", "", "Other", "Other", "", 0i64, 0i64),
+            ("magic", "Magic", "Magic", "Magic", "", 10i64, 2i64),
+        ] {
+            for text in [id, workshop_name, title, "", "", "", "", "", "", ""] {
+                string(buf, text);
+            }
+            buf.extend_from_slice(&[0, 1]);
+            buf.extend_from_slice(&0u64.to_le_bytes());
+            buf.extend_from_slice(&0u64.to_le_bytes());
+            string(buf, rank_title);
+            string(buf, rank_internal_name);
+            buf.extend_from_slice(&subscriptions.to_le_bytes());
+            buf.extend_from_slice(&votes_up.to_le_bytes());
+        }
+    }
+    for (keep_server_sort, expected) in [(false, vec![1, 0]), (true, vec![0, 1])] {
+        let mut buf = vec![15];
+        buf.extend_from_slice(&[0; 8 + 4 + 9 * 4]);
+        buf.extend_from_slice(&[19, 0]);
+        string(&mut buf, "Workshop");
+        buf.extend_from_slice(&[1, 1, 0]);
+        for _ in 0..6 {
+            string(&mut buf, "");
+        }
+        buf.extend_from_slice(&[0; 11]);
+        payload(&mut buf, keep_server_sort);
+        let state = UiState::decode(&buf).expect("workshop");
+        let LibraryPayload::Workshop(ws) = state.library else {
+            panic!("expected workshop")
+        };
+        assert_eq!(ws.query, "magic");
+        assert_eq!(ws.keep_server_sort, keep_server_sort);
+        assert_eq!(ws.rank_order, expected);
+        assert_eq!(ws.items[1].rank_title, "Magic");
+        assert_eq!(ws.items[1].subscriptions, 10);
+        assert_eq!(ws.items[1].votes_up, 2);
+    }
+}
+
+#[test]
 fn kotlin_download_snapshot_preserves_fields_and_rejects_truncation() {
     let mut bytes: Vec<u8> =
-        include_str!("../../../../../../app/src/test/resources/protocol/download-v14.hex")
+        include_str!("../../../../../../app/src/test/resources/protocol/download-v15.hex")
             .split_whitespace()
             .map(|v| u8::from_str_radix(v, 16).unwrap())
             .collect();

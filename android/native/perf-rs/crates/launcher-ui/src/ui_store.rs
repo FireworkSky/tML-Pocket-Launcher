@@ -234,14 +234,18 @@ fn visible_workshop_indices(ws: &WorkshopState) -> Vec<usize> {
     } else {
         ws.installed_resources.iter().cloned().collect()
     };
-    ws.items
-        .iter()
-        .enumerate()
-        .filter(|(_, item)| {
+    let order: Vec<usize> = if ws.rank_order.len() == ws.items.len() {
+        ws.rank_order.clone()
+    } else {
+        (0..ws.items.len()).collect()
+    };
+    order
+        .into_iter()
+        .filter(|&index| {
+            let item = &ws.items[index];
             !installed_ids.contains(&item.id)
                 && !(ws.is_mod && installed_names.contains(&item.workshop_name.to_lowercase()))
         })
-        .map(|(index, _)| index)
         .collect()
 }
 
@@ -1668,6 +1672,8 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(visible_workshop_indices(&ws), vec![0, 2]);
+        ws.rank_order = vec![2, 1, 0];
+        assert_eq!(visible_workshop_indices(&ws), vec![2, 0]);
 
         ws = WorkshopState {
             is_mod: true,

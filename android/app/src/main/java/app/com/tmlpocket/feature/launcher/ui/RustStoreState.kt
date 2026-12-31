@@ -24,7 +24,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
-import java.util.Locale
 
 /**
  * Reactive async state holder for all Phase 4 Rust OpenGL ES 3.0 screens:
@@ -217,7 +216,7 @@ internal class RustStoreState(
                 val base = if (reqPage == 1) emptyList() else wsResults
                 val seen = base.mapTo(HashSet()) { it.optString("id") }
                 val combined = base + batch.filter { seen.add(it.optString("id")) }
-                wsResults = rankWorkshop(combined, wsSearch, keepServerSort = wsSort != "popular")
+                wsResults = combined
                 val total = result.optInt("total")
                 wsHasMore = batch.isNotEmpty() && wsResults.size < total && reqPage * PAGE_SIZE < total
                 prefetchWorkshopThumbs(batch)

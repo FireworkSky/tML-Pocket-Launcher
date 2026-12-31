@@ -54,6 +54,6 @@ internal class LauncherStateWriter(initialCap: Int = 4096) {
     }
 
     private companion object {
-        const val VERSION = 14
+        const val VERSION = 15
     }
 }

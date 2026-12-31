@@ -884,6 +884,10 @@ pub struct WorkshopCardItem {
     pub install_enabled: bool,
     pub banner_thumb_id: u64,
     pub icon_thumb_id: u64,
+    pub rank_title: String,
+    pub rank_internal_name: String,
+    pub subscriptions: i64,
+    pub votes_up: i64,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -907,6 +911,7 @@ pub struct WorkshopState {
     pub loading: bool,
     pub has_more: bool,
     pub filters_open: bool,
+    pub keep_server_sort: bool,
     pub query: String,
     pub active_instance: String,
     pub installed_resources: Vec<String>,
@@ -924,6 +929,7 @@ pub struct WorkshopState {
     pub s_footer_note: String,
     pub filter_chips: Vec<SettingChip>,
     pub items: Vec<WorkshopCardItem>,
+    pub rank_order: Vec<usize>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1260,3 +1266,4 @@ mod protocol;
 mod protocol_tests;
 mod saves;
 mod settings;
+mod workshop;

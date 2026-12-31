@@ -447,7 +447,7 @@ mod tests {
             "[.NET] ready",
             "[stdout] hello",
             "[startup] boot",
-            "[Debug] ignored because info wins",
+            "[Info] then [Debug] wins",
         ] {
             assert_eq!(classify_log_line(line), 1, "line: {line}");
         }

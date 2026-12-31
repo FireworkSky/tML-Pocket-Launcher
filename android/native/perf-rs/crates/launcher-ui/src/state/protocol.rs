@@ -5,7 +5,7 @@ use super::*;
 mod sections;
 use sections::{decode_catalog, decode_patches, decode_setting_chips, decode_settings};
 
-const PROTOCOL_VERSION: u8 = 14;
+const PROTOCOL_VERSION: u8 = 15;
 
 struct BinReader<'a> {
     data: &'a [u8],
@@ -89,10 +89,21 @@ impl GogState {
             }
             for _ in 0..count {
                 let id = r.read_str()?;
+                let version = r.read_str()?;
+                let name = r.read_str()?;
+                let language = r.read_str()?;
+                let size = r.read_i64()?;
+                let selected = r.read_bool()?;
+                let primary = if version.trim().is_empty() {
+                    name
+                } else {
+                    version
+                };
+                let megabytes = size.wrapping_add(1_048_575) / 1_048_576;
                 s.installers.push(SettingChip {
-                    label: r.read_str()?,
+                    label: format!("{primary} · {language} · {megabytes} MB"),
                     action: format!("gog.selectInstaller:{id}"),
-                    selected: r.read_bool()?,
+                    selected,
                     enabled: !id.is_empty() && !s.pending,
                     progress: -1,
                 });
@@ -1003,6 +1014,7 @@ impl UiState {
                 let loading = r.read_bool()?;
                 let has_more = r.read_bool()?;
                 let filters_open = r.read_bool()?;
+                let keep_server_sort = r.read_bool()?;
                 let query = r.read_str()?;
                 let active_instance = r.read_str()?;
                 let nr = (r.read_u32()? as usize).min(1024);
@@ -1058,13 +1070,20 @@ impl UiState {
                         install_enabled: r.read_bool()?,
                         banner_thumb_id: r.read_u64()?,
                         icon_thumb_id: r.read_u64()?,
+                        rank_title: r.read_str()?,
+                        rank_internal_name: r.read_str()?,
+                        subscriptions: r.read_i64()?,
+                        votes_up: r.read_i64()?,
                     });
                 }
+                let rank_order =
+                    super::workshop::rank_workshop_indices(&items, &query, keep_server_sort);
                 st.library = LibraryPayload::Workshop(WorkshopState {
                     is_mod,
                     loading,
                     has_more,
                     filters_open,
+                    keep_server_sort,
                     query,
                     active_instance,
                     installed_resources,
@@ -1082,6 +1101,7 @@ impl UiState {
                     s_footer_note,
                     filter_chips,
                     items,
+                    rank_order,
                 });
             }
             ScreenMode::Downloads => {

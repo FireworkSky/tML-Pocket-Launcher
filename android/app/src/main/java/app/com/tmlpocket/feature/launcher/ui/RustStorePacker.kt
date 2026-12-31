@@ -60,6 +60,7 @@ internal object RustStorePacker {
         w.bool(store.wsLoading)
         w.bool(store.wsHasMore)
         w.bool(store.wsFiltersOpen)
+        w.bool(store.wsSort != "popular")
         w.str(store.wsSearch)
         w.str(ui.state.optString("activeInstance"))
         val installedResources = store.wsInstalledResourceIds.toList()
@@ -156,6 +157,10 @@ internal object RustStorePacker {
             w.bool(instEnabled)
             w.u64(store.wsThumbIds[bannerUrl] ?: 0L)
             w.u64(store.wsThumbIds[iconUrl] ?: 0L)
+            w.str(item.optString("title"))
+            w.str(item.tag("name"))
+            w.i64(item.optLong("subscriptions"))
+            w.i64(item.optLong("votesUp"))
         }
     }
 
@@ -188,8 +193,10 @@ internal object RustStorePacker {
         store.gogInstallers.forEach { ins ->
             val id = ins.optString("id")
             w.str(id)
-            w.str(listOf(ins.optString("version").ifBlank { ins.optString("name") }, ins.optString("language", "en"),
-                "${(ins.optLong("size") + 1048575L) / 1048576L} MB").joinToString(" · "))
+            w.str(ins.optString("version"))
+            w.str(ins.optString("name"))
+            w.str(ins.optString("language", "en"))
+            w.i64(ins.optLong("size"))
             w.bool(id.isNotBlank() && id == store.gogSelectedInstallerId)
         }
     }
