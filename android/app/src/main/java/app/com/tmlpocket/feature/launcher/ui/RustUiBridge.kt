@@ -87,8 +87,8 @@ internal object RustUiBridge {
     @JvmStatic external fun nativeSetSurface(handle: Long, surface: Surface?): Boolean
     @JvmStatic external fun nativeSetWallpaper(handle: Long, texture: Int, aspect: Float, matrix: FloatArray?): Boolean
     @JvmStatic external fun nativeResize(handle: Long, width: Int, height: Int, density: Float)
-    @JvmStatic external fun nativeUploadIcon(handle: Long, iconId: Int, width: Int, height: Int, rgba: ByteArray)
-    @JvmStatic external fun nativeUploadThumb(handle: Long, thumbId: Long, width: Int, height: Int, rgba: ByteArray)
+    @JvmStatic external fun nativeUploadIconArgb(handle: Long, iconId: Int, width: Int, height: Int, argb: IntArray, pureWhiteAlpha: Boolean)
+    @JvmStatic external fun nativeUploadThumbArgb(handle: Long, thumbId: Long, width: Int, height: Int, argb: IntArray, pureWhiteAlpha: Boolean)
     @JvmStatic external fun nativeSetState(handle: Long, stateBytes: ByteArray): Boolean
     @JvmStatic external fun nativeSetToast(handle: Long, text: ByteArray): Boolean
     @JvmStatic external fun nativeSetProgress(handle: Long, progress: Int, status: ByteArray?, detail: ByteArray?): Boolean
@@ -188,8 +188,8 @@ internal object RustUiBridge {
                     }
                 }
                 try {
-                    val rgba = bitmapToStraightRgba(bmp, item.monochrome)
-                    nativeUploadIcon(handle, item.id, bmp.width, bmp.height, rgba)
+                    val argb = bitmapToArgb(bmp)
+                    nativeUploadIconArgb(handle, item.id, bmp.width, bmp.height, argb, item.monochrome)
                 } finally {
                     bmp.recycle()
                 }
@@ -197,40 +197,10 @@ internal object RustUiBridge {
         }
     }
 
-    internal fun bitmapToStraightRgba(bmp: Bitmap, pureWhiteAlpha: Boolean): ByteArray {
-        val w = bmp.width
-        val h = bmp.height
-        val buf = ByteBuffer.allocate(w * h * 4)
-        bmp.copyPixelsToBuffer(buf)
-        val out = buf.array()
-        var i = 0
-        val n = out.size
-        if (pureWhiteAlpha) {
-            while (i + 3 < n) {
-                val a = out[i + 3].toInt() and 0xFF
-                if (a == 0) {
-                    out[i] = 0
-                    out[i + 1] = 0
-                    out[i + 2] = 0
-                } else {
-                    out[i] = 0xFF.toByte()
-                    out[i + 1] = 0xFF.toByte()
-                    out[i + 2] = 0xFF.toByte()
-                }
-                i += 4
-            }
-        } else {
-            while (i + 3 < n) {
-                val a = out[i + 3].toInt() and 0xFF
-                if (a in 1..254) {
-                    out[i] = (((out[i].toInt() and 0xFF) * 255) / a).coerceAtMost(255).toByte()
-                    out[i + 1] = (((out[i + 1].toInt() and 0xFF) * 255) / a).coerceAtMost(255).toByte()
-                    out[i + 2] = (((out[i + 2].toInt() and 0xFF) * 255) / a).coerceAtMost(255).toByte()
-                }
-                i += 4
-            }
-        }
-        return out
+    internal fun bitmapToArgb(bmp: Bitmap): IntArray {
+        val pixels = IntArray(bmp.width * bmp.height)
+        bmp.getPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+        return pixels
     }
 
     fun servicePendingTextRequests(handle: Long, paint: TextPaint, font: Typeface): Boolean {

@@ -2,7 +2,6 @@ package app.com.tmlpocket.feature.launcher.ui
 
 import android.graphics.BitmapFactory
 import android.os.Bundle
-import android.util.Base64
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -395,17 +394,15 @@ internal object ModLoadIconLoader {
     }
 
     private fun decodeTmodIcon(file: File, requested: Set<String>): Pair<String, ImageBitmap>? = runCatching {
-        val (id, dataUri) = TmodReader.readIcon(file, requested) ?: return null
-        val comma = dataUri.indexOf(',')
-        if (comma < 0) return null
-        val raw = Base64.decode(dataUri.substring(comma + 1), Base64.DEFAULT)
+        val icon = TmodReader.readIconData(file, requested) ?: return null
+        val raw = icon.bytes
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         val sample = Integer.highestOneBit((maxOf(bounds.outWidth, bounds.outHeight) / 80).coerceAtLeast(1))
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
         val bmp = BitmapFactory.decodeByteArray(raw, 0, raw.size, opts)?.asImageBitmap() ?: return null
-        id to bmp
+        icon.id to bmp
     }.getOrNull()
 }
 

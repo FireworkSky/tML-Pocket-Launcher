@@ -10,8 +10,6 @@ import android.graphics.Path
 import android.graphics.Rect
 import app.com.tmlpocket.R
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -62,40 +60,16 @@ internal object MobileUiTextures {
     }
 
     private fun readMobileSprite(file: File): Bitmap {
-        val bytes = ByteBuffer.wrap(file.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
-        require(bytes.int == 1)
-        val width = bytes.int
-        val height = bytes.int
-        require(width in 1..1024 && height in 1..1024 && bytes.remaining() == width * height * 4)
-        val colors = IntArray(width * height) {
-            val rgba = bytes.int
-            val alpha = rgba ushr 24
-            fun straight(shift: Int) = if (alpha == 0) 0 else (((rgba ushr shift and 255) * 255 + alpha / 2) / alpha).coerceAtMost(255)
-            Color.argb(alpha, straight(0), straight(8), straight(16))
-        }
-        return Bitmap.createBitmap(colors, width, height, Bitmap.Config.ARGB_8888)
+        val image = ConversionNative.decodeRawImage(
+            file, 1024, 1024, 1_048_576, 4 * 1024 * 1024 + 12,
+        ) ?: error("Invalid mobile sprite: ${file.name}")
+        return Bitmap.createBitmap(image.argb, image.width, image.height, Bitmap.Config.ARGB_8888)
     }
 
     private fun writeXnb(file: File, bitmap: Bitmap) {
-        val reader = "Microsoft.Xna.Framework.Content.Texture2DReader".toByteArray(Charsets.US_ASCII)
-        val width = bitmap.width
-        val height = bitmap.height
-        val pixels = IntArray(width * height)
-        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-        val bytes = ByteBuffer.allocate(38 + reader.size + pixels.size * 4).order(ByteOrder.LITTLE_ENDIAN)
-        bytes.put(byteArrayOf(88, 78, 66, 119, 5, 1)).putInt(bytes.capacity())
-        bytes.put(1.toByte()).put(reader.size.toByte()).put(reader).putInt(0).put(0.toByte()).put(1.toByte())
-        bytes.putInt(0).putInt(width).putInt(height).putInt(1).putInt(pixels.size * 4)
-        for (pixel in pixels) {
-            val alpha = Color.alpha(pixel)
-            bytes.put((Color.red(pixel) * alpha / 255).toByte())
-            bytes.put((Color.green(pixel) * alpha / 255).toByte())
-            bytes.put((Color.blue(pixel) * alpha / 255).toByte())
-            bytes.put(alpha.toByte())
-        }
-        check(!bytes.hasRemaining())
-        file.parentFile?.mkdirs()
-        file.writeBytes(bytes.array())
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        ConversionNative.writeXnbRgba(file, bitmap.width, bitmap.height, pixels)
     }
 
     private fun draw(ui: UiCanvas, name: String) = with(ui) {

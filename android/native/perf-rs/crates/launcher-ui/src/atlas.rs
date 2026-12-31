@@ -49,6 +49,41 @@ pub struct PendingTextRequest {
     pub font_px: f32,
 }
 
+fn convert_argb_to_straight_rgba(
+    argb: &[u32],
+    pixels: usize,
+    pure_white_alpha: bool,
+    out: &mut Vec<u8>,
+) {
+    out.clear();
+    out.reserve(pixels * 4);
+    for &pixel in &argb[..pixels] {
+        let a = ((pixel >> 24) & 0xFF) as u8;
+        let (r, g, b) = if pure_white_alpha {
+            if a == 0 {
+                (0u8, 0u8, 0u8)
+            } else {
+                (255u8, 255u8, 255u8)
+            }
+        } else {
+            let mut r = ((pixel >> 16) & 0xFF) as u32;
+            let mut g = ((pixel >> 8) & 0xFF) as u32;
+            let mut b = (pixel & 0xFF) as u32;
+            if a != 0 && a != 255 {
+                let alpha = a as u32;
+                r = ((r * 255) / alpha).min(255);
+                g = ((g * 255) / alpha).min(255);
+                b = ((b * 255) / alpha).min(255);
+            }
+            (r as u8, g as u8, b as u8)
+        };
+        out.push(r);
+        out.push(g);
+        out.push(b);
+        out.push(a);
+    }
+}
+
 pub fn fnv1a_64(s: &str) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for &b in s.as_bytes() {
@@ -240,6 +275,48 @@ impl TextureAtlas {
     }
 
     #[cfg(target_os = "android")]
+    pub unsafe fn upload_icon_argb(
+        &mut self,
+        id: u8,
+        width: i32,
+        height: i32,
+        argb: &[u32],
+        pure_white_alpha: bool,
+    ) {
+        let Some(needed) = (width as usize).checked_mul(height as usize) else {
+            return;
+        };
+        if width <= 0 || height <= 0 || argb.len() < needed {
+            return;
+        }
+        let mut scratch = core::mem::take(&mut self.upload_scratch);
+        convert_argb_to_straight_rgba(argb, needed, pure_white_alpha, &mut scratch);
+        self.upload_icon(id, width, height, &scratch);
+        self.upload_scratch = scratch;
+    }
+
+    #[cfg(target_os = "android")]
+    pub unsafe fn upload_thumb_argb(
+        &mut self,
+        thumb_id: u64,
+        width: i32,
+        height: i32,
+        argb: &[u32],
+        pure_white_alpha: bool,
+    ) {
+        let Some(needed) = (width as usize).checked_mul(height as usize) else {
+            return;
+        };
+        if thumb_id == 0 || width <= 0 || height <= 0 || argb.len() < needed {
+            return;
+        }
+        let mut scratch = core::mem::take(&mut self.upload_scratch);
+        convert_argb_to_straight_rgba(argb, needed, pure_white_alpha, &mut scratch);
+        self.upload_thumb(thumb_id, width, height, &scratch);
+        self.upload_scratch = scratch;
+    }
+
+    #[cfg(target_os = "android")]
     pub unsafe fn upload_thumb(&mut self, thumb_id: u64, width: i32, height: i32, rgba: &[u8]) {
         if thumb_id == 0 || width <= 0 || height <= 0 {
             return;
@@ -283,6 +360,38 @@ impl TextureAtlas {
         }
         self.thumbs.insert(thumb_id, IconTex { tex, width, height });
         self.thumb_order.push_back(thumb_id);
+    }
+
+    #[cfg(not(target_os = "android"))]
+    pub unsafe fn upload_icon_argb(
+        &mut self,
+        _id: u8,
+        _width: i32,
+        _height: i32,
+        _argb: &[u32],
+        _pure_white_alpha: bool,
+    ) {
+    }
+
+    #[cfg(not(target_os = "android"))]
+    pub unsafe fn upload_thumb_argb(
+        &mut self,
+        thumb_id: u64,
+        width: i32,
+        height: i32,
+        _argb: &[u32],
+        _pure_white_alpha: bool,
+    ) {
+        if thumb_id != 0 {
+            self.thumbs.insert(
+                thumb_id,
+                IconTex {
+                    tex: 1,
+                    width,
+                    height,
+                },
+            );
+        }
     }
 
     #[cfg(not(target_os = "android"))]

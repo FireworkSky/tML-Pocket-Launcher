@@ -5,8 +5,6 @@ import android.os.Looper
 import android.system.Os
 import android.system.OsConstants
 import app.com.tmlpocket.R
-import app.com.tmlpocket.core.platform.loadNativeLibrary
-import app.com.tmlpocket.feature.installation.MobileTerrariaConverter.convertNative
 import app.com.tmlpocket.feature.installation.domain.MobileContent
 import app.com.tmlpocket.feature.installation.domain.MobileContent.CACHE_SCHEMA
 import app.com.tmlpocket.feature.installation.domain.MobileContent.checkPath
@@ -20,7 +18,6 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.concurrent.CancellationException
-import java.util.zip.ZipFile
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -59,8 +56,7 @@ internal object MobileTerrariaConversion {
             extractUnity(archives, workspace, listOf("data.unity3d", "resources.resource"), progress)
             val controlSprites = prepareControlRecipes(context, workspace)
             val staged = File(workspace, "result")
-            loadNativeLibrary("terraria_converter")
-            val report = JSONObject(convertNative(workspace.absolutePath, staged.absolutePath, progress, INSTALL))
+            val report = JSONObject(ConversionNative.convert(workspace.absolutePath, staged.absolutePath, progress, INSTALL))
             check(report.getBoolean("complete"))
             val art = File(staged, MobileContent.CONTROL_ART_DIRECTORY)
             val missing = controlSprites.filter { !File(art, "$it.rawimg").isFile }
@@ -123,12 +119,11 @@ internal object MobileTerrariaConversion {
                 prepareInventory(context, workspace)
                 extractUnity(MobileTerrariaPackage.archives(info), workspace, listOf("data.unity3d"), progress)
                 val staged = File(workspace, "result")
-                loadNativeLibrary("terraria_converter")
-                val result = JSONObject(convertNative(workspace.absolutePath, staged.absolutePath, progress, WARM_TEXTURES))
+                val result = JSONObject(ConversionNative.convert(workspace.absolutePath, staged.absolutePath, progress, WARM_TEXTURES))
                 check(result.getBoolean("complete")) { "Incomplete Terraria PE texture cache" }
                 val pack = File(staged, "textures.bin")
                 val index = File(staged, "textures.tsv")
-                verifyIndex(workspace, index, pack)
+                ConversionNative.verifyTextureIndex(workspace, index, pack)
                 val stamp = File(staged, "ready.json")
                 stamp.writeText(JSONObject().put("bytes", pack.length()).put("index", sha256(index.readBytes())).toString())
                 listOf(pack, index, stamp, staged).forEach(::sync)
@@ -167,29 +162,6 @@ internal object MobileTerrariaConversion {
         }
     }
 
-    private fun verifyIndex(workspace: File, index: File, pack: File) {
-        val remaining = File(workspace, "inventory.tsv").useLines { lines ->
-            lines.filter { it.startsWith("Images/") }.associate { line ->
-                val (name, width, height) = line.split('\t')
-                name.removeSuffix(".xnb") to (12L + 4L * width.toInt() * height.toInt())
-            }.toMutableMap()
-        }
-        check(remaining.isNotEmpty())
-        var end = 0L
-        index.forEachLine { line ->
-            val fields = line.split('\t')
-            check(fields.size == 4)
-            val (name, offset, stored, raw) = fields
-            val rawBytes = raw.toLong()
-            val storedBytes = stored.toLong()
-            check(remaining.remove(name) == rawBytes && offset.toLong() == end && storedBytes in 1..rawBytes) {
-                "Invalid PE texture index: $name"
-            }
-            end = Math.addExact(end, storedBytes)
-        }
-        check(remaining.isEmpty() && pack.isFile && end == pack.length()) { "Incomplete Terraria PE texture cache" }
-    }
-
     private fun cacheReady(directory: File): Boolean = runCatching {
         val stamp = JSONObject(File(directory, "ready.json").readText())
         val bytes = stamp.getLong("bytes")
@@ -208,19 +180,17 @@ internal object MobileTerrariaConversion {
     ) {
         val pending = names.toMutableSet()
         for (archive in archives) {
-            ZipFile(archive).use { zip ->
-                for (name in names) {
-                    if (name !in pending) continue
-                    val entry = zip.getEntry(MobileTerrariaPackage.DATA + name) ?: continue
-                    require(!entry.isDirectory && entry.size in 1..MAX_UNITY_ENTRY) { "Invalid Unity asset size." }
-                    zip.getInputStream(entry).use { input ->
-                        copyBounded(input, File(workspace, name), entry.size) {
-                            if (!progress.update("extract", names.indexOf(name), names.size)) {
-                                throw CancellationException("Android asset conversion canceled.")
-                            }
-                        }
-                    }
-                    pending.remove(name)
+            for ((index, name) in names.withIndex()) {
+                if (name !in pending) continue
+                when (ConversionNative.extractZipEntry(
+                    archive, MobileTerrariaPackage.DATA + name, File(workspace, name),
+                    MAX_UNITY_ENTRY, index, names.size, progress,
+                )) {
+                    ConversionNative.ZIP_EXTRACTED -> pending.remove(name)
+                    ConversionNative.ZIP_NOT_FOUND -> Unit
+                    ConversionNative.ZIP_CANCELLED ->
+                        throw CancellationException("Android asset conversion canceled.")
+                    else -> error("Unexpected ZIP extraction result.")
                 }
             }
             if (pending.isEmpty()) break

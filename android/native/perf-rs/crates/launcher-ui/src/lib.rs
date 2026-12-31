@@ -131,6 +131,54 @@ pub unsafe extern "C" fn tml_ui_upload_thumb(
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn tml_ui_upload_icon_argb(
+    engine: *mut RustUiEngine,
+    icon_id: u8,
+    width: i32,
+    height: i32,
+    argb: *const u32,
+    len: i32,
+    pure_white_alpha: i32,
+) -> i32 {
+    if engine.is_null() || argb.is_null() || len <= 0 {
+        return 0;
+    }
+    let slice = core::slice::from_raw_parts(argb, len as usize);
+    (*engine).atlas.upload_icon_argb(
+        icon_id,
+        width,
+        height,
+        slice,
+        pure_white_alpha != 0,
+    );
+    1
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn tml_ui_upload_thumb_argb(
+    engine: *mut RustUiEngine,
+    thumb_id: u64,
+    width: i32,
+    height: i32,
+    argb: *const u32,
+    len: i32,
+    pure_white_alpha: i32,
+) -> i32 {
+    if engine.is_null() || thumb_id == 0 || argb.is_null() || len <= 0 {
+        return 0;
+    }
+    let slice = core::slice::from_raw_parts(argb, len as usize);
+    (*engine).atlas.upload_thumb_argb(
+        thumb_id,
+        width,
+        height,
+        slice,
+        pure_white_alpha != 0,
+    );
+    1
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn tml_ui_set_state(
     engine: *mut RustUiEngine,
     data: *const u8,

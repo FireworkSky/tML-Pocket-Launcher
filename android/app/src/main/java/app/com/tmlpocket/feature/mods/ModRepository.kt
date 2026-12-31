@@ -1,5 +1,6 @@
 package app.com.tmlpocket.feature.mods
 
+import app.com.tmlpocket.core.platform.NativeLaunchVerify
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -241,6 +242,7 @@ class ModRepository @JvmOverloads constructor(
     }.getOrNull()
 
     private fun digest(file: File): String {
+        NativeLaunchVerify.sha256File(file)?.let { return it }
         val sha256 = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
             val buffer = ByteArray(64 * 1024)

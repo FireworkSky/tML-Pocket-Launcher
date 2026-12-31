@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.core.content.ContextCompat
 import app.com.tmlpocket.R
+import app.com.tmlpocket.feature.installation.conversion.ConversionNative
 import app.com.tmlpocket.feature.installation.conversion.LauncherSpriteSource
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -29,7 +30,7 @@ import org.json.JSONObject
 internal class RustSaveState(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val upload: (Long, Int, Int, ByteArray) -> Unit,
+    private val upload: (Long, Int, Int, IntArray) -> Unit,
 ) {
     private val serial = Mutex()
     private var revision = 0L
@@ -183,35 +184,48 @@ internal class RustSaveState(
             LauncherSpriteSource.Textures(root, LauncherSpriteSource.textureCache(root, context.noBackupFilesDir))
         }
         val ids = mutableMapOf<String, Long>()
-        suspend fun uploadBitmap(id: Long, decode: () -> Bitmap?): Long {
+        suspend fun uploadPixels(id: Long, decode: () -> ConversionNative.Pixels?): Long {
             if (current != revision) return 0L
-            // Keep bitmap ownership on the worker, including cancellation during conversion.
-            val pixels = withContext(Dispatchers.IO) {
-                val bitmap = decode() ?: return@withContext null
-                try {
-                    Triple(bitmap.width, bitmap.height, RustUiBridge.bitmapToStraightRgba(bitmap, false))
-                } finally { bitmap.recycle() }
-            } ?: return 0L
+            val pixels = withContext(Dispatchers.IO) { decode() } ?: return 0L
             if (current != revision) return 0L
-            upload(id, pixels.first, pixels.second, pixels.third)
+            upload(id, pixels.width, pixels.height, pixels.argb)
             return id
         }
+        suspend fun uploadBitmap(id: Long, decode: () -> Bitmap?): Long =
+            uploadPixels(id) {
+                val bitmap = decode() ?: return@uploadPixels null
+                try {
+                    ConversionNative.Pixels(
+                        bitmap.width, bitmap.height, RustUiBridge.bitmapToArgb(bitmap),
+                    )
+                } finally {
+                    bitmap.recycle()
+                }
+            }
         suspend fun image(path: String): Long {
             if (path.isBlank() || current != revision) return 0L
             ids[path]?.let { return it }
             val id = 0x5350000000000000L or (RustLibraryState.thumbHash("save:cached:$path") and 0x0000ffffffffffffL)
-            return uploadBitmap(id) {
-                if (path.endsWith(".rawimg", true)) return@uploadBitmap textures.rawImage(File(path))
+            return uploadPixels(id) {
+                if (path.endsWith(".rawimg", true)) return@uploadPixels textures.rawImage(File(path))
                 val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(path, options)
-                if (options.outWidth in 1..1024 && options.outHeight in 1..2048) BitmapFactory.decodeFile(path) else null
+                if (options.outWidth !in 1..1024 || options.outHeight !in 1..2048) return@uploadPixels null
+                val bitmap = BitmapFactory.decodeFile(path) ?: return@uploadPixels null
+                try {
+                    ConversionNative.Pixels(
+                        bitmap.width, bitmap.height, RustUiBridge.bitmapToArgb(bitmap),
+                    )
+                } finally {
+                    bitmap.recycle()
+                }
             }.also { if (it != 0L) ids[path] = it }
         }
         suspend fun sprite(path: String): Long {
             ids[path]?.let { return it }
             if (current != revision || ids.size >= 140) return 0L
             val id = 0x5350000000000000L or (RustLibraryState.thumbHash("save:$root:$path") and 0x0000ffffffffffffL)
-            return uploadBitmap(id) {
+            return uploadPixels(id) {
                 // The bridge only decodes source textures. Rust selects standing frames and layers.
                 val layer = path.startsWith("Player_") || path.startsWith("Armor") || path.startsWith("Female_Body_")
                 val rows = when {

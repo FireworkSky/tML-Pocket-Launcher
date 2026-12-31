@@ -69,6 +69,34 @@ fn character(out: &mut Vec<u8>, code: u16) -> ConvResult<()> {
     Ok(())
 }
 
+pub fn write_xnb_rgba(
+    path: &Path,
+    width: i32,
+    height: i32,
+    rgba: &[u8],
+    compress: bool,
+) -> ConvResult<()> {
+    let pixels = (width as usize)
+        .checked_mul(height as usize)
+        .ok_or_else(|| "Unsupported texture dimensions".to_string())?;
+    require(
+        width > 0 && height > 0 && pixels <= 8192 * 8192 && rgba.len() == pixels * 4,
+        "Unsupported texture dimensions",
+    )?;
+    let image = Image {
+        width,
+        height,
+        rgba: rgba.to_vec(),
+    };
+    let payload = texture_payload(image, TextureFormat::Xnb);
+    write_xnb(
+        path,
+        &["Microsoft.Xna.Framework.Content.Texture2DReader"],
+        &payload,
+        compress,
+    )
+}
+
 pub fn write_xnb(path: &Path, readers: &[&str], payload: &[u8], compress: bool) -> ConvResult<()> {
     let mut header = Vec::with_capacity(if compress { payload.len() + 256 } else { 256 });
     seven_bit(&mut header, readers.len());
@@ -498,5 +526,24 @@ mod tests {
         image.rgba = vec![0, 0, 0, 16];
         let palette = Image::new(16, 1).unwrap();
         assert!(apply_palette(&mut image, &palette).is_err());
+    }
+
+    #[test]
+    fn writes_uncompressed_xnb_rgba_roundtrip() {
+        let mut path = std::env::temp_dir();
+        path.push(format!(
+            "tml-xnb-write-roundtrip-{}.xnb",
+            std::process::id()
+        ));
+        let rgba = [255, 0, 0, 128, 0, 0, 0, 0];
+        write_xnb_rgba(&path, 2, 1, &rgba, false).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let decoded = crate::preview::decode_xnb_preview(&bytes).unwrap();
+        assert_eq!(&decoded[0..4], &1u32.to_le_bytes());
+        assert_eq!(&decoded[4..8], &2u32.to_le_bytes());
+        assert_eq!(&decoded[8..12], &1u32.to_le_bytes());
+        assert_eq!(&decoded[12..16], &[128, 0, 0, 128]);
+        assert_eq!(&decoded[16..20], &[0, 0, 0, 0]);
+        let _ = std::fs::remove_file(path);
     }
 }

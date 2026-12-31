@@ -7,6 +7,14 @@ FEATURES = Path(__file__).resolve().parents[2] / "android/app/src/main/java/app/
 INSTALL = "app.com.tmlpocket.feature.installation"
 RELEASES = "app.com.tmlpocket.feature.releases"
 BRIDGE = "MobileTerrariaConverter.kt"
+BRIDGE_ENTRIES = (
+    "convertNative",
+    "loadSpriteNative",
+    "decodeRawImageNative",
+    "writeXnbRgbaNative",
+    "verifyTextureIndexNative",
+    "extractZipEntryNative",
+)
 
 # Scan fully qualified uses as well as imports. A package name in a log, comment or
 # saved identifier is data. Preserve newlines so diagnostics point to source lines.
@@ -42,9 +50,10 @@ def violation(layer, name):
             return None
         if layer == "platform" and name == "app.com.tmlpocket.feature.mods.ModRepository":
             return None
-        if layer == "conversion" and (under(name, INSTALL + ".conversion") or name in (
-            INSTALL + ".MobileTerrariaConverter.convertNative", "app.com.tmlpocket.core.platform.loadNativeLibrary"
-        )):
+        allowed = {
+            INSTALL + ".MobileTerrariaConverter." + entry for entry in BRIDGE_ENTRIES
+        } | {"app.com.tmlpocket.core.platform.loadNativeLibrary"}
+        if layer == "conversion" and (under(name, INSTALL + ".conversion") or name in allowed):
             return None
         return "unexpected cross-layer dependency"
     return None

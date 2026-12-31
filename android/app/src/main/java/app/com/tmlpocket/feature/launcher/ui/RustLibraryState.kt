@@ -28,7 +28,7 @@ import org.json.JSONObject
 internal class RustLibraryState(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val uploadThumb: (thumbId: Long, w: Int, h: Int, rgba: ByteArray) -> Unit,
+    private val uploadThumb: (thumbId: Long, w: Int, h: Int, argb: IntArray) -> Unit,
 ) {
     private val appContext = context.applicationContext
     val saves = RustSaveState(appContext, scope, uploadThumb)
@@ -474,9 +474,9 @@ internal class RustLibraryState(
                 }
                 val w = argb.width
                 val h = argb.height
-                val rgba = RustUiBridge.bitmapToStraightRgba(argb, pureWhiteAlpha = false)
+                val pixels = RustUiBridge.bitmapToArgb(argb)
                 if (argb !== source) argb.recycle()
-                Triple(w, h, rgba)
+                Triple(w, h, pixels)
             }.getOrNull()
         } ?: return false
         uploadedThumbs.add(thumbId)

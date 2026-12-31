@@ -3,10 +3,7 @@ package app.com.tmlpocket.feature.installation.conversion
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Base64
-import java.io.DataInputStream
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -54,32 +51,10 @@ internal object MobileControlArtPreview {
     }
 
     private fun encodePng(file: File): String {
-        require(file.isFile && file.length() in 13..(16L * 1024 * 1024))
-        return encodePng(file.readBytes())
-    }
-
-    private fun encodePng(bytes: ByteArray): String {
-        DataInputStream(bytes.inputStream()).use { input ->
-            val header = ByteArray(12)
-            input.readFully(header)
-            val fields = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
-            require(fields.int == 1)
-            val width = fields.int
-            val height = fields.int
-            require(width in 1..4096 && height in 1..4096 && width.toLong() * height <= 4_000_000)
-            val rgba = ByteArray(width * height * 4)
-            input.readFully(rgba)
-            require(input.read() == -1)
-            val pixels = IntArray(width * height) { index ->
-                val offset = index * 4
-                val alpha = rgba[offset + 3].toInt() and 0xff
-                val red = unpremultiply(rgba[offset].toInt() and 0xff, alpha)
-                val green = unpremultiply(rgba[offset + 1].toInt() and 0xff, alpha)
-                val blue = unpremultiply(rgba[offset + 2].toInt() and 0xff, alpha)
-                (alpha shl 24) or (red shl 16) or (green shl 8) or blue
-            }
-            return encodePng(Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888))
-        }
+        val image = ConversionNative.decodeRawImage(
+            file, 4096, 4096, 4_000_000, 16 * 1024 * 1024,
+        ) ?: error("Invalid mobile control texture")
+        return encodePng(Bitmap.createBitmap(image.argb, image.width, image.height, Bitmap.Config.ARGB_8888))
     }
 
     private fun encodePng(bitmap: Bitmap): String {
@@ -91,7 +66,4 @@ internal object MobileControlArtPreview {
             bitmap.recycle()
         }
     }
-
-    private fun unpremultiply(channel: Int, alpha: Int): Int =
-        if (alpha == 0) 0 else (channel * 255 / alpha).coerceAtMost(255)
 }

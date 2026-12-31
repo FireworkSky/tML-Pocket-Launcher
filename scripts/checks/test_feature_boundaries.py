@@ -46,7 +46,12 @@ class FeatureBoundariesTest(unittest.TestCase):
         prefix = "app.com.tmlpocket.feature.installation."
         self.assertFalse(list(check_source(bridge, f"import {prefix}platform.MobileTerrariaPackage\nexternal fun convertNative()")))
         self.assertTrue(list(check_source(bridge, "import android.content.Context")))
-        self.assertFalse(self.issues("installation/conversion", f"import {prefix}MobileTerrariaConverter.convertNative"))
+        for entry in (
+            "convertNative", "loadSpriteNative", "decodeRawImageNative",
+            "writeXnbRgbaNative", "verifyTextureIndexNative", "extractZipEntryNative",
+        ):
+            self.assertFalse(self.issues("installation/conversion", f"import {prefix}MobileTerrariaConverter.{entry}"))
+        self.assertTrue(self.issues("installation/conversion", f"import {prefix}MobileTerrariaConverter.loadUnsafe"))
         self.assertTrue(self.issues("installation/platform", f"import {prefix}MobileTerrariaConverter.convertNative"))
 
 

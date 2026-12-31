@@ -10,6 +10,8 @@ extern int32_t tml_ui_set_wallpaper(void *engine, uint32_t texture, float aspect
 extern void tml_ui_resize(void *engine, int32_t width, int32_t height, float density);
 extern void tml_ui_upload_icon(void *engine, uint8_t icon_id, int32_t width, int32_t height, const uint8_t *rgba, int32_t len);
 extern void tml_ui_upload_thumb(void *engine, uint64_t thumb_id, int32_t width, int32_t height, const uint8_t *rgba, int32_t len);
+extern int32_t tml_ui_upload_icon_argb(void *engine, uint8_t icon_id, int32_t width, int32_t height, const uint32_t *argb, int32_t len, int32_t pure_white_alpha);
+extern int32_t tml_ui_upload_thumb_argb(void *engine, uint64_t thumb_id, int32_t width, int32_t height, const uint32_t *argb, int32_t len, int32_t pure_white_alpha);
 extern int32_t tml_ui_set_state(void *engine, const uint8_t *data, int32_t len);
 extern int32_t tml_ui_set_toast(void *engine, const uint8_t *text, int32_t len);
 extern int32_t tml_ui_set_progress(
@@ -117,6 +119,30 @@ TML_UI_JNI(void, nativeUploadThumb)(JNIEnv *env, jclass cls, jlong handle, jlong
     if (ptr != NULL) {
         tml_ui_upload_thumb((void *)(uintptr_t)handle, (uint64_t)thumb_id, width, height, (const uint8_t *)ptr, (int32_t)len);
         (*env)->ReleaseByteArrayElements(env, rgba, ptr, JNI_ABORT);
+    }
+}
+
+TML_UI_JNI(void, nativeUploadIconArgb)(JNIEnv *env, jclass cls, jlong handle, jint icon_id, jint width, jint height, jintArray argb, jboolean pure_white_alpha) {
+    (void)cls;
+    if (handle == 0 || argb == NULL) return;
+    jsize len = (*env)->GetArrayLength(env, argb);
+    if (len <= 0) return;
+    jint *ptr = (*env)->GetIntArrayElements(env, argb, NULL);
+    if (ptr != NULL) {
+        tml_ui_upload_icon_argb((void *)(uintptr_t)handle, (uint8_t)icon_id, width, height, (const uint32_t *)ptr, (int32_t)len, pure_white_alpha ? 1 : 0);
+        (*env)->ReleaseIntArrayElements(env, argb, ptr, JNI_ABORT);
+    }
+}
+
+TML_UI_JNI(void, nativeUploadThumbArgb)(JNIEnv *env, jclass cls, jlong handle, jlong thumb_id, jint width, jint height, jintArray argb, jboolean pure_white_alpha) {
+    (void)cls;
+    if (handle == 0 || thumb_id == 0 || argb == NULL) return;
+    jsize len = (*env)->GetArrayLength(env, argb);
+    if (len <= 0) return;
+    jint *ptr = (*env)->GetIntArrayElements(env, argb, NULL);
+    if (ptr != NULL) {
+        tml_ui_upload_thumb_argb((void *)(uintptr_t)handle, (uint64_t)thumb_id, width, height, (const uint32_t *)ptr, (int32_t)len, pure_white_alpha ? 1 : 0);
+        (*env)->ReleaseIntArrayElements(env, argb, ptr, JNI_ABORT);
     }
 }
 

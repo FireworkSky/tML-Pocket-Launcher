@@ -35,7 +35,7 @@ import java.net.URL
 internal class RustSettingsState(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val uploadThumb: (thumbId: Long, w: Int, h: Int, rgba: ByteArray) -> Unit,
+    private val uploadThumb: (thumbId: Long, w: Int, h: Int, argb: IntArray) -> Unit,
 ) {
     private val appContext = context.applicationContext
     private val controlsPrefs = appContext.getSharedPreferences("controls-preview", Context.MODE_PRIVATE)
@@ -112,7 +112,7 @@ internal class RustSettingsState(
                     preview.previewControls().map { it.controlName(ui) } else emptyList()
                 val images = withContext(Dispatchers.Default) { renderControlThumbnails(preview, textures, key, labels) }
                 if (!isActive || key != controlArtKey(ui) || controlPreview !== preview) return@launch
-                for (image in images.values) uploadThumb(image.id, image.width, image.height, image.rgba)
+                for (image in images.values) uploadThumb(image.id, image.width, image.height, image.argb)
                 controlThumbs = images.mapValues { it.value.id }
             } catch (e: CancellationException) {
                 throw e
@@ -474,11 +474,11 @@ internal class RustSettingsState(
                         val h = (bmp.height * maxW / bmp.width.coerceAtLeast(1)).coerceAtLeast(1)
                         Bitmap.createScaledBitmap(bmp, maxW, h, true).also { if (it !== bmp) bmp.recycle() }
                     } else bmp
-                    val rgba = RustUiBridge.bitmapToStraightRgba(scaled, pureWhiteAlpha = false)
+                    val argb = RustUiBridge.bitmapToArgb(scaled)
                     val w = scaled.width
                     val h = scaled.height
                     scaled.recycle()
-                    Triple(w, h, rgba)
+                    Triple(w, h, argb)
                 }.getOrNull()
             }
             if (payload != null) {

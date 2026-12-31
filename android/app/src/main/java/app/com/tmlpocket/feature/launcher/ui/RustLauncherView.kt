@@ -75,7 +75,7 @@ internal class RustLauncherView(
     private var choreographer: Choreographer? = null
     private val vsyncScheduled = AtomicBoolean(false)
     private var latestState: ByteArray? = null
-    private data class PendingThumb(val id: Long, val w: Int, val h: Int, val rgba: ByteArray)
+    private data class PendingThumb(val id: Long, val w: Int, val h: Int, val argb: IntArray)
     private val pendingThumbs = ArrayDeque<PendingThumb>()
     private var pendingThumbBytes = 0L
     private data class PendingState(
@@ -232,22 +232,25 @@ internal class RustLauncherView(
         }
     }
 
-    fun uploadThumb(thumbId: Long, width: Int, height: Int, rgba: ByteArray) {
+    fun uploadThumb(thumbId: Long, width: Int, height: Int, argb: IntArray) {
         if (!RustUiBridge.isLoaded || thumbId == 0L) return
         renderHandler.post {
             if (handle != 0L && surfaceAttached) {
-                RustUiBridge.nativeUploadThumb(handle, thumbId, width, height, rgba)
+                RustUiBridge.nativeUploadThumbArgb(handle, thumbId, width, height, argb, false)
                 if (!renderPaused) {
                     scheduleNextFrameOnRenderThread()
                 }
-            } else if (rgba.size <= MAX_PENDING_THUMB_BYTES) {
-                while (pendingThumbs.isNotEmpty() &&
-                    (pendingThumbs.size >= MAX_PENDING_THUMBS || pendingThumbBytes + rgba.size > MAX_PENDING_THUMB_BYTES)
-                ) {
-                    pendingThumbBytes -= pendingThumbs.removeFirst().rgba.size
+            } else {
+                val bytes = argb.size.toLong() * 4L
+                if (bytes <= MAX_PENDING_THUMB_BYTES) {
+                    while (pendingThumbs.isNotEmpty() &&
+                        (pendingThumbs.size >= MAX_PENDING_THUMBS || pendingThumbBytes + bytes > MAX_PENDING_THUMB_BYTES)
+                    ) {
+                        pendingThumbBytes -= pendingThumbs.removeFirst().argb.size.toLong() * 4L
+                    }
+                    pendingThumbs.addLast(PendingThumb(thumbId, width, height, argb))
+                    pendingThumbBytes += bytes
                 }
-                pendingThumbs.addLast(PendingThumb(thumbId, width, height, rgba))
-                pendingThumbBytes += rgba.size
             }
         }
     }
@@ -320,7 +323,7 @@ internal class RustLauncherView(
                 }
                 while (pendingThumbs.isNotEmpty()) {
                     val t = pendingThumbs.removeFirst()
-                    RustUiBridge.nativeUploadThumb(handle, t.id, t.w, t.h, t.rgba)
+                    RustUiBridge.nativeUploadThumbArgb(handle, t.id, t.w, t.h, t.argb, false)
                 }
                 pendingThumbBytes = 0L
                 latestState?.let { RustUiBridge.nativeSetState(handle, it) }

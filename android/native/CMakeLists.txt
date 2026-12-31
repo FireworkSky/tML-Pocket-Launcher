@@ -397,6 +397,7 @@ add_library(main SHARED
     src/discord_presence.cpp
     src/jni_entry.cpp
     src/launch_verify_jni.cpp
+    src/tmod_jni.cpp
     src/logger.cpp
     src/vorbis_shim.c
     src/dotnet/dotnet_launcher.cpp
@@ -416,6 +417,7 @@ find_package(games-frame-pacing REQUIRED CONFIG)
 find_library(ANDROID_LOG_LIB log REQUIRED)
 find_library(ANDROID_LIB android REQUIRED)
 find_library(CXX_SHARED_LIB c++_shared REQUIRED)
+find_library(TML_Z_LIB z REQUIRED)
 
 target_include_directories(main PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
@@ -487,6 +489,7 @@ target_link_libraries(main PRIVATE
     ${ANDROID_LOG_LIB}
     ${ANDROID_LIB}
     ${CXX_SHARED_LIB}
+    ${TML_Z_LIB}
     dl
 )
 if(TARGET vorbisfile)

@@ -34,7 +34,7 @@ import java.util.Locale
 internal class RustStoreState(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val uploadThumb: (thumbId: Long, w: Int, h: Int, rgba: ByteArray) -> Unit,
+    private val uploadThumb: (thumbId: Long, w: Int, h: Int, argb: IntArray) -> Unit,
 ) {
     private val appContext = context.applicationContext
     private val uploadedThumbs = HashSet<Long>()
@@ -470,7 +470,7 @@ internal class RustStoreState(
         return if (missing.isEmpty()) null else first to missing
     }
 
-    private suspend fun loadRemoteThumb(url: String, maxDim: Int): Triple<Int, Int, ByteArray>? =
+    private suspend fun loadRemoteThumb(url: String, maxDim: Int): Triple<Int, Int, IntArray>? =
         withContext(Dispatchers.IO) {
             runCatching {
                 val bytes = if (url.startsWith("data:image/jpeg;base64,") && url.length <= 200_000) {
@@ -494,7 +494,7 @@ internal class RustStoreState(
                         Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true)
                     } else bmp
                     try {
-                        Triple(outBmp.width, outBmp.height, RustUiBridge.bitmapToStraightRgba(outBmp, pureWhiteAlpha = false))
+                        Triple(outBmp.width, outBmp.height, RustUiBridge.bitmapToArgb(outBmp))
                     } finally {
                         if (outBmp !== bmp) outBmp.recycle()
                     }
@@ -504,7 +504,7 @@ internal class RustStoreState(
             }.getOrNull()
         }
 
-    private fun loadSourceIcon(dir: File): Triple<Int, Int, ByteArray>? {
+    private fun loadSourceIcon(dir: File): Triple<Int, Int, IntArray>? {
         for (name in listOf("icon.png", "icon_small.png", "icon_workshop.png")) {
             val file = File(dir, name)
             if (!file.isFile || Files.isSymbolicLink(file.toPath())) continue
@@ -518,7 +518,7 @@ internal class RustStoreState(
                 while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > 128) opts.inSampleSize *= 2
                 val bmp = BitmapFactory.decodeFile(file.path, opts) ?: return@runCatching null
                 try {
-                    Triple(bmp.width, bmp.height, RustUiBridge.bitmapToStraightRgba(bmp, pureWhiteAlpha = false))
+                    Triple(bmp.width, bmp.height, RustUiBridge.bitmapToArgb(bmp))
                 } finally {
                     bmp.recycle()
                 }
