@@ -1060,9 +1060,11 @@ fn slot(row: i32, col: i32, bag: bool, horizontal: bool) -> Option<i32> {
 }
 
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub fn panel(
     ctrl: &mut UiController,
     s: &SavesState,
+    state: &UiState,
     p: &ThemePalette,
     w: f32,
     h: f32,
@@ -1071,7 +1073,7 @@ pub fn panel(
     list: &mut DrawList,
 ) {
     if matches!(s.group, -3 | -4) {
-        import_menu(ctrl, s, p, Rect::new(0., 0., w, h), dp, atlas, list);
+        import_menu(ctrl, s, state, p, Rect::new(0., 0., w, h), dp, atlas, list);
         return;
     }
     let Some(item) = s.items.iter().find(|item| item.file == s.expanded) else {
@@ -1080,7 +1082,7 @@ pub fn panel(
     let l = &s.labels;
     let full = Rect::new(0.0, 0.0, w, h);
     if s.group < 0 {
-        edit_dialog(ctrl, s, item, p, full, dp, atlas, list);
+        edit_dialog(ctrl, s, state, item, p, full, dp, atlas, list);
         return;
     }
     if !s.is_player {
@@ -1325,7 +1327,7 @@ pub fn panel(
     list.rect_rounded(full, 0.0, 2.0, Rgba::from_rgb_hex(0x000000, 0.56));
     ctrl.push_hit(8200, full, "saves.close", true);
     ctrl.push_hit(8201, modal, "", true);
-    modal_background(ctrl, list, p, modal, dp);
+    modal_background(state, list, p, modal, dp);
     let header = Rect::new(inside.x, inside.y, inside.w, 48.0 * dp);
     let close = Rect::new(inside.right() - 42.0 * dp, inside.y, 42.0 * dp, header.h);
     ctrl.push_hit(8202, close, "saves.close", true);
@@ -1583,16 +1585,10 @@ fn spinner(list: &mut DrawList, time: f32, x: f32, y: f32, dp: f32, color: Rgba)
     }
 }
 
-fn modal_background(
-    ctrl: &UiController,
-    list: &mut DrawList,
-    p: &ThemePalette,
-    area: Rect,
-    dp: f32,
-) {
-    if ctrl.state.skin == Skin::Liquid {
+fn modal_background(state: &UiState, list: &mut DrawList, p: &ThemePalette, area: Rect, dp: f32) {
+    if state.skin == Skin::Liquid {
         list.glass(crate::ui_widgets::glass_spec(
-            &ctrl.state,
+            state,
             p,
             area,
             28. * dp,
@@ -1602,7 +1598,7 @@ fn modal_background(
             0.,
         ));
     } else {
-        let radius = if ctrl.state.skin == Skin::Tml {
+        let radius = if state.skin == Skin::Tml {
             6.
         } else if area.w <= 480. * dp {
             20.
@@ -1616,6 +1612,7 @@ fn modal_background(
 fn import_menu(
     ctrl: &mut UiController,
     s: &SavesState,
+    state: &UiState,
     p: &ThemePalette,
     full: Rect,
     dp: f32,
@@ -1643,7 +1640,7 @@ fn import_menu(
     list.rect_rounded(full, 0., 2., Rgba::from_rgb_hex(0, 0.56));
     ctrl.push_hit(8300, full, "saves.close", true);
     ctrl.push_hit(8301, window, "", true);
-    modal_background(ctrl, list, p, window, dp);
+    modal_background(state, list, p, window, dp);
     let dy = ctrl.save_view.scroll(4, window, width, content_h).1;
     list.push_scissor(window);
     ctrl.hit_clip = Some(window);
@@ -1749,6 +1746,7 @@ fn import_menu(
 fn edit_dialog(
     ctrl: &mut UiController,
     s: &SavesState,
+    state: &UiState,
     item: &SaveItem,
     p: &ThemePalette,
     full: Rect,
@@ -1777,7 +1775,7 @@ fn edit_dialog(
     list.rect_rounded(full, 0., 2., Rgba::from_rgb_hex(0, 0.56));
     ctrl.push_hit(8200, full, "saves.close", true);
     ctrl.push_hit(8201, modal, "", true);
-    modal_background(ctrl, list, p, modal, dp);
+    modal_background(state, list, p, modal, dp);
     let r = modal.inset(pad, pad);
     let title_w = if rename { 0. } else { 42. * dp };
     if !rename {
@@ -1805,7 +1803,7 @@ fn edit_dialog(
     centered(list, atlas, x, "×", 24. * dp, false, p.on_surface);
     let body = Rect::new(r.x, r.y + 42. * dp, r.w, (r.h - 92. * dp).max(1.));
     if rename {
-        let focused = ctrl.state.active_search_key == "saveName";
+        let focused = state.active_search_key == "saveName";
         let border = if focused {
             p.primary
         } else {
@@ -2374,7 +2372,8 @@ mod tests {
                 &mut list,
             );
         } else {
-            panel(ctrl, s, &p, w, h, 1., &mut atlas, &mut list);
+            let state = ctrl.state.clone();
+            panel(ctrl, s, &state, &p, w, h, 1., &mut atlas, &mut list);
         }
     }
 

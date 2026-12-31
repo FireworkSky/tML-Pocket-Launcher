@@ -229,10 +229,13 @@ impl TextureAtlas {
 
     /// Resets the text atlas BEFORE `build_frame` when occupancy exceeds `threshold_pct` (0..100),
     /// ensuring the current frame's visible glyphs are rasterized cleanly without mid-frame eviction.
-    pub unsafe fn maybe_reset_before_frame(&mut self, threshold_pct: i32) {
+    pub unsafe fn maybe_reset_before_frame(&mut self, threshold_pct: i32) -> bool {
         let limit = (self.atlas_size * threshold_pct) / 100;
         if self.shelf_y + self.shelf_h >= limit {
             self.reset_text_cache();
+            true
+        } else {
+            false
         }
     }
 
@@ -547,6 +550,10 @@ impl TextureAtlas {
 
     pub fn pop_pending_request(&mut self) -> Option<PendingTextRequest> {
         self.pending_queue.pop_front()
+    }
+
+    pub fn requeue_pending_request(&mut self, request: PendingTextRequest) {
+        self.pending_queue.push_front(request);
     }
 
     pub fn has_pending_requests(&self) -> bool {

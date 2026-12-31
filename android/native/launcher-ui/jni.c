@@ -1,6 +1,7 @@
 #include <android/native_window_jni.h>
 #include <jni.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 extern void *tml_ui_create(float density);
@@ -26,19 +27,9 @@ extern int32_t tml_ui_back(void *engine);
 extern int32_t tml_ui_prepare_frame(void *engine, float dt_secs);
 extern int32_t tml_ui_needs_redraw(void *engine);
 extern void tml_ui_render_frame(void *engine, int32_t rebuild_layout);
-extern int32_t tml_ui_poll_text_request(void *engine, uint8_t *out_buf, int32_t capacity);
-extern void tml_ui_upload_text_glyph(
-    void *engine,
-    uint64_t hash,
-    int32_t font_px_q,
-    int32_t bold,
-    int32_t max_width_q,
-    int32_t max_lines,
-    int32_t align,
-    int32_t width,
-    int32_t height,
-    const uint8_t *alpha,
-    int32_t alpha_len);
+extern int32_t tml_ui_poll_text_requests(
+    void *engine, uint8_t *out_buf, int32_t capacity, int32_t max_requests);
+extern void tml_ui_upload_text_glyphs(void *engine, const uint8_t *data, int32_t len);
 extern int32_t tml_ui_poll_action(void *engine, uint8_t *out_buf, int32_t capacity);
 
 #define TML_UI_JNI(ret, name) \
@@ -255,71 +246,43 @@ TML_UI_JNI(void, nativeRenderFrame)(JNIEnv *env, jclass cls, jlong handle, jbool
     }
 }
 
-TML_UI_JNI(jbyteArray, nativePollTextRequest)(JNIEnv *env, jclass cls, jlong handle) {
+TML_UI_JNI(jbyteArray, nativePollTextRequests)(JNIEnv *env, jclass cls, jlong handle) {
     (void)cls;
     if (handle == 0) {
         return NULL;
     }
-    uint8_t buf[16384];
-    int32_t n = tml_ui_poll_text_request((void *)(uintptr_t)handle, buf, (int32_t)sizeof(buf));
-    if (n <= 0 || n > (int32_t)sizeof(buf)) {
+    const int32_t capacity = 65536;
+    uint8_t *buf = (uint8_t *)malloc((size_t)capacity);
+    if (buf == NULL) {
         return NULL;
     }
-    jbyteArray out = (*env)->NewByteArray(env, n);
-    if (out != NULL) {
-        (*env)->SetByteArrayRegion(env, out, 0, n, (const jbyte *)buf);
+    const int32_t n =
+        tml_ui_poll_text_requests((void *)(uintptr_t)handle, buf, capacity, 256);
+    jbyteArray out = NULL;
+    if (n > 0 && n <= capacity) {
+        out = (*env)->NewByteArray(env, n);
+        if (out != NULL) {
+            (*env)->SetByteArrayRegion(env, out, 0, n, (const jbyte *)buf);
+        }
     }
+    free(buf);
     return out;
 }
 
-TML_UI_JNI(void, nativeUploadTextGlyph)(
-    JNIEnv *env,
-    jclass cls,
-    jlong handle,
-    jlong hash,
-    jint font_px_q,
-    jboolean bold,
-    jint max_width_q,
-    jint max_lines,
-    jint align,
-    jint width,
-    jint height,
-    jbyteArray alpha) {
+TML_UI_JNI(void, nativeUploadTextGlyphs)(JNIEnv *env, jclass cls, jlong handle, jbyteArray packed) {
     (void)cls;
-    if (handle == 0) {
+    if (handle == 0 || packed == NULL) {
         return;
     }
-    if (alpha == NULL) {
-        tml_ui_upload_text_glyph(
-            (void *)(uintptr_t)handle,
-            (uint64_t)hash,
-            font_px_q,
-            bold ? 1 : 0,
-            max_width_q,
-            max_lines,
-            align,
-            width,
-            height,
-            NULL,
-            0);
+    const jsize len = (*env)->GetArrayLength(env, packed);
+    if (len <= 0) {
         return;
     }
-    jsize len = (*env)->GetArrayLength(env, alpha);
-    jbyte *ptr = len > 0 ? (*env)->GetByteArrayElements(env, alpha, NULL) : NULL;
-    tml_ui_upload_text_glyph(
-        (void *)(uintptr_t)handle,
-        (uint64_t)hash,
-        font_px_q,
-        bold ? 1 : 0,
-        max_width_q,
-        max_lines,
-        align,
-        width,
-        height,
-        (const uint8_t *)ptr,
-        (int32_t)len);
+    jbyte *ptr = (*env)->GetByteArrayElements(env, packed, NULL);
     if (ptr != NULL) {
-        (*env)->ReleaseByteArrayElements(env, alpha, ptr, JNI_ABORT);
+        tml_ui_upload_text_glyphs(
+            (void *)(uintptr_t)handle, (const uint8_t *)ptr, (int32_t)len);
+        (*env)->ReleaseByteArrayElements(env, packed, ptr, JNI_ABORT);
     }
 }
 

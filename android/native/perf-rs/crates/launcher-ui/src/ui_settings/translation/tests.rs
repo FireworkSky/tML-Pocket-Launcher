@@ -125,7 +125,7 @@ fn wide_card_pairs_selectors_and_files_and_keeps_the_tools_inline() {
         for event in [0, 1] {
             ctrl.on_touch(event, rect.x + rect.w * 0.5, rect.y + rect.h * 0.5, 2.75);
         }
-        assert_eq!(ctrl.actions.pop_front(), Some(hit.action));
+        assert_eq!(ctrl.actions.pop_front(), Some(hit.action.as_str().to_owned()));
     }
 }
 

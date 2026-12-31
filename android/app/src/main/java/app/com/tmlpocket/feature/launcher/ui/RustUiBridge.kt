@@ -24,6 +24,7 @@ import app.com.tmlpocket.feature.patches.PatchRepository
 import app.com.tmlpocket.feature.settings.LauncherAppIcon
 import app.com.tmlpocket.feature.settings.launcherThemeMode
 import app.com.tmlpocket.feature.settings.launcherThemeStyle
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.text.DateFormat
@@ -97,19 +98,8 @@ internal object RustUiBridge {
     @JvmStatic external fun nativePrepareFrame(handle: Long, dtSecs: Float): Boolean
     @JvmStatic external fun nativeNeedsRedraw(handle: Long): Boolean
     @JvmStatic external fun nativeRenderFrame(handle: Long, rebuildLayout: Boolean)
-    @JvmStatic external fun nativePollTextRequest(handle: Long): ByteArray?
-    @JvmStatic external fun nativeUploadTextGlyph(
-        handle: Long,
-        hash: Long,
-        fontPxQ: Int,
-        bold: Boolean,
-        maxWidthQ: Int,
-        maxLines: Int,
-        align: Int,
-        width: Int,
-        height: Int,
-        alpha: ByteArray?,
-    )
+    @JvmStatic external fun nativePollTextRequests(handle: Long): ByteArray?
+    @JvmStatic external fun nativeUploadTextGlyphs(handle: Long, packed: ByteArray)
     @JvmStatic external fun nativePollAction(handle: Long): ByteArray?
 
     private data class IconResource(val id: Int, val resId: Int, val monochrome: Boolean, val sizePx: Int)
@@ -203,80 +193,110 @@ internal object RustUiBridge {
         return pixels
     }
 
+    private val textHeader = ByteBuffer.allocate(27).order(ByteOrder.LITTLE_ENDIAN)
+    private val textUpload = ByteArrayOutputStream(8192)
+    private var textPixels = IntArray(0)
+    private var textAlpha = ByteArray(0)
+
     fun servicePendingTextRequests(handle: Long, paint: TextPaint, font: Typeface): Boolean {
         if (!isLoaded || handle == 0L) return false
         var uploadedAny = false
         while (true) {
-            val req = nativePollTextRequest(handle) ?: break
-            if (req.size < 23) break
-            val bb = ByteBuffer.wrap(req).order(ByteOrder.LITTLE_ENDIAN)
-            val hash = bb.long
-            val fontPxQ = bb.short.toInt() and 0xFFFF
-            val bold = bb.get().toInt() != 0
-            val maxWidthQ = bb.short.toInt() and 0xFFFF
-            val maxLines = bb.get().toInt() and 0xFF
-            val align = bb.get().toInt() and 0xFF
-            val fontPx = bb.float
-            val textLen = bb.int
-            if (textLen < 0 || 23 + textLen > req.size) continue
-            val text = String(req, 23, textLen, Charsets.UTF_8)
+            val requests = nativePollTextRequests(handle) ?: break
+            if (requests.size < 23) break
+            textUpload.reset()
+            var offset = 0
+            var processed = false
+            while (offset + 23 <= requests.size) {
+                val recordStart = offset
+                val bb = ByteBuffer.wrap(requests, offset, requests.size - offset).order(ByteOrder.LITTLE_ENDIAN)
+                val hash = bb.long
+                val fontPxQ = bb.short.toInt() and 0xFFFF
+                val bold = bb.get().toInt() != 0
+                val maxWidthQ = bb.short.toInt() and 0xFFFF
+                val maxLines = bb.get().toInt() and 0xFF
+                val align = bb.get().toInt() and 0xFF
+                val fontPx = bb.float
+                val textLen = bb.int
+                if (textLen < 0 || 23 + textLen > requests.size - offset) break
+                offset = recordStart + 23 + textLen
+                processed = true
+                val text = String(requests, recordStart + 23, textLen, Charsets.UTF_8)
 
-            paint.reset()
-            paint.flags = Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG
-            paint.color = Color.WHITE
-            paint.textSize = fontPx.coerceIn(8f, 220f)
-            paint.typeface = if (bold) Typeface.create(font, Typeface.BOLD) else font
+                paint.reset()
+                paint.flags = Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG
+                paint.color = Color.WHITE
+                paint.textSize = fontPx.coerceIn(8f, 220f)
+                paint.typeface = if (bold) Typeface.create(font, Typeface.BOLD) else font
 
-            val maxW = maxWidthQ.coerceIn(1, 4092)
-            val layoutAlign = when (align) {
-                1 -> Layout.Alignment.ALIGN_CENTER
-                2 -> Layout.Alignment.ALIGN_OPPOSITE
-                else -> Layout.Alignment.ALIGN_NORMAL
-            }
-            val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, maxW)
-                .setAlignment(layoutAlign)
-                .setMaxLines(maxLines.coerceIn(1, 32))
-                .setEllipsize(TextUtils.TruncateAt.END)
-                .setIncludePad(false)
-                .build()
-
-            var maxLineW = 0f
-            for (line in 0 until layout.lineCount) {
-                val lw = layout.getLineWidth(line)
-                if (lw > maxLineW) maxLineW = lw
-            }
-            val bmpW = if (layout.lineCount <= 1 || (align == 0 && layout.getParagraphDirection(0) >= 0)) {
-                ceil(maxLineW.toDouble()).toInt().coerceIn(1, maxW)
-            } else {
-                maxW.coerceAtLeast(1)
-            }
-            val bmpH = layout.height.coerceIn(1, 2048)
-
-            val drawLayout = if (layout.lineCount <= 1 && align != 0 && bmpW < maxW) {
-                StaticLayout.Builder.obtain(text, 0, text.length, paint, bmpW)
-                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                    .setMaxLines(1)
+                val maxW = maxWidthQ.coerceIn(1, 4092)
+                val layoutAlign = when (align) {
+                    1 -> Layout.Alignment.ALIGN_CENTER
+                    2 -> Layout.Alignment.ALIGN_OPPOSITE
+                    else -> Layout.Alignment.ALIGN_NORMAL
+                }
+                val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, maxW)
+                    .setAlignment(layoutAlign)
+                    .setMaxLines(maxLines.coerceIn(1, 32))
                     .setEllipsize(TextUtils.TruncateAt.END)
                     .setIncludePad(false)
                     .build()
-            } else {
-                layout
-            }
 
-            val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
-            try {
-                val canvas = Canvas(bmp)
-                drawLayout.draw(canvas)
-                val pixels = IntArray(bmpW * bmpH)
-                bmp.getPixels(pixels, 0, bmpW, 0, 0, bmpW, bmpH)
-                val alpha = ByteArray(pixels.size)
-                for (i in pixels.indices) {
-                    alpha[i] = (pixels[i] ushr 24).toByte()
+                var maxLineW = 0f
+                for (line in 0 until layout.lineCount) {
+                    val lw = layout.getLineWidth(line)
+                    if (lw > maxLineW) maxLineW = lw
                 }
-                nativeUploadTextGlyph(handle, hash, fontPxQ, bold, maxWidthQ, maxLines, align, bmpW, bmpH, alpha)
+                val bmpW = if (layout.lineCount <= 1 || (align == 0 && layout.getParagraphDirection(0) >= 0)) {
+                    ceil(maxLineW.toDouble()).toInt().coerceIn(1, maxW)
+                } else {
+                    maxW.coerceAtLeast(1)
+                }
+                val bmpH = layout.height.coerceIn(1, 2048)
+
+                val drawLayout = if (layout.lineCount <= 1 && align != 0 && bmpW < maxW) {
+                    StaticLayout.Builder.obtain(text, 0, text.length, paint, bmpW)
+                        .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                        .setMaxLines(1)
+                        .setEllipsize(TextUtils.TruncateAt.END)
+                        .setIncludePad(false)
+                        .build()
+                } else {
+                    layout
+                }
+
+                val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                try {
+                    val canvas = Canvas(bmp)
+                    drawLayout.draw(canvas)
+                    val pixelCount = bmpW * bmpH
+                    if (textPixels.size < pixelCount) textPixels = IntArray(pixelCount)
+                    if (textAlpha.size < pixelCount) textAlpha = ByteArray(pixelCount)
+                    bmp.getPixels(textPixels, 0, bmpW, 0, 0, bmpW, bmpH)
+                    for (i in 0 until pixelCount) {
+                        textAlpha[i] = (textPixels[i] ushr 24).toByte()
+                    }
+                    textHeader.clear()
+                    textHeader.putLong(hash)
+                        .putShort(fontPxQ.toShort())
+                        .put(if (bold) 1 else 0)
+                        .putShort(maxWidthQ.toShort())
+                        .put(maxLines.toByte())
+                        .put(align.toByte())
+                        .putInt(bmpW)
+                        .putInt(bmpH)
+                        .putInt(pixelCount)
+                    textUpload.write(textHeader.array(), 0, 27)
+                    textUpload.write(textAlpha, 0, pixelCount)
+                } finally {
+                    bmp.recycle()
+                }
+            }
+            if (!processed) break
+            val packed = textUpload.toByteArray()
+            if (packed.isNotEmpty()) {
+                nativeUploadTextGlyphs(handle, packed)
                 uploadedAny = true
-            } finally {
-                bmp.recycle()
             }
         }
         return uploadedAny

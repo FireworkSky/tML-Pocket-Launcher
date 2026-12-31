@@ -1,14 +1,116 @@
 //! Reusable Optical Liquid Glass UI primitives and shared interaction state for `tml-launcher-ui-rs`.
 
+use core::fmt;
+use core::ops::Deref;
+
 use crate::atlas::TextureAtlas;
 use crate::renderer::{DrawList, GlassSpec, Rect};
 use crate::state::{icon_id, Rgba, Skin, ThemePalette, UiState};
+
+const ACTION_INLINE_BYTES: usize = 23;
+
+/// Inline action storage for hit targets. Most actions are short enough to avoid a heap allocation
+/// on every layout rebuild; only long dynamic actions fall back to a boxed string.
+#[derive(Clone)]
+pub enum ActionString {
+    Inline {
+        len: u8,
+        bytes: [u8; ACTION_INLINE_BYTES],
+    },
+    Heap(Box<str>),
+}
+
+impl ActionString {
+    pub fn from_text(value: &str) -> Self {
+        let bytes = value.as_bytes();
+        if bytes.len() <= ACTION_INLINE_BYTES {
+            let mut inline = [0u8; ACTION_INLINE_BYTES];
+            inline[..bytes.len()].copy_from_slice(bytes);
+            Self::Inline {
+                len: bytes.len() as u8,
+                bytes: inline,
+            }
+        } else {
+            Self::Heap(value.into())
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Inline { len, bytes } => {
+                // Only valid UTF-8 slices are stored in the inline buffer.
+                unsafe { core::str::from_utf8_unchecked(&bytes[..*len as usize]) }
+            }
+            Self::Heap(value) => value,
+        }
+    }
+}
+
+impl From<&str> for ActionString {
+    fn from(value: &str) -> Self {
+        Self::from_text(value)
+    }
+}
+
+impl From<String> for ActionString {
+    fn from(value: String) -> Self {
+        if value.len() <= ACTION_INLINE_BYTES {
+            Self::from_text(&value)
+        } else {
+            Self::Heap(value.into_boxed_str())
+        }
+    }
+}
+
+impl AsRef<str> for ActionString {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl Deref for ActionString {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl fmt::Debug for ActionString {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self.as_str(), formatter)
+    }
+}
+
+impl fmt::Display for ActionString {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl PartialEq<String> for ActionString {
+    fn eq(&self, other: &String) -> bool {
+        self.as_str() == other.as_str()
+    }
+}
+
+impl PartialEq<str> for ActionString {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+
+impl PartialEq<&str> for ActionString {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct HitRegion {
     pub id: u32,
     pub rect: Rect,
-    pub action: String,
+    pub action: ActionString,
     pub enabled: bool,
 }
 
@@ -20,7 +122,7 @@ pub struct SliderRegion {
     pub min: i32,
     pub max: i32,
     pub step: i32,
-    pub action_prefix: String,
+    pub action_prefix: ActionString,
 }
 
 impl SliderRegion {
