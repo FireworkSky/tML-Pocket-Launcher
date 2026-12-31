@@ -99,6 +99,10 @@ class GameRuntimeHeapLimitTest {
         assertTrue(keep.isFile)
         assertFalse(ta4.isFile)
         assertFalse(ta8.isFile)
+        // The one-time legacy cleanup marker makes later launches a single metadata check.
+        val late = File(dir, "128x128-late.ta4").apply { writeBytes(byteArrayOf(4)) }
+        assertEquals(0, GameRuntime.cleanOrphanAstcFiles(dir))
+        assertTrue(late.isFile)
     }
 
     @Test

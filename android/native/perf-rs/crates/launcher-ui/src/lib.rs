@@ -158,6 +158,55 @@ pub unsafe extern "C" fn tml_ui_set_state(
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn tml_ui_set_toast(
+    engine: *mut RustUiEngine,
+    text: *const u8,
+    len: i32,
+) -> i32 {
+    if engine.is_null() {
+        return 0;
+    }
+    let text = if text.is_null() || len <= 0 {
+        ""
+    } else {
+        let slice = core::slice::from_raw_parts(text, len as usize);
+        match core::str::from_utf8(slice) {
+            Ok(value) => value,
+            Err(_) => return 0,
+        }
+    };
+    (*engine).controller.set_toast(text.to_owned());
+    1
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn tml_ui_set_progress(
+    engine: *mut RustUiEngine,
+    progress: i32,
+    status: *const u8,
+    status_len: i32,
+    detail: *const u8,
+    detail_len: i32,
+) -> i32 {
+    if engine.is_null() {
+        return 0;
+    }
+    let parse = |ptr: *const u8, len: i32| -> Option<String> {
+        if ptr.is_null() || len <= 0 {
+            return None;
+        }
+        let slice = core::slice::from_raw_parts(ptr, len as usize);
+        core::str::from_utf8(slice).ok().map(str::to_owned)
+    };
+    let status = parse(status, status_len);
+    let detail = parse(detail, detail_len);
+    (*engine)
+        .controller
+        .set_download_scalars(progress, status, detail);
+    1
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn tml_ui_touch(engine: *mut RustUiEngine, action: i32, x: f32, y: f32) {
     if engine.is_null() {
         return;
@@ -364,6 +413,37 @@ mod tests {
     }
 
     #[test]
+    fn scalar_setters_update_toast_and_download_without_state_decode() {
+        let mut engine = RustUiEngine::new(3.0);
+        let toast = "Saved";
+        let n = unsafe {
+            tml_ui_set_toast(
+                &mut engine as *mut RustUiEngine,
+                toast.as_ptr(),
+                toast.len() as i32,
+            )
+        };
+        assert_eq!(n, 1);
+        assert_eq!(engine.controller.state.s_toast, "Saved");
+        let status = "Downloading update";
+        let detail = "app.apk · 1 MB";
+        let n = unsafe {
+            tml_ui_set_progress(
+                &mut engine as *mut RustUiEngine,
+                42,
+                status.as_ptr(),
+                status.len() as i32,
+                detail.as_ptr(),
+                detail.len() as i32,
+            )
+        };
+        assert_eq!(n, 1);
+        assert_eq!(engine.controller.state.download_progress, 42);
+        assert_eq!(engine.controller.state.s_dl_status, "Downloading update");
+        assert_eq!(engine.controller.state.s_dl_subtitle, "app.apk · 1 MB");
+    }
+
+    #[test]
     fn engine_builds_home_and_dotnet_frames_cleanly() {
         let mut engine = RustUiEngine::new(3.0);
         unsafe {
@@ -419,6 +499,16 @@ mod tests {
         engine.controller.pointer_down = true;
         assert!(engine.controller.needs_continuous_redraw());
         engine.controller.pointer_down = false;
+        assert!(!engine.controller.needs_continuous_redraw());
+
+        // Workshop skeleton animates only while motion is enabled and loading.
+        engine.controller.state.library = state::LibraryPayload::Workshop(state::WorkshopState {
+            loading: true,
+            ..Default::default()
+        });
+        engine.controller.state.motion = true;
+        assert!(engine.controller.needs_continuous_redraw());
+        engine.controller.state.motion = false;
         assert!(!engine.controller.needs_continuous_redraw());
     }
 

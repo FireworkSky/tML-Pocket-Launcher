@@ -48,11 +48,10 @@ class LauncherStringsLocaleTest {
     }
 
     @Test
-    fun steamActionsAreLocalizedWithoutOfferingZipImport() {
+    fun steamImportActionsAreLocalizedWithoutOfferingZipImport() {
         val strings = LauncherCatalog(catalog)
-        val action = "Launch Steam client"
-        val hint = "No compatible Terraria PE detected. Launch the Steam client or use the GOG edition."
-        assertEquals(localeFixture("launchSteamClient"), strings.translate("zh-CN", action))
+        val action = "Import from Steam"
+        val hint = "No compatible Terraria PE detected. Import from Steam or use the GOG edition."
         for (key in listOf(action, hint)) {
             assertEquals(key, strings.translate("en", key))
             for (locale in listOf("zh-CN", "ru", "es", "pt")) {
@@ -60,9 +59,33 @@ class LauncherStringsLocaleTest {
                 assertTrue("$locale: $key", text != key && "Steam" in text)
             }
         }
+        val required = listOf(
+            "Downloading Steam Terraria…",
+            "Importing Steam assets…",
+            "Import Steam assets?",
+            "Terraria game assets were downloaded from Steam. Import them now?",
+            "Import assets",
+            "Not now",
+            "Steam assets imported",
+            "Steam assets were not imported.",
+            "The Steam edition is now available in Games.",
+            "Keep the launcher open until the download finishes.",
+            "Sign in with QR code",
+            "Steam sign-in QR code",
+            "Scan the QR code with the Steam mobile app",
+            "Generating Steam QR code…",
+            "Using Steam assets",
+            "QR code",
+        )
+        for (key in required) {
+            assertEquals(key, strings.translate("en", key))
+            for (locale in listOf("zh-CN", "ru", "es", "pt")) {
+                assertTrue("$locale: $key", strings.translate(locale, key) != key)
+            }
+        }
         val source = catalog.getJSONArray("k")
         val keys = (0 until source.length()).map(source::getString)
-        assertTrue(keys.intersect(setOf("Steam files · ZIP", "Steam assets imported", "Steam ZIP")).isEmpty())
+        assertTrue(keys.intersect(setOf("Steam files · ZIP", "Steam ZIP")).isEmpty())
     }
 
     @Test

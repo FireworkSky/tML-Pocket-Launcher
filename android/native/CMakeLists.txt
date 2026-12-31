@@ -396,6 +396,7 @@ add_library(main SHARED
     src/android_bridge.cpp
     src/discord_presence.cpp
     src/jni_entry.cpp
+    src/launch_verify_jni.cpp
     src/logger.cpp
     src/vorbis_shim.c
     src/dotnet/dotnet_launcher.cpp

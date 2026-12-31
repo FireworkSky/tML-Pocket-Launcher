@@ -52,12 +52,14 @@ internal fun LauncherApp(
     rustOwnsScreen: Boolean = false,
     lib: RustLibraryState? = null,
     cfg: RustSettingsState? = null,
+    steam: SteamImportState? = null,
 ) {
     LauncherTheme(ui.preferences, ui.launcherFontVersion) {
         if (cfg != null) TranslationPackageHost(ui, cfg)
         val hasTransientOverlay = ui.rustOverlayCustomize ||
             lib?.hasComposeOverlay == true ||
-            cfg?.hasComposeOverlay == true
+            cfg?.hasComposeOverlay == true ||
+            steam?.open == true
         val launchingScreen = ui.showingGameLoading
         Surface(
             Modifier.fillMaxSize(),
@@ -80,7 +82,7 @@ internal fun LauncherApp(
                         }
                         hasTransientOverlay -> {
                             // Render transient dialogs/pickers/sheets over the paused Rust OpenGL backdrop.
-                            RustTransientOverlays(ui, lib, cfg)
+                            RustTransientOverlays(ui, lib, cfg, steam)
                         }
                         !RustUiBridge.isLoaded -> {
                             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -99,6 +101,7 @@ private fun RustTransientOverlays(
     ui: LauncherUi,
     lib: RustLibraryState?,
     cfg: RustSettingsState?,
+    steam: SteamImportState?,
 ) {
     if (ui.rustOverlayCustomize) {
         ShortcutPicker(ui) { ui.rustOverlayCustomize = false }
@@ -361,6 +364,7 @@ private fun RustTransientOverlays(
         }
     }
 
+    if (steam != null && steam.open) SteamImportDialog(ui, steam)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -492,7 +496,8 @@ private fun RustEditionManageDialog(
                     }
                 }
                 if (source == "steam") {
-                    LibraryButton(ui.t(LAUNCH_STEAM_CLIENT), ready) {
+                    val usingSteam = current?.optBoolean("active") == true
+                    LibraryButton(ui.t(if (usingSteam) "Using Steam assets" else "Import from Steam"), ready && !usingSteam) {
                         onDismiss()
                         ui.navigate("steam")
                     }

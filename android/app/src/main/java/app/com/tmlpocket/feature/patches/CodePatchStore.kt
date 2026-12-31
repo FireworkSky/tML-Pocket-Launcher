@@ -39,7 +39,7 @@ internal class CodePatchStore(private val directory: File) {
             require(idPattern.matches(id) && manifest.getString("name").isNotBlank() && manifest.getString("version").isNotBlank())
             val scope = manifest.getString("scope")
             val mod = manifest.optString("targetMod")
-            require(scope == "game" && mod.isEmpty() || scope == "mod" && mod.matches(Regex("[A-Za-z_][A-Za-z0-9_]*")))
+            require(scope == "game" && mod.isEmpty() || scope == "mod" && mod.matches(MOD_NAME))
             val features = manifest.getJSONArray("patches")
             require(features.length() in 1..64)
             val ids = mutableSetOf<String>()
@@ -57,11 +57,11 @@ internal class CodePatchStore(private val directory: File) {
                     require(validPath(path) && File(stage, path).isFile && path.endsWith(if (assembly.isEmpty()) ".cs" else ".dll", true))
                 }
                 val entry = item.getString("entryPoint")
-                require(entry.matches(Regex("[A-Za-z_][A-Za-z0-9_.+]*")))
+                require(entry.matches(ENTRY_POINT))
                 val targetVersion = item.optString("targetVersion", manifest.optString("targetVersion"))
-                require(targetVersion.isEmpty() || targetVersion.matches(Regex("""v?[0-9]+(?:\.[0-9]+){0,3}"""))) { "Invalid tModLoader version" }
+                require(targetVersion.isEmpty() || targetVersion.matches(TARGET_VERSION)) { "Invalid tModLoader version" }
                 val versions = item.optJSONArray("targetModVersions") ?: JSONArray()
-                for (j in 0 until versions.length()) require(scope == "mod" && versions.getString(j).matches(Regex("[0-9]+(\\.[0-9]+){1,3}")))
+                for (j in 0 until versions.length()) require(scope == "mod" && versions.getString(j).matches(MOD_VERSION))
                 val schema = if (item.has("settings")) item.getJSONArray("settings") else JSONArray()
                 val defaults = PatchOptions.validate(schema)
                 normalized.put(JSONObject().put("settings", schema).put("values", defaults).put("id", "code:$id:$key").put("scope", scope).put("targetMod", mod)
@@ -179,13 +179,13 @@ internal class CodePatchStore(private val directory: File) {
             val actual = version.removePrefix("v")
             val match = target.isEmpty() || actual == target || actual.startsWith("$target.")
             val report = File(item.getString("statusFile"))
-            ModRepository.write(report, JSONObject().put("state", if (match) "pending" else "skipped")
+            ModRepository.writeIfChanged(report, JSONObject().put("state", if (match) "pending" else "skipped")
                 .put("message", if (match) "" else "tModLoader version mismatch").toString())
             match
         }
         if (active.isEmpty()) return ""
         val path = File(directory, "launch-plan.json")
-        ModRepository.write(path, JSONArray(active).toString())
+        ModRepository.writeIfChanged(path, JSONArray(active).toString())
         return path.absolutePath
     }
 
@@ -195,6 +195,11 @@ internal class CodePatchStore(private val directory: File) {
         private val idPattern = Regex("[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,79}")
         private val literal = Regex(""""([^"\\\r\n]*)"""")
         private val attribute = Regex("""(?m)^\s*\[assembly:\s*(?:Pocket\.Patches\.)?PocketPatch(?:Attribute)?\s*\(\s*((?:"[^"\\\r\n]*"\s*,\s*){3,5}"[^"\\\r\n]*")\s*\)\s*\]""")
-        private fun validPath(path: String) = path.length in 1..200 && path.split('/').all { it.matches(Regex("[A-Za-z0-9_-][A-Za-z0-9_.-]{0,100}")) }
+        private val MOD_NAME = Regex("[A-Za-z_][A-Za-z0-9_]*")
+        private val ENTRY_POINT = Regex("[A-Za-z_][A-Za-z0-9_.+]*")
+        private val TARGET_VERSION = Regex("""v?[0-9]+(?:\.[0-9]+){0,3}""")
+        private val MOD_VERSION = Regex("[0-9]+(\\.[0-9]+){1,3}")
+        private val PATH_SEGMENT = Regex("[A-Za-z0-9_-][A-Za-z0-9_.-]{0,100}")
+        private fun validPath(path: String) = path.length in 1..200 && path.split('/').all(PATH_SEGMENT::matches)
     }
 }

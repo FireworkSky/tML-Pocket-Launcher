@@ -34,9 +34,14 @@ import org.json.JSONObject
 
 /**
  * Thin JNI bridge to `libtml_ui.so` (`tml-launcher-ui-rs` OpenGL ES 3.0 Liquid Glass UI engine).
- * Implements binary state protocol v8 covering 100% of Launcher screens (Home, Library, Settings,
+ * Implements binary state protocol v9 covering 100% of Launcher screens (Home, Library, Settings,
  * Controls, Logs, Activity, News, Store, Workshop, Downloads, Mod Projects, First-Run Notice, Crash Report).
  */
+internal fun steamEditionPrimary(installed: JSONObject?, activeSource: String): Pair<String, Boolean> {
+    val usingSteam = installed != null && (installed.optBoolean("active") || activeSource == "steam")
+    return (if (usingSteam) "Using Steam assets" else "Import from Steam") to !usingSteam
+}
+
 internal object RustUiBridge {
     private const val TAG = "tMLRustUI"
 
@@ -85,6 +90,8 @@ internal object RustUiBridge {
     @JvmStatic external fun nativeUploadIcon(handle: Long, iconId: Int, width: Int, height: Int, rgba: ByteArray)
     @JvmStatic external fun nativeUploadThumb(handle: Long, thumbId: Long, width: Int, height: Int, rgba: ByteArray)
     @JvmStatic external fun nativeSetState(handle: Long, stateBytes: ByteArray): Boolean
+    @JvmStatic external fun nativeSetToast(handle: Long, text: ByteArray): Boolean
+    @JvmStatic external fun nativeSetProgress(handle: Long, progress: Int, status: ByteArray?, detail: ByteArray?): Boolean
     @JvmStatic external fun nativeTouch(handle: Long, action: Int, x: Float, y: Float)
     @JvmStatic external fun nativeBack(handle: Long): Boolean
     @JvmStatic external fun nativePrepareFrame(handle: Long, dtSecs: Float): Boolean
@@ -347,7 +354,7 @@ internal object RustUiBridge {
     }
 
     /**
-     * Packs the complete launcher snapshot into binary protocol v8.
+     * Packs the complete launcher snapshot into binary protocol v9.
      */
     fun packState(
         context: Context,
@@ -611,7 +618,8 @@ internal object RustUiBridge {
         }
         w.str(topImportLabel)
         w.str(returnToGameLabel)
-        w.str(ui.toast)
+        // Toast is delivered through the scalar JNI path so expiry does not repack the screen.
+        w.str("")
         w.str(ui.t("Cancel"))
         w.str(ui.t("Close"))
         w.str(activeSearchKey)
@@ -627,7 +635,8 @@ internal object RustUiBridge {
         w.bool(state.optBoolean("net11Installed"))
         w.u8(prefDotnet)
         w.u8(if (dlMajor == "11") 11 else 10)
-        w.i32(if (cfg.updateDownloadActive) cfg.updateDownloadProgress else state.optInt("progress", -1))
+        // Progress is updated with nativeSetProgress without rebuilding the full screen snapshot.
+        w.i32(-1)
 
         if (modalKind == 1) {
             w.str(ui.t("Download .NET Runtime"))
@@ -651,8 +660,9 @@ internal object RustUiBridge {
         // Screen-specific payload
         when (screenMode) {
             1 -> if (cfg.updateDownloadActive) {
-                w.str(cfg.updateDownloadStatus)
-                w.str(cfg.updateDownloadDetail)
+                // Status/detail/progress are delivered through nativeSetProgress.
+                w.str("")
+                w.str("")
                 w.str(ui.t("Cancel download"))
             } else {
                 packDotnetDownload(w, ui, dlMajor)
@@ -685,11 +695,9 @@ internal object RustUiBridge {
     }
 
     private fun packDotnetDownload(w: LauncherStateWriter, ui: LauncherUi, dlMajor: String) {
-        val rawDlMsg = ui.state.optString("message")
         val defaultDlStatus = if (dlMajor == "11") "Downloading .NET 11 runtime" else "Downloading .NET 10 runtime"
-        val dlStatus = ui.t(if (rawDlMsg.isBlank() || rawDlMsg == "Processing…") defaultDlStatus else rawDlMsg)
         val dlSub = if (dlMajor == "11") ".NET 11 (11.0.0) · ~38 MB" else ".NET 10 (10.0.4) · ~21 MB"
-        w.download(dlStatus, dlSub, ui.t("Cancel download"))
+        w.download(ui.t(defaultDlStatus), dlSub, ui.t("Cancel download"))
     }
 
     private fun packHome(w: LauncherStateWriter, ui: LauncherUi, activeDownloadsCount: Int) {
@@ -832,11 +840,14 @@ internal object RustUiBridge {
             }
             val priLabel: String
             val priEnabled: Boolean
+            var priCompleted = false
             val secLabel: String
             val secEnabled: Boolean
             if (id == "steam") {
-                priLabel = ui.t(LAUNCH_STEAM_CLIENT)
-                priEnabled = ready
+                val (labelKey, actionEnabled) = steamEditionPrimary(local, state.libraryString("terrariaSource"))
+                priLabel = ui.t(labelKey)
+                priEnabled = ready && actionEnabled
+                priCompleted = !actionEnabled
                 secLabel = ""
                 secEnabled = false
             } else if (!isAndroid) {
@@ -853,6 +864,7 @@ internal object RustUiBridge {
                     else -> "Use Android edition"
                 })
                 priEnabled = resourceReady && available && (multiple || !active)
+                priCompleted = active && !multiple
                 secLabel = ui.t(when {
                     lib.peInspectFailed -> "Could not check the installed package. Scan again."
                     inspection == null -> "Checking the installed app…"
@@ -869,6 +881,7 @@ internal object RustUiBridge {
             w.bool(manageLabel.isNotEmpty() && (ready || resourceReady))
             w.str(priLabel)
             w.bool(priEnabled)
+            w.bool(priCompleted)
             w.str(secLabel)
             w.bool(secEnabled)
             w.bool(isAndroid)

@@ -21,6 +21,7 @@ class RequestRouteTest {
             "renderers.download" to RequestRoute.RENDERERS,
             "store.gog.download" to RequestRoute.DOWNLOAD,
             "workshop.download" to RequestRoute.DOWNLOAD,
+            "steam.discard" to RequestRoute.FILES,
         )) {
             assertEquals(name, expected, requestRoute(name))
             assertFalse(name, requiresStoppedGame(name))
@@ -31,6 +32,17 @@ class RequestRouteTest {
         for (name in listOf("store.deck.prepare", "store.deck.manage", "store.deck.check", "launch.check")) {
             assertEquals(name, RequestRoute.SERIALIZED, requestRoute(name))
             assertTrue(name, requiresStoppedGame(name))
+        }
+    }
+
+    @Test fun steamDownloadAndImportShareTheStoppedGameBoundary() {
+        for (name in listOf("store.steam.download", "steam.import")) {
+            assertEquals(name, RequestRoute.SERIALIZED, requestRoute(name))
+            assertTrue(name, requiresStoppedGame(name))
+        }
+        for (name in listOf("store.steam.login", "store.steam.qr", "store.steam.guard", "store.steam.logout")) {
+            assertEquals(name, RequestRoute.SERIALIZED, requestRoute(name))
+            assertFalse(name, requiresStoppedGame(name))
         }
     }
 

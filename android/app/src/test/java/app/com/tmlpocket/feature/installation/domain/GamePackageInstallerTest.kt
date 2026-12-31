@@ -57,6 +57,20 @@ internal class GamePackageInstallerTest(private val reader: PackageZipReader) {
         assertFalse(journal.exists())
     }
 
+    @Test fun verifiedSteamDownloadInstallsWithoutLaunchVerification() {
+        val archive = desktop("steam")
+        installer.importSteamDownload(archive)
+        assertEquals("1.4.4.9", installer.packageStatus(PackageKind.TERRARIA_STEAM))
+        assertEquals(TerrariaSource.STEAM, installer.terrariaSource())
+        val state = JSONObject(File(root, "installed-packages.json").readText())
+        val record = state.getJSONObject(PackageKind.TERRARIA_STEAM.name)
+        assertEquals("steam", record.getString("source"))
+        assertEquals("download", record.getString("steamAcquisition"))
+        assertThrows(IllegalArgumentException::class.java) {
+            installer.importPackage(PackageKind.TERRARIA_STEAM, archive)
+        }
+    }
+
     @Test fun gogInstallationLeavesUnmarkedLegacySteamFilesAlone() {
         val legacy = File(games, "terraria/Content/Images/Player.xnb")
         legacy.parentFile!!.mkdirs()

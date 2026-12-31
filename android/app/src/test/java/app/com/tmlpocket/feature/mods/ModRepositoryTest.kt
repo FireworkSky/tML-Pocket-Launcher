@@ -9,6 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -54,6 +55,14 @@ class ModRepositoryTest {
             it.write(body)
         }
         return target
+    }
+
+    @Test fun importPackRejectsOversizedFilesBeforeReading() {
+        val mods = ModRepository(temp.newFolder("instance-pack"))
+        val file = temp.newFile("oversized.json")
+        java.io.RandomAccessFile(file, "rw").use { it.setLength(ModRepository.MAX_PACK_BYTES + 1) }
+        assertThrows(IllegalArgumentException::class.java) { mods.importPack(file, "Pack") }
+        assertTrue(file.length() > ModRepository.MAX_PACK_BYTES)
     }
 
     @Test fun deleteInvalidatesCachedMetadataIconAndPersistedIndex() {

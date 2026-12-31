@@ -240,10 +240,41 @@ impl UiController {
                     11
                 };
         }
+        let mut next = next;
+        if next.s_toast.is_empty() {
+            // Toast is updated through the scalar JNI path; keep it across full state snapshots.
+            next.s_toast = self.state.s_toast.clone();
+        }
         if !next.s_toast.is_empty() {
             self.last_toast_text = next.s_toast.clone();
         }
         self.state = next;
+    }
+
+    pub fn set_toast(&mut self, text: String) {
+        if !text.is_empty() {
+            self.last_toast_text = text.clone();
+        }
+        self.state.s_toast = text;
+    }
+
+    pub fn set_download_scalars(
+        &mut self,
+        progress: i32,
+        status: Option<String>,
+        detail: Option<String>,
+    ) {
+        self.state.download_progress = progress.clamp(-1, 100);
+        if let Some(status) = status {
+            if !status.is_empty() {
+                self.state.s_dl_status = status;
+            }
+        }
+        if let Some(detail) = detail {
+            if !detail.is_empty() {
+                self.state.s_dl_subtitle = detail;
+            }
+        }
     }
 
     pub fn on_touch(&mut self, action: i32, x: f32, y: f32, density: f32) {
@@ -713,6 +744,14 @@ impl UiController {
             return true;
         }
         if !self.state.active_search_key.is_empty() {
+            return true;
+        }
+        if self.state.motion
+            && matches!(
+                &self.state.library,
+                LibraryPayload::Workshop(ws) if ws.loading
+            )
+        {
             return true;
         }
         if self.state.screen_mode == ScreenMode::DotnetDownload {

@@ -1,4 +1,4 @@
-//! Binary-decoded UI state snapshot (protocol v8) and theme palettes matching `LauncherTheme.kt`.
+//! Binary-decoded UI state snapshot (protocol v9) and theme palettes matching `LauncherTheme.kt`.
 //! Supports Phase 1 (Home/.NET), Phase 2 (Library), Phase 3 (Settings/Controls/Logs/Activity/News),
 //! and Phase 4 (Store/Workshop/Downloads/ModProjects/Notice/Crash).
 
@@ -216,6 +216,7 @@ pub struct EditionCard {
     pub manage_enabled: bool,
     pub primary_label: String,
     pub primary_enabled: bool,
+    pub primary_completed: bool,
     pub secondary_label: String,
     pub secondary_enabled: bool,
     pub is_android: bool,

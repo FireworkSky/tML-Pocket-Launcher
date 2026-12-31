@@ -622,6 +622,7 @@ internal class RustSettingsState(
         val generation = ++updateDownloadGeneration
         updateDownloadJob = scope.launch {
             try {
+                var lastProgressPost = 0L
                 val downloaded = runInterruptible(Dispatchers.IO) {
                     LauncherRelease.downloadApk(
                         url = info.apkUrl,
@@ -633,15 +634,19 @@ internal class RustSettingsState(
                             } else {
                                 -1
                             }
-                            val detail = if (effectiveTotal > 0L) {
-                                "$safeName · ${librarySize(done)} / ${librarySize(effectiveTotal)}"
-                            } else {
-                                "$safeName · ${librarySize(done)}"
-                            }
-                            scope.launch(Dispatchers.Main.immediate) {
-                                if (generation == updateDownloadGeneration && updateDownloadActive) {
-                                    updateDownloadProgress = pct
-                                    updateDownloadDetail = detail
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (pct == 100 || now - lastProgressPost >= 100L) {
+                                lastProgressPost = now
+                                val detail = if (effectiveTotal > 0L) {
+                                    "$safeName · ${librarySize(done)} / ${librarySize(effectiveTotal)}"
+                                } else {
+                                    "$safeName · ${librarySize(done)}"
+                                }
+                                scope.launch(Dispatchers.Main.immediate) {
+                                    if (generation == updateDownloadGeneration && updateDownloadActive) {
+                                        updateDownloadProgress = pct
+                                        updateDownloadDetail = detail
+                                    }
                                 }
                             }
                         },

@@ -4,7 +4,7 @@ use super::*;
 mod sections;
 use sections::{decode_catalog, decode_patches, decode_setting_chips, decode_settings};
 
-const PROTOCOL_VERSION: u8 = 8;
+const PROTOCOL_VERSION: u8 = 9;
 
 struct BinReader<'a> {
     data: &'a [u8],
@@ -292,6 +292,7 @@ impl UiState {
                         manage_enabled: r.read_bool()?,
                         primary_label: r.read_str()?,
                         primary_enabled: r.read_bool()?,
+                        primary_completed: r.read_bool()?,
                         secondary_label: r.read_str()?,
                         secondary_enabled: r.read_bool()?,
                         is_android: r.read_bool()?,

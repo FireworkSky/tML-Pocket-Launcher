@@ -4,13 +4,12 @@
 
 ## Functional paths
 
-- Download tModLoader in the launcher, then choose **Launch Steam client**.
-  On first use, the launcher copies the selected release into the embedded
-  Steam library if tModLoader is absent. Allow about 166 MiB for a current
-  stable copy. Steam can check or update releases it does not recognize.
-  Install Terraria in Steam, wait for the download to finish, then exit Steam.
-  With a compatible .NET runtime installed, you can play from the launcher
-  using its own tModLoader and the completed Terraria installation in place.
+- Choose **Import from Steam** in Games, sign in with a Steam account that
+  owns Terraria using the password form or a QR code scanned from the Steam
+  mobile app, and follow the verification prompt. The launcher downloads
+  the Linux game assets with visible progress, then asks whether to import
+  them. With a compatible .NET runtime installed, you can play from the
+  launcher using its own tModLoader and the imported Terraria installation.
   Unverified imports from older versions remain blocked.
 - Press Android Back twice to show or hide the **Tools** button. A brief
   message explains how to reverse the change. Drag the button to move it
@@ -132,9 +131,10 @@ presets do not bundle or automatically download missing mods.
 
 ## Current limits
 
-The Steam client requires an ARM64 build with Steam support. Steam manages
-sign-in, downloads and the installed files. The launcher checks the Linux
-depot manifests and game files before registering them.
+Steam sign-in and asset downloads use SteamKit2 and Android Keystore for the
+saved session token. Steam manages entitlement checks and the downloaded Linux
+depot files. The embedded Steam client remains available for online sessions
+and is verified from its Linux depot manifests when used.
 
 Terraria's detail page reads the public Steam Store app-details endpoint for
 app 105600: localized summary, developers, publishers, genres, release date and

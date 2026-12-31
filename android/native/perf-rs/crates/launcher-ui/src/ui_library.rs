@@ -335,7 +335,11 @@ fn build_games(
                 icon_id::LOCK
             }
         } else if ed.source_id == "steam" {
-            icon_id::PLAY
+            if ed.primary_completed {
+                icon_id::CHECK
+            } else {
+                icon_id::PLAY
+            }
         } else {
             icon_id::USER
         };
@@ -3561,13 +3565,13 @@ mod edition_tests {
     use super::*;
 
     #[test]
-    fn steam_launch_fills_the_action_area_without_an_import_target() {
+    fn steam_import_fills_the_action_area_without_a_secondary_action() {
         for (width, portrait) in [(320., true), (620., false), (1024., false)] {
             let games = GamesState {
                 editions: vec![
                     EditionCard {
                         source_id: "steam".into(),
-                        primary_label: "Launch Steam client".into(),
+                        primary_label: "Import from Steam".into(),
                         primary_enabled: true,
                         ..Default::default()
                     },

@@ -423,6 +423,7 @@ class ModRepository @JvmOverloads constructor(
     fun packs(): JSONArray = if (packsFile.isFile) JSONArray(packsFile.readText()) else JSONArray()
 
     fun importPack(file: File, defaultName: String): JSONObject {
+        require(file.length() in 1..MAX_PACK_BYTES) { "The mod pack file is too large." }
         val bytes = file.readBytes()
         val charset = when {
             bytes.size >= 2 && bytes[0] == 0xff.toByte() && bytes[1] == 0xfe.toByte() -> Charsets.UTF_16LE
@@ -490,10 +491,17 @@ class ModRepository @JvmOverloads constructor(
         if (enabledFile.isFile) JSONArray(enabledFile.readText()).strings().toSet() else emptySet()
 
     companion object {
+        internal const val MAX_PACK_BYTES = 16L * 1024 * 1024
+
         private fun dependencyReference(reference: String): Pair<String, String> =
             reference.substringBefore('@').trim() to reference.substringAfter('@', "").trim()
 
         fun JSONArray.strings(): List<String> = (0 until length()).map { getString(it) }
+
+        fun writeIfChanged(file: File, contents: String) {
+            if (file.isFile && runCatching { file.readText(Charsets.UTF_8) == contents }.getOrDefault(false)) return
+            write(file, contents)
+        }
 
         fun write(file: File, contents: String) {
             check(file.parentFile?.isDirectory == true || file.parentFile?.mkdirs() == true)

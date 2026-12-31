@@ -16,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -87,8 +88,27 @@ internal class RustStoreState(
     var noticeFailed by mutableStateOf(false)
 
     var thumbRevision by mutableIntStateOf(0)
+    private val pendingWsThumbIds = LinkedHashMap<String, Long>()
+    private var thumbFlushJob: Job? = null
+
+    private fun queueWsThumb(url: String, thumbId: Long) {
+        pendingWsThumbIds[url] = thumbId
+        if (thumbFlushJob?.isActive == true) return
+        thumbFlushJob = scope.launch {
+            delay(32L)
+            val batch = LinkedHashMap(pendingWsThumbIds)
+            pendingWsThumbIds.clear()
+            if (batch.isNotEmpty()) {
+                wsThumbIds = wsThumbIds + batch
+                thumbRevision++
+            }
+        }
+    }
 
     fun resetThumbCache() {
+        thumbFlushJob?.cancel()
+        thumbFlushJob = null
+        pendingWsThumbIds.clear()
         uploadedThumbs.clear()
         inflightThumbs.clear()
         wsThumbIds = emptyMap()
@@ -241,9 +261,7 @@ internal class RustStoreState(
             for (url in urls) {
                 val tid = RustLibraryState.thumbHash("ws:$url")
                 if (tid in uploadedThumbs) {
-                    if (wsThumbIds[url] != tid) {
-                        wsThumbIds = wsThumbIds + (url to tid)
-                    }
+                    if (wsThumbIds[url] != tid) queueWsThumb(url, tid)
                     continue
                 }
                 if (!inflightThumbs.add(tid)) continue
@@ -253,8 +271,7 @@ internal class RustStoreState(
                         if (payload != null) {
                             uploadedThumbs.add(tid)
                             uploadThumb(tid, payload.first, payload.second, payload.third)
-                            wsThumbIds = wsThumbIds + (url to tid)
-                            thumbRevision++
+                            queueWsThumb(url, tid)
                         }
                     } finally {
                         inflightThumbs.remove(tid)

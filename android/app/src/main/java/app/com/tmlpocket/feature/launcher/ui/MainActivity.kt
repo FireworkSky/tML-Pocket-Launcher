@@ -141,6 +141,7 @@ class MainActivity : ComponentActivity() {
     private var launchMusicPlayer: LoadingMusicPlayer? = null
     private val crashWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val updateWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val dispatchWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var crashCheckPending = false
     private var pendingCrash by mutableStateOf<GameCrashReports.Report?>(null)
     private var noticeAccepted by mutableStateOf(false)
@@ -151,6 +152,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var rustLib: RustLibraryState
     private lateinit var rustCfg: RustSettingsState
     private lateinit var rustStore: RustStoreState
+    private lateinit var steamImport: SteamImportState
     private var gogBrowser: android.webkit.WebView? = null
     private var gogTimeout: kotlinx.coroutines.Job? = null
     private var gogKeyboardTop by androidx.compose.runtime.mutableIntStateOf(0)
@@ -272,7 +274,8 @@ class MainActivity : ComponentActivity() {
         applyOrientation()
         noticeAccepted = controller.settings.hasAcceptedNotice()
         ui = LauncherUi(this, session, ::request)
-        ui.openSteam = { deck.open(ui) }
+        steamImport = SteamImportState(lifecycleScope)
+        ui.openSteam = { steamImport.open(ui) }
         ui.manageSteam = { deck.manage(ui) }
         rustLib = RustLibraryState(this, lifecycleScope) { tid, w, h, rgba ->
             rustView?.uploadThumb(tid, w, h, rgba)
@@ -290,14 +293,7 @@ class MainActivity : ComponentActivity() {
         val root = FrameLayout(this)
         val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         if (RustUiBridge.isLoaded) {
-            val rv = RustLauncherView(this, ::handleRustUiAction, ::onWallpaperFailure) {
-                if (::rustLib.isInitialized) rustLib.resetThumbCache()
-                if (::rustCfg.isInitialized) {
-                    rustCfg.resetThumbCache()
-                    if (ui.page == "controls") rustCfg.onPageVisible("controls", ui)
-                }
-                if (::rustStore.isInitialized) rustStore.resetThumbCache()
-            }
+            val rv = RustLauncherView(this, ::handleRustUiAction, ::onWallpaperFailure)
             rustView = rv
             root.addView(rv, lp)
         }
@@ -315,7 +311,7 @@ class MainActivity : ComponentActivity() {
                     rustCfg.translationLabel = translations.label(original)
                     modTranslations = if (original) TranslationResult() else translations
                 }
-                LauncherApp(ui, noticeAccepted, pendingCrash, rustOwnsScreen, rustLib, rustCfg)
+                LauncherApp(ui, noticeAccepted, pendingCrash, rustOwnsScreen, rustLib, rustCfg, steamImport)
             }
         }
         composeView = cv
@@ -508,11 +504,41 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         InstalledModTranslator.get(this).setForeground(false)
         rustView?.renderState?.resumed = false
+        if (::steamImport.isInitialized) steamImport.clearSensitive()
         super.onPause()
     }
 
     private fun startRustUiSync() {
         if (!RustUiBridge.isLoaded) return
+        controller.progressScalarSink = { text, value, operation ->
+            if (rustOwnsScreen && !steamImport.open && !ui.showingGameLoading &&
+                (operation == "runtime.download10" || operation == "runtime.download11")
+            ) {
+                ui.record(text, "Tasks")
+                rustView?.setDownloadProgress(value, text, null)
+                true
+            } else false
+        }
+        lifecycleScope.launch {
+            snapshotFlow { ui.toast }.collect { toast -> rustView?.setToast(toast) }
+        }
+        lifecycleScope.launch {
+            snapshotFlow {
+                val update = rustCfg.updateDownloadActive
+                val raw = ui.state.optString("message")
+                val major = ui.runtimeDownloadingMajor
+                    ?: if (ui.state.optString("operation") == "runtime.download11") "11" else "10"
+                val defaultStatus = if (major == "11") "Downloading .NET 11 runtime" else "Downloading .NET 10 runtime"
+                val runtimeStatus = ui.t(if (raw.isBlank() || raw == "Processing…") defaultStatus else raw)
+                Triple(
+                    if (update) rustCfg.updateDownloadProgress else ui.state.optInt("progress", -1),
+                    if (update) rustCfg.updateDownloadStatus else runtimeStatus,
+                    if (update) rustCfg.updateDownloadDetail else null,
+                )
+            }.collect { (progress, status, detail) ->
+                rustView?.setDownloadProgress(progress, status, detail)
+            }
+        }
         lifecycleScope.launch {
             // Replacing the file while already in video mode must also refresh the decoder.
             snapshotFlow {
@@ -582,14 +608,13 @@ class MainActivity : ComponentActivity() {
                 ui.returnToGame
                 activeSearchKey
                 rustCfg.updateDownloadActive
-                rustCfg.updateDownloadProgress
-                rustCfg.updateDownloadStatus
-                rustCfg.updateDownloadDetail
                 rustCfg.pendingInstallApk
+                steamImport.open
                 val owns = !ui.showingGameLoading &&
                     !ui.rustOverlayCustomize &&
                     !rustLib.hasComposeOverlay &&
                     !rustCfg.hasComposeOverlay &&
+                    !steamImport.open &&
                     (!noticeAccepted || ui.runtimeDownloadScreenVisible || rustCfg.updateDownloadActive || ui.page in RustUiBridge.supportedPages)
                 val bytes = if (owns) {
                     RustUiBridge.packState(
@@ -1656,6 +1681,7 @@ class MainActivity : ComponentActivity() {
         InstalledModTranslator.get(this).setPlaying(false)
         if (!ui.state.has("appVersion") && !ui.state.optBoolean("busy")) ui.action("state")
         controller.launcherResumed()
+        controller.resumeStores()
         controller.refreshRendererCatalog()
         checkGameCrash()
         if (returningFromGame) {
@@ -1760,11 +1786,13 @@ class MainActivity : ComponentActivity() {
         releaseGogBrowser()
         rustView?.release()
         rustView = null
+        controller.progressScalarSink = null
         requests.values.toList().forEach { it.cancel() }
         requests.clear()
         wallpaperWorker.shutdown()
         crashWorker.shutdown()
         updateWorker.shutdownNow()
+        dispatchWorker.shutdownNow()
         if (::ui.isInitialized) session.detach(ui, isChangingConfigurations)
         super.onDestroy()
     }
@@ -1787,11 +1815,24 @@ class MainActivity : ComponentActivity() {
 
     private fun dispatch(id: String, method: String, params: JSONObject) {
         if (method == "notice.accept") {
-            val wasAccepted = controller.settings.hasAcceptedNotice()
-            check(controller.settings.acceptNotice()) { "Could not save your consent. Please try again." }
-            respond(id, Result.success(true))
-            noticeAccepted = true
-            if (!wasAccepted) resumeLauncher()
+            dispatchWorker.execute {
+                val result = runCatching {
+                    val wasAccepted = controller.settings.hasAcceptedNotice()
+                    check(controller.settings.acceptNotice()) { "Could not save your consent. Please try again." }
+                    wasAccepted
+                }
+                runOnUiThread {
+                    if (isDestroyed || isFinishing) return@runOnUiThread
+                    result.fold(
+                        { wasAccepted ->
+                            respond(id, Result.success(true))
+                            noticeAccepted = true
+                            if (!wasAccepted) resumeLauncher()
+                        },
+                        { respond(id, Result.failure(it)) },
+                    )
+                }
+            }
             return
         }
         if (!controller.settings.hasAcceptedNotice() && method != "finish") {
@@ -1803,10 +1844,11 @@ class MainActivity : ComponentActivity() {
                 val result = runCatching { wallpaper.remove() }
                 runOnUiThread { respond(id, result) }
             }
-            "system.memoryInfo" -> {
-                respond(id, Result.success(controller.systemMemoryJson()))
+            "system.memoryInfo" -> dispatchWorker.execute {
+                val result = runCatching { controller.systemMemoryJson() }
+                runOnUiThread { if (!isDestroyed && !isFinishing) respond(id, result) }
             }
-            "system.childProcessLimit" -> {
+            "system.childProcessLimit" -> dispatchWorker.execute {
                 val status = if (Build.VERSION.SDK_INT < 31) "unsupported" else {
                     when (runCatching { Settings.Global.getString(contentResolver, "settings_enable_monitor_phantom_procs") }.getOrNull()) {
                         "0", "false" -> "unrestricted"
@@ -1814,7 +1856,7 @@ class MainActivity : ComponentActivity() {
                         else -> "unknown"
                     }
                 }
-                respond(id, Result.success(status))
+                runOnUiThread { if (!isDestroyed && !isFinishing) respond(id, Result.success(status)) }
             }
             "system.developerOptions" -> {
                 val direct = try {

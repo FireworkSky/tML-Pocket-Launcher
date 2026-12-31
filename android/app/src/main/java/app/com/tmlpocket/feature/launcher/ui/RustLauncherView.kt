@@ -77,6 +77,27 @@ internal class RustLauncherView(
     private var latestState: ByteArray? = null
     private data class PendingThumb(val id: Long, val w: Int, val h: Int, val rgba: ByteArray)
     private val pendingThumbs = ArrayDeque<PendingThumb>()
+    private var pendingThumbBytes = 0L
+    private data class PendingState(
+        val bytes: ByteArray,
+        val style: String,
+        val fontVersion: Int,
+        val iconVersion: Int,
+    )
+    private val stateLock = Any()
+    private var pendingState: PendingState? = null
+    private var stateDrainPosted = false
+    private data class ScalarState(
+        val toast: String = "",
+        val toastSet: Boolean = false,
+        val progress: Int = -1,
+        val progressSet: Boolean = false,
+        val status: String? = null,
+        val detail: String? = null,
+    )
+    private val scalarLock = Any()
+    private var scalarState = ScalarState()
+    private var scalarDrainPosted = false
 
     private val frameCallback = Choreographer.FrameCallback { frameTimeNanos ->
         vsyncScheduled.set(false)
@@ -114,31 +135,100 @@ internal class RustLauncherView(
 
     fun updateState(stateBytes: ByteArray, style: String, fontVersion: Int, iconVersion: Int) {
         if (!RustUiBridge.isLoaded) return
-        renderHandler.post {
-            if (style != fontStyle || fontVersion != fontRevision) {
-                fontStyle = style
-                fontRevision = fontVersion
-                font = when (style) {
-                    "sans" -> Typeface.SANS_SERIF
-                    "serif" -> Typeface.SERIF
-                    "mono" -> Typeface.MONOSPACE
-                    "cursive" -> Typeface.create("cursive", Typeface.NORMAL)
-                    "custom" -> runCatching { Typeface.createFromFile(LauncherFont.custom(context)) }.getOrNull() ?: Typeface.DEFAULT
-                    else -> Typeface.DEFAULT
-                }
+        val schedule = synchronized(stateLock) {
+            pendingState = PendingState(stateBytes, style, fontVersion, iconVersion)
+            if (stateDrainPosted) false else {
+                stateDrainPosted = true
+                true
             }
-            if (iconVersion != iconRevision) {
-                iconRevision = iconVersion
-                if (surfaceAttached && handle != 0L) RustUiBridge.uploadAllIcons(context, handle, density, logoOnly = true)
-                else iconsUploaded = false
+        }
+        if (schedule) renderHandler.post(stateDrain)
+    }
+
+    private val stateDrain = Runnable {
+        val next = synchronized(stateLock) {
+            stateDrainPosted = false
+            pendingState.also { pendingState = null }
+        } ?: return@Runnable
+        if (next.style != fontStyle || next.fontVersion != fontRevision) {
+            fontStyle = next.style
+            fontRevision = next.fontVersion
+            font = when (next.style) {
+                "sans" -> Typeface.SANS_SERIF
+                "serif" -> Typeface.SERIF
+                "mono" -> Typeface.MONOSPACE
+                "cursive" -> Typeface.create("cursive", Typeface.NORMAL)
+                "custom" -> runCatching { Typeface.createFromFile(LauncherFont.custom(context)) }.getOrNull() ?: Typeface.DEFAULT
+                else -> Typeface.DEFAULT
             }
-            latestState = stateBytes
-            if (handle != 0L) {
-                RustUiBridge.nativeSetState(handle, stateBytes)
-                if (surfaceAttached && !renderPaused) {
-                    scheduleNextFrameOnRenderThread()
-                }
+        }
+        if (next.iconVersion != iconRevision) {
+            iconRevision = next.iconVersion
+            if (surfaceAttached && handle != 0L) RustUiBridge.uploadAllIcons(context, handle, density, logoOnly = true)
+            else iconsUploaded = false
+        }
+        latestState = next.bytes
+        if (handle != 0L) {
+            RustUiBridge.nativeSetState(handle, next.bytes)
+            applyScalarsOnRenderThread()
+            if (surfaceAttached && !renderPaused) {
+                scheduleNextFrameOnRenderThread()
             }
+        }
+    }
+
+    fun setToast(text: String) {
+        if (!RustUiBridge.isLoaded) return
+        val schedule = synchronized(scalarLock) {
+            scalarState = scalarState.copy(toast = text, toastSet = true)
+            if (scalarDrainPosted) false else {
+                scalarDrainPosted = true
+                true
+            }
+        }
+        if (schedule) renderHandler.post(scalarDrain)
+    }
+
+    fun setDownloadProgress(progress: Int, status: String? = null, detail: String? = null) {
+        if (!RustUiBridge.isLoaded) return
+        val schedule = synchronized(scalarLock) {
+            scalarState = scalarState.copy(
+                progress = progress,
+                progressSet = true,
+                status = status ?: scalarState.status,
+                detail = detail ?: scalarState.detail,
+            )
+            if (scalarDrainPosted) false else {
+                scalarDrainPosted = true
+                true
+            }
+        }
+        if (schedule) renderHandler.post(scalarDrain)
+    }
+
+    private val scalarDrain = Runnable {
+        val snapshot = synchronized(scalarLock) {
+            scalarDrainPosted = false
+            scalarState
+        }
+        if (handle != 0L && surfaceAttached) {
+            applyScalarsOnRenderThread(snapshot)
+            if (!renderPaused) scheduleNextFrameOnRenderThread()
+        }
+    }
+
+    private fun applyScalarsOnRenderThread(snapshot: ScalarState = synchronized(scalarLock) { scalarState }) {
+        if (handle == 0L || !surfaceAttached) return
+        if (snapshot.toastSet) {
+            RustUiBridge.nativeSetToast(handle, snapshot.toast.toByteArray(Charsets.UTF_8))
+        }
+        if (snapshot.progressSet) {
+            RustUiBridge.nativeSetProgress(
+                handle,
+                snapshot.progress,
+                snapshot.status?.toByteArray(Charsets.UTF_8),
+                snapshot.detail?.toByteArray(Charsets.UTF_8),
+            )
         }
     }
 
@@ -150,9 +240,14 @@ internal class RustLauncherView(
                 if (!renderPaused) {
                     scheduleNextFrameOnRenderThread()
                 }
-            } else {
-                if (pendingThumbs.size >= 160) pendingThumbs.removeFirst()
+            } else if (rgba.size <= MAX_PENDING_THUMB_BYTES) {
+                while (pendingThumbs.isNotEmpty() &&
+                    (pendingThumbs.size >= MAX_PENDING_THUMBS || pendingThumbBytes + rgba.size > MAX_PENDING_THUMB_BYTES)
+                ) {
+                    pendingThumbBytes -= pendingThumbs.removeFirst().rgba.size
+                }
                 pendingThumbs.addLast(PendingThumb(thumbId, width, height, rgba))
+                pendingThumbBytes += rgba.size
             }
         }
     }
@@ -227,7 +322,9 @@ internal class RustLauncherView(
                     val t = pendingThumbs.removeFirst()
                     RustUiBridge.nativeUploadThumb(handle, t.id, t.w, t.h, t.rgba)
                 }
+                pendingThumbBytes = 0L
                 latestState?.let { RustUiBridge.nativeSetState(handle, it) }
+                applyScalarsOnRenderThread()
                 lastFrameNanos = 0L
                 if (!renderPaused) {
                     wallpaper.setActive(handle, true)
@@ -256,8 +353,7 @@ internal class RustLauncherView(
             choreographer?.removeFrameCallback(frameCallback)
             vsyncScheduled.set(false)
             surfaceAttached = false
-            // EGLContext and uploaded icon/atlas textures persist across surface detach/reattach.
-            pendingThumbs.clear()
+            // EGLContext, uploaded textures and queued thumbnails survive surface detach/reattach.
             if (handle != 0L) {
                 wallpaper.closeSurface()
                 RustUiBridge.nativeSetSurface(handle, null)
@@ -317,5 +413,10 @@ internal class RustLauncherView(
                 mainHandler.post { onAction(act) }
             }
         }
+    }
+
+    private companion object {
+        private const val MAX_PENDING_THUMBS = 160
+        private const val MAX_PENDING_THUMB_BYTES = 64L * 1024L * 1024L
     }
 }

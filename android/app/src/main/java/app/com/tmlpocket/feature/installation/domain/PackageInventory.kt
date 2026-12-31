@@ -4,7 +4,11 @@ import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class PackageInventory(private val paths: PackagePaths, private val steam: SteamGameLibrary? = null) {
+internal class PackageInventory(
+    private val paths: PackagePaths,
+    private val steam: SteamGameLibrary? = null,
+    private val scanner: PackageTreeScanner? = null,
+) {
     private val statusCache = PackageStatusCache<PackageLayout>()
 
     fun installedVersions(catalog: TmlVersionCatalog, cache: PackageStatusCache<PackageLayout>? = null): List<InstalledTmlVersion> =
@@ -91,7 +95,8 @@ internal class PackageInventory(private val paths: PackagePaths, private val ste
         rejectLink(paths.gamesDir)
         rejectLink(directory)
         val layout = try {
-            cache?.get(directory) { validatePackage(kind, directory, it) } ?: validatePackage(kind, directory)
+            cache?.get(directory) { validatePackage(kind, directory, it) }
+                ?: validatePackage(kind, directory, scanner = scanner)
         } catch (failure: Exception) {
             statusCache.invalidate(directory)
             throw failure

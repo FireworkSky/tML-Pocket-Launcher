@@ -51,7 +51,7 @@ You need **Android 9 or later (ARM64)** and a copy of Terraria from [Steam](http
 <details>
 <summary>Offline play, PE conversion, and compatibility</summary>
 
-- For Steam, choose **Games → Launch Steam client** and install Terraria in your Steam library. GOG imports require a single-file Linux installer and work offline.
+- For Steam, choose **Games → Import from Steam**, sign in with an account that owns Terraria using your password or a QR code scanned from the Steam mobile app, and confirm the automatic asset download. GOG imports require a single-file Linux installer and work offline.
 - For Terraria PE, install the international or Japanese Android edition and leave at least 2 GiB free for initial conversion.
 - Hosting supports tModLoader `2026.09.3.1` and `2026.10.3.1`. Mod compatibility and performance depend on the device and GPU driver.
 - ARM64 ships with .NET 10 and can download .NET 11. [Experimental ARMv7 builds](docs/development.md#building-the-armv7-test-apk) use .NET 11 only.

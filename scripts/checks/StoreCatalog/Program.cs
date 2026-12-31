@@ -1,7 +1,10 @@
 using System.Text.Json.Nodes;
 using MobileLauncher.Stores.Gog;
 using MobileLauncher.Stores.ModConfigs;
+using MobileLauncher.Stores.Steam;
 using MobileLauncher.Stores.Workshop;
+using SteamKit2;
+using SteamKit2.Authentication;
 
 var query = new WorkshopQuery(1281930, "popular", 2, 20, "  Example  ", Version: "1.4.4");
 var request = WorkshopService.BuildQueryRequest(query);
@@ -14,6 +17,38 @@ Require(WorkshopService.WorkshopArchivePath(@"packs\item.tmod") == "packs/item.t
 Reject<InvalidDataException>(() => WorkshopService.WorkshopArchivePath("../item.tmod"));
 Require(typeof(GogSession).Assembly.GetManifestResourceNames().Contains("MobileLauncher.Stores.GogClient.json"),
     "GOG resource identity");
+
+var fakeSteam = new FakeSteamConnection();
+using (var session = new SteamSession(_ => fakeSteam, _ => Task.Delay(1)))
+{
+    session.Begin(new JsonObject { ["username"] = "sample", ["password"] = "secret" });
+    for (var attempt = 0; attempt < 100 && session.Snapshot()["phase"]?.GetValue<string>() != "ready"; attempt++)
+        await Task.Delay(10);
+    Require(session.Snapshot()["phase"]?.GetValue<string>() == "ready", "Steam session ready");
+    Require(session.Snapshot()["owned"]?.GetValue<bool>() == true, "Steam Terraria ownership probe");
+    Require(fakeSteam.PasswordUsed == "secret", "Steam password authentication");
+    session.Logout();
+    Require(session.Snapshot()["phase"]?.GetValue<string>() == "signedOut", "Steam session logout");
+}
+
+var qrFake = new FakeSteamConnection { QrGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously) };
+using (var qrSession = new SteamSession(_ => qrFake, _ => Task.Delay(1)))
+{
+    qrSession.BeginQr();
+    for (var attempt = 0; attempt < 100 &&
+        (qrSession.Snapshot()["phase"]?.GetValue<string>() != "qr" ||
+         qrSession.Snapshot()["qrChallenge"]?.GetValue<string>() != "https://s.team/q/test"); attempt++)
+        await Task.Delay(10);
+    Require(qrSession.Snapshot()["phase"]?.GetValue<string>() == "qr", "Steam QR challenge phase");
+    Require(qrSession.Snapshot()["qrChallenge"]?.GetValue<string>() == "https://s.team/q/test", "Steam QR challenge URL");
+    await qrSession.AcceptDeviceConfirmationAsync();
+    Require(qrSession.Snapshot()["phase"]?.GetValue<string>() == "qr", "Steam QR keeps the challenge visible");
+    qrFake.QrGate.SetResult(true);
+    for (var attempt = 0; attempt < 100 && qrSession.Snapshot()["phase"]?.GetValue<string>() != "ready"; attempt++)
+        await Task.Delay(10);
+    Require(qrSession.Snapshot()["phase"]?.GetValue<string>() == "ready", "Steam QR login ready");
+    Require(qrSession.Snapshot()["owned"]?.GetValue<bool>() == true, "Steam QR ownership probe");
+}
 
 var temp = Directory.CreateTempSubdirectory("store-catalog-");
 try
@@ -69,4 +104,30 @@ static void Reject<T>(Action action) where T : Exception
         return;
     }
     throw new InvalidOperationException($"Expected {typeof(T).Name}");
+}
+
+sealed class FakeSteamConnection : ISteamConnection
+{
+    public bool Owned { get; set; } = true;
+    public string PasswordUsed { get; private set; } = "";
+    public TaskCompletionSource<bool>? QrGate { get; set; }
+    public SteamClient Client => null!;
+    public bool IsConnected => true;
+    public event Action<SteamConnectionException>? Disconnected { add { } remove { } }
+    public Task ConnectAsync(CancellationToken ct) => Task.CompletedTask;
+    public Task<SteamTokens> AuthenticateAsync(string username, string password, IAuthenticator authenticator, CancellationToken ct)
+    {
+        PasswordUsed = password;
+        return Task.FromResult(new SteamTokens(username, "token"));
+    }
+    public async Task<SteamTokens> AuthenticateViaQrAsync(IAuthenticator authenticator, Action<string> challenge, CancellationToken ct)
+    {
+        challenge("https://s.team/q/test");
+        if (QrGate != null) await QrGate.Task.WaitAsync(ct);
+        return new SteamTokens("sample", "token");
+    }
+    public Task LogOnAsync(string username, string token, CancellationToken ct) => Task.CompletedTask;
+    public Task LogOnAnonymousAsync(CancellationToken ct) => Task.CompletedTask;
+    public Task<bool> OwnsTerrariaAsync(CancellationToken ct) => Task.FromResult(Owned);
+    public void Dispose() { }
 }

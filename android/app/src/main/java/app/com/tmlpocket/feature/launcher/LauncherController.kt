@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.util.Log
 import app.com.tmlpocket.core.config.DotnetRuntime
 import app.com.tmlpocket.core.config.EngineEffectsConfig
+import app.com.tmlpocket.core.platform.NativeLaunchVerify
 import app.com.tmlpocket.core.platform.regionalReleaseSource
 import app.com.tmlpocket.core.runtime.AssetBootstrap
 import app.com.tmlpocket.core.runtime.GameRuntime
@@ -105,6 +106,7 @@ internal class LauncherController(private val context: Context) {
     private val releases = java.util.concurrent.ConcurrentHashMap<String, TmlRelease>()
     private val stores = StoreRepository(context)
     private val detailsWorker = Executors.newSingleThreadExecutor()
+    private val settingsWorker = Executors.newSingleThreadExecutor()
     private val workshopReadWorker = Executors.newFixedThreadPool(2)
     private val modUpdateWorker = Executors.newSingleThreadExecutor()
     private val filesWorker = Executors.newSingleThreadExecutor()
@@ -116,13 +118,15 @@ internal class LauncherController(private val context: Context) {
     private val rendererDownloadWorker = Executors.newSingleThreadExecutor()
     private val rendererRepository = RendererPluginRepository(
         CombinedRendererPluginPackageSource(externalRendererSource, downloadedRendererSource),
-        RendererPluginAssetStager(File(context.filesDir, "renderers")),
+        RendererPluginAssetStager(File(context.filesDir, "renderers"), NativeLaunchVerify::sha256File),
         android.os.Build.VERSION.SDK_INT,
         RendererPluginRepository.processAbis(),
     )
     private var cancellation = AtomicBoolean(false)
     @Volatile private var closed = false
     var observer: ((JSONObject) -> Unit)? = null
+    /** Handles frequent progress updates directly on the native surface without a full snapshot. */
+    @Volatile var progressScalarSink: ((message: String, percent: Int, operation: String) -> Boolean)? = null
     private var operationBusy = false
     private var translationTask: kotlinx.coroutines.Job? = null
 
@@ -170,6 +174,17 @@ internal class LauncherController(private val context: Context) {
     private var method = "state"
     private var launchStage: String? = null
     private var lastProgressNanos = 0L
+    private val pendingProgressLock = Any()
+    private var pendingProgressText: String? = null
+    private var pendingProgressValue = -1
+    private var pendingProgressPosted = false
+    private var pendingLaunchStage: String? = null
+    private var pendingLaunchText: String? = null
+    private var pendingLaunchPosted = false
+    private val pendingDownloadProgress = LinkedHashMap<Long, Triple<ActiveDownload, String, Int>>()
+    private var pendingDownloadProgressPosted = false
+    @Volatile private var cachedSnapshotGameRunning = false
+    @Volatile private var cachedSnapshotGameRunningAt = 0L
     private var storeState = JSONObject()
     @Volatile private var rendererOptions = emptyList<RendererPluginOption>()
     @Volatile private var externalRendererPackages = emptySet<String>()
@@ -335,7 +350,7 @@ internal class LauncherController(private val context: Context) {
         }
         return result
             .put("runtime", runtime)
-            .put("gameRunning", gameRunning())
+            .put("gameRunning", cachedGameRunning())
             .put("ready", data.optBoolean("ready") && runtime)
             .put("effectiveRuntime", effectiveRuntime.major)
             .put("releaseSource", releaseSource.label)
@@ -369,10 +384,13 @@ internal class LauncherController(private val context: Context) {
 
     fun gameHandedOff() {
         handedOff = true
+        cachedSnapshotGameRunningAt = 0L
     }
 
     fun launcherResumed() {
         handedOff = false
+        cachedSnapshotGameRunningAt = 0L
+        settings.invalidateReadCache()
         cachedReleaseSource = null
         cachedDiagnosticsNanos = 0L
         emit()
@@ -405,6 +423,10 @@ internal class LauncherController(private val context: Context) {
                 if (prefsUpdated || installed != null || freshEffects != null) emit()
             }
         }
+    }
+
+    fun resumeStores() {
+        if (!closed) worker.execute { if (!closed) runCatching { stores.onResume() } }
     }
 
     fun refreshRendererCatalog() {
@@ -515,7 +537,14 @@ internal class LauncherController(private val context: Context) {
     private fun requestFiles(name: String, params: JSONObject, reply: (Result<Any>) -> Unit) {
         if (!closed)
             filesWorker.execute {
-                if (name == "import") {
+                if (name == "steam.discard") {
+                    val result = runCatching {
+                        val archive = pendingSteamArchive(params.getString("path"))
+                        if (archive.exists()) check(archive.delete()) { "Could not remove the downloaded Steam archive." }
+                        true
+                    }
+                    main.post { if (!closed) reply(result) }
+                } else if (name == "import") {
                     val result = runCatching {
                         fileBrowser
                             .repository()
@@ -656,8 +685,16 @@ internal class LauncherController(private val context: Context) {
                 reply(Result.success(true))
             }
             "renderDiagnostics.arm" -> {
-                reply(runCatching { GameCrashReports.arm(context, params.getBoolean("enabled")); true })
-                emit()
+                if (!closed) settingsWorker.execute {
+                    val enabled = params.optBoolean("enabled")
+                    val result = runCatching { GameCrashReports.arm(context, enabled); true }
+                    main.post {
+                        if (!closed) {
+                            reply(result)
+                            emit()
+                        }
+                    }
+                }
             }
             "retry" -> {
                 val action = retry
@@ -788,91 +825,109 @@ internal class LauncherController(private val context: Context) {
                 return
             }
             "settings.exportPreset" -> {
-                reply(runCatching {
-                    val prefs = currentPreferences()
-                    val recommended = recommendedEngineTier()
-                    val effects = EngineEffectsConfig.read(gameStorage.userData(), recommended)
-                    val mobilePerfOn = "mobile-perf" in patches.enabledBuiltinIds()
-                    val exported = SettingsTransfer.exportPreset(prefs, effects, mobilePerfOn)
-                    JSONObject()
-                        .put("json", exported.json)
-                        .put("fileName", exported.fileName)
-                        .put("tier", exported.tier)
-                })
+                if (closed) return
+                settingsWorker.execute {
+                    val result = runCatching {
+                        val prefs = currentPreferences()
+                        val recommended = recommendedEngineTier()
+                        val effects = EngineEffectsConfig.read(gameStorage.userData(), recommended)
+                        val mobilePerfOn = "mobile-perf" in patches.enabledBuiltinIds()
+                        val exported = SettingsTransfer.exportPreset(prefs, effects, mobilePerfOn)
+                        JSONObject()
+                            .put("json", exported.json)
+                            .put("fileName", exported.fileName)
+                            .put("tier", exported.tier)
+                    }
+                    main.post { if (!closed) reply(result) }
+                }
                 return
             }
             "settings.importPreset" -> {
-                reply(runCatching {
-                    check(!busy) { "Another task is running. Wait for it to finish or cancel it." }
-                    check(!gameRunning()) { "Close the running game before changing installed files or mods." }
-                    val rawJson = params.getString("json")
-                    val memInfo = readMemoryInfo()
-                    val totalBytes = memInfo.totalMem.coerceAtLeast(0L)
-                    val recommended = recommendedEngineTier(memInfo)
-                    val supportedRuntimes = DotnetRuntime.supported.map { it.major }.toSet()
-                    val installedRuntimes = DotnetRuntime.supported.filter { rt ->
-                        when (rt) {
-                            DotnetRuntime.NET10 -> AssetBootstrap.net10Installed(context)
-                            DotnetRuntime.NET11_ARM64 -> AssetBootstrap.net11Installed(context)
-                            else -> AssetBootstrap.isRuntimeAvailable(context, rt)
-                        }
-                    }.map { it.major }.toSet()
-                    val downloadableRuntimes = DotnetRuntime.supported.filter { it.downloadable }.map { it.major }.toSet()
-                    val capabilities = SettingsTransfer.DeviceCapabilities(
-                        is64Bit = android.os.Process.is64Bit(),
-                        safeMaxHeapLimitMiB = GameRuntime.safeMaxManagedHeapLimitMiB(totalBytes),
-                        availableCpuIds = cpuIds.toSet(),
-                        kgslAvailable = hasKgsl,
-                        availableRenderers = rendererOptions.map { it.identity }.toSet(),
-                        customVulkanSupported = TurnipDriver.compatible,
-                        installedVulkanDrivers = ImportedVulkanDrivers(context).list().map { it.id }.toSet(),
-                        supportedDotnetRuntimes = supportedRuntimes,
-                        installedDotnetRuntimes = installedRuntimes,
-                        downloadableDotnetRuntimes = downloadableRuntimes,
-                        recommendedEngineTier = recommended,
-                        bundledTurnipSupported = TurnipDriver.isAdrenoDevice,
-                    )
-                    val plan = SettingsTransfer.parseImport(rawJson, capabilities)
-                    if (plan.preferencesPatch.length() > 0) {
-                        preferencesVersion.incrementAndGet()
-                        try {
-                            settings.save(plan.preferencesPatch).also {
-                                cachedPreferences = it
-                                if (plan.preferencesPatch.has("vulkanDriver")) {
-                                    TurnipDriver.clearCrashFallback(context, plan.preferencesPatch.getString("vulkanDriver"))
-                                }
+                if (closed) return
+                worker.execute {
+                    val result = runCatching {
+                        check(!busy) { "Another task is running. Wait for it to finish or cancel it." }
+                        check(!gameRunning()) { "Close the running game before changing installed files or mods." }
+                        val rawJson = params.getString("json")
+                        val memInfo = readMemoryInfo()
+                        val totalBytes = memInfo.totalMem.coerceAtLeast(0L)
+                        val recommended = recommendedEngineTier(memInfo)
+                        val supportedRuntimes = DotnetRuntime.supported.map { it.major }.toSet()
+                        val installedRuntimes = DotnetRuntime.supported.filter { rt ->
+                            when (rt) {
+                                DotnetRuntime.NET10 -> AssetBootstrap.net10Installed(context)
+                                DotnetRuntime.NET11_ARM64 -> AssetBootstrap.net11Installed(context)
+                                else -> AssetBootstrap.isRuntimeAvailable(context, rt)
                             }
-                        } finally {
+                        }.map { it.major }.toSet()
+                        val downloadableRuntimes = DotnetRuntime.supported.filter { it.downloadable }.map { it.major }.toSet()
+                        val capabilities = SettingsTransfer.DeviceCapabilities(
+                            is64Bit = android.os.Process.is64Bit(),
+                            safeMaxHeapLimitMiB = GameRuntime.safeMaxManagedHeapLimitMiB(totalBytes),
+                            availableCpuIds = cpuIds.toSet(),
+                            kgslAvailable = hasKgsl,
+                            availableRenderers = rendererOptions.map { it.identity }.toSet(),
+                            customVulkanSupported = TurnipDriver.compatible,
+                            installedVulkanDrivers = ImportedVulkanDrivers(context).list().map { it.id }.toSet(),
+                            supportedDotnetRuntimes = supportedRuntimes,
+                            installedDotnetRuntimes = installedRuntimes,
+                            downloadableDotnetRuntimes = downloadableRuntimes,
+                            recommendedEngineTier = recommended,
+                            bundledTurnipSupported = TurnipDriver.isAdrenoDevice,
+                        )
+                        val plan = SettingsTransfer.parseImport(rawJson, capabilities)
+                        if (plan.preferencesPatch.length() > 0) {
                             preferencesVersion.incrementAndGet()
+                            try {
+                                settings.save(plan.preferencesPatch).also {
+                                    cachedPreferences = it
+                                    if (plan.preferencesPatch.has("vulkanDriver")) {
+                                        TurnipDriver.clearCrashFallback(context, plan.preferencesPatch.getString("vulkanDriver"))
+                                    }
+                                }
+                            } finally {
+                                preferencesVersion.incrementAndGet()
+                            }
                         }
-                    }
-                    if (plan.engineEffectsPatch != null) {
-                        val savedEffects = EngineEffectsConfig.save(gameStorage.userData(), plan.engineEffectsPatch, recommended)
-                        data.put("engineEffects", savedEffects)
-                    }
-                    val wantMobilePerf = plan.mobilePerfEnabled
-                    if (wantMobilePerf != null) {
-                        val currentlyEnabled = "mobile-perf" in patches.enabledBuiltinIds()
-                        if (currentlyEnabled != wantMobilePerf) {
-                            patches.toggle("mobile-perf", wantMobilePerf, null)
-                            data.put("patches", patches.list())
+                        val savedEffects = plan.engineEffectsPatch?.let {
+                            EngineEffectsConfig.save(gameStorage.userData(), it, recommended)
                         }
+                        val updatedPatches = if (plan.mobilePerfEnabled != null) {
+                            val wantMobilePerf = plan.mobilePerfEnabled
+                            val currentlyEnabled = "mobile-perf" in patches.enabledBuiltinIds()
+                            if (currentlyEnabled != wantMobilePerf) {
+                                patches.toggle("mobile-perf", wantMobilePerf, null)
+                                patches.list()
+                            } else null
+                        } else null
+                        val pendingRenderer = plan.pendingRendererPlugin.orEmpty()
+                        val pendingRendererPackage = if (":" in pendingRenderer) pendingRenderer.substringBefore(":") else ""
+                        val pendingRendererId = if (":" in pendingRenderer) pendingRenderer.substringAfter(":") else pendingRenderer
+                        Triple(
+                            JSONObject()
+                                .put("tier", plan.tier)
+                                .put("cpuUsageApplied", plan.cpuUsageApplied)
+                                .put("pendingRendererPlugin", pendingRenderer)
+                                .put("pendingRendererPackage", pendingRendererPackage)
+                                .put("pendingRendererId", pendingRendererId)
+                                .put("pendingDotnetRuntime", plan.pendingDotnetRuntime.orEmpty())
+                                .put("pendingComponentRuntime", plan.pendingComponentRuntime.orEmpty())
+                                .put("missingDotnetRuntimes", JSONArray(plan.missingDotnetRuntimes))
+                                .put("notes", JSONArray(plan.notes)),
+                            savedEffects,
+                            updatedPatches,
+                        )
                     }
-                    val pendingRenderer = plan.pendingRendererPlugin.orEmpty()
-                    val pendingRendererPackage = if (":" in pendingRenderer) pendingRenderer.substringBefore(":") else ""
-                    val pendingRendererId = if (":" in pendingRenderer) pendingRenderer.substringAfter(":") else pendingRenderer
-                    JSONObject()
-                        .put("tier", plan.tier)
-                        .put("cpuUsageApplied", plan.cpuUsageApplied)
-                        .put("pendingRendererPlugin", pendingRenderer)
-                        .put("pendingRendererPackage", pendingRendererPackage)
-                        .put("pendingRendererId", pendingRendererId)
-                        .put("pendingDotnetRuntime", plan.pendingDotnetRuntime.orEmpty())
-                        .put("pendingComponentRuntime", plan.pendingComponentRuntime.orEmpty())
-                        .put("missingDotnetRuntimes", JSONArray(plan.missingDotnetRuntimes))
-                        .put("notes", JSONArray(plan.notes))
-                })
-                emit()
+                    main.post {
+                        if (closed) return@post
+                        result.getOrNull()?.let { (payload, savedEffects, updatedPatches) ->
+                            savedEffects?.let { data.put("engineEffects", it) }
+                            updatedPatches?.let { data.put("patches", it) }
+                            reply(Result.success(payload))
+                        } ?: reply(Result.failure(result.exceptionOrNull()!!))
+                        emit()
+                    }
+                }
                 return
             }
             else -> error("Unexpected request: $name")
@@ -882,25 +937,34 @@ internal class LauncherController(private val context: Context) {
     private fun requestRenderers(name: String, params: JSONObject, reply: (Result<Any>) -> Unit) {
         when (name) {
             "turnip.delete" -> {
-                reply(runCatching {
-                    check(!busy) { "Another task is running. Wait for it to finish or cancel it." }
-                    val key = params.getString("key")
-                    TurnipDriver.clearCrashFallback(context, key)
-                    val deleted = ImportedVulkanDrivers(context).delete(key)
-                    if (deleted && currentPreferences().optString("vulkanDriver") == key) {
-                        preferencesVersion.incrementAndGet()
-                        try {
-                            settings.save(JSONObject().put("vulkanDriver", "system")).also { cachedPreferences = it }
-                        } finally {
+                if (closed) return
+                worker.execute {
+                    val result = runCatching {
+                        check(!busy) { "Another task is running. Wait for it to finish or cancel it." }
+                        val key = params.getString("key")
+                        TurnipDriver.clearCrashFallback(context, key)
+                        val deleted = ImportedVulkanDrivers(context).delete(key)
+                        if (deleted && currentPreferences().optString("vulkanDriver") == key) {
                             preferencesVersion.incrementAndGet()
+                            try {
+                                settings.save(JSONObject().put("vulkanDriver", "system")).also { cachedPreferences = it }
+                            } finally {
+                                preferencesVersion.incrementAndGet()
+                            }
                         }
+                        deleted to JSONArray(ImportedVulkanDrivers(context).list().map { driver ->
+                            JSONObject().put("id", driver.id).put("name", driver.name)
+                        })
                     }
-                    data.put("customVulkanDrivers", JSONArray(ImportedVulkanDrivers(context).list().map { driver ->
-                        JSONObject().put("id", driver.id).put("name", driver.name)
-                    }))
-                    deleted
-                })
-                emit()
+                    main.post {
+                        if (closed) return@post
+                        result.getOrNull()?.let { (deleted, drivers) ->
+                            data.put("customVulkanDrivers", drivers)
+                            reply(Result.success(deleted))
+                        } ?: reply(Result.failure(result.exceptionOrNull()!!))
+                        emit()
+                    }
+                }
             }
             "renderers.catalog" -> {
                 val force = params.optBoolean("force", false)
@@ -1211,10 +1275,37 @@ internal class LauncherController(private val context: Context) {
                     hasRuntime = { AssetBootstrap.anyRuntimeAvailable(context) },
                 )
             }
+            "store.steam.login",
+            "store.steam.qr",
+            "store.steam.guard",
+            "store.steam.reconnect",
+            "store.steam.probe",
+            "store.steam.verify",
+            "store.steam.logout",
             "store.gog.auth",
             "store.gog.login",
             "store.gog.logout" ->
                 stores.request(name.removePrefix("store."), params, cancelled, ::progress)
+            "store.steam.download" -> {
+                checkDownloadNetwork()
+                val args = JSONObject().put(
+                    "installedContent",
+                    if (gameStorage.packageRoot.isDirectory) installer.desktopContentForSteamDownload()?.absolutePath else null,
+                )
+                val archive = stores.downloadedArchive(
+                    stores.request("steam.download", args, cancelled, ::progress)
+                )
+                JSONObject().put("archive", archive.absolutePath)
+            }
+            "steam.import" -> {
+                val archive = pendingSteamArchive(params.getString("path"))
+                try {
+                    installer.importSteamDownload(archive, cancelled, ::progress)
+                } finally {
+                    archive.delete()
+                }
+                true
+            }
             "state", "refresh" -> {
                 if (app.com.tmlpocket.BuildConfig.DECK_POCKET && !gameRunning()) installer.discoverSteamGames(cancelled)
                 null
@@ -1257,6 +1348,18 @@ internal class LauncherController(private val context: Context) {
             "saves.manage" -> manageSaves(params)
             else -> error("Unknown launcher action: $name")
         }
+
+    private fun pendingSteamArchive(path: String): File {
+        val root = File(context.cacheDir, "store-downloads").canonicalFile
+        val archive = File(path).canonicalFile
+        require(
+            archive.parentFile == root &&
+                archive.name.startsWith("steam-") &&
+                archive.extension == "zip" &&
+                archive.isFile
+        ) { "Invalid downloaded Steam archive." }
+        return archive
+    }
 
     private data class StagedDownload(val path: File, val install: () -> Any)
     private val downloadInstallLock = java.util.concurrent.locks.ReentrantLock(true)
@@ -1340,12 +1443,30 @@ internal class LauncherController(private val context: Context) {
         val now = System.nanoTime()
         if (value in 0..99 && value != 90 && now - task.lastProgressNanos < 100_000_000) return
         task.lastProgressNanos = now
-        main.post {
-            if (!closed && downloads[task.id] === task && !task.cancelled) {
-                task.message = translateProgress(text)
-                task.progress = value
-                emit()
+        val translated = translateProgress(text)
+        val postDrain = synchronized(pendingProgressLock) {
+            pendingDownloadProgress[task.id] = Triple(task, translated, value)
+            if (pendingDownloadProgressPosted) false
+            else {
+                pendingDownloadProgressPosted = true
+                true
             }
+        }
+        if (postDrain) main.post {
+            val updates = synchronized(pendingProgressLock) {
+                pendingDownloadProgressPosted = false
+                pendingDownloadProgress.values.toList().also { pendingDownloadProgress.clear() }
+            }
+            if (closed) return@post
+            var updated = false
+            for ((target, message, progress) in updates) {
+                if (downloads[target.id] === target && !target.cancelled) {
+                    target.message = message
+                    target.progress = progress
+                    updated = true
+                }
+            }
+            if (updated) emit()
         }
     }
 
@@ -1660,6 +1781,7 @@ internal class LauncherController(private val context: Context) {
         worker.shutdownNow()
         workshopReadWorker.shutdownNow()
         detailsWorker.shutdownNow()
+        settingsWorker.shutdownNow()
         modUpdateWorker.shutdownNow()
         filesWorker.shutdownNow()
         rendererDownloadWorker.shutdownNow()
@@ -1673,6 +1795,7 @@ internal class LauncherController(private val context: Context) {
     ) {
         if (closed) return
         val startedAt = SystemClock.elapsedRealtime()
+        settings.invalidateReadCache()
         Log.i("tMLPocketLauncher", "Operation started: $name")
         operationBusy = true
         method = name
@@ -1917,16 +2040,33 @@ internal class LauncherController(private val context: Context) {
 
     private fun launchProgress(stage: String, text: String) {
         Log.i("tMLPocketLauncher", "Game launch stage: $stage")
-        main.post {
-            if (!closed) {
-                launchStage = stage
-                launchMessage = text
-                if (method == "launch.check") {
-                    message = text
-                    percent = -1
-                }
-                emit()
+        val postDrain = synchronized(pendingProgressLock) {
+            pendingLaunchStage = stage
+            pendingLaunchText = text
+            if (pendingLaunchPosted) false
+            else {
+                pendingLaunchPosted = true
+                true
             }
+        }
+        if (!postDrain) return
+        main.post {
+            val update = synchronized(pendingProgressLock) {
+                val next = pendingLaunchStage to pendingLaunchText
+                pendingLaunchStage = null
+                pendingLaunchText = null
+                pendingLaunchPosted = false
+                next
+            }
+            if (closed) return@post
+            val (nextStage, nextText) = update
+            launchStage = nextStage
+            launchMessage = nextText.orEmpty()
+            if (method == "launch.check") {
+                message = launchMessage
+                percent = -1
+            }
+            emit()
         }
     }
 
@@ -1936,13 +2076,29 @@ internal class LauncherController(private val context: Context) {
         if (value != 100 && !finalWorkshopBytes && now - lastProgressNanos < 100_000_000) return
         lastProgressNanos = now
         val translated = translateProgress(text)
-        main.post {
-            if (!closed) {
-                message = translated
-                if (method == "launch.check") launchMessage = translated
-                percent = value
-                emit()
+        val postDrain = synchronized(pendingProgressLock) {
+            pendingProgressText = translated
+            pendingProgressValue = value
+            if (pendingProgressPosted) false
+            else {
+                pendingProgressPosted = true
+                true
             }
+        }
+        if (!postDrain) return
+        main.post {
+            val (nextText, nextValue) = synchronized(pendingProgressLock) {
+                val next = pendingProgressText.orEmpty() to pendingProgressValue
+                pendingProgressText = null
+                pendingProgressValue = -1
+                pendingProgressPosted = false
+                next
+            }
+            if (closed) return@post
+            message = nextText
+            if (method == "launch.check") launchMessage = nextText
+            percent = nextValue
+            if (progressScalarSink?.invoke(nextText, nextValue, method) != true) emit()
         }
     }
 
@@ -2012,6 +2168,15 @@ internal class LauncherController(private val context: Context) {
         return !handedOff && concurrentLaunch == null && processes.none {
             it.processName == "${context.packageName}:game" || it.processName == "${context.packageName}:server"
         }
+    }
+
+    private fun cachedGameRunning(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (now - cachedSnapshotGameRunningAt < 250L) return cachedSnapshotGameRunning
+        val running = gameRunning()
+        cachedSnapshotGameRunning = running
+        cachedSnapshotGameRunningAt = now
+        return running
     }
 
     private fun gameRunning(): Boolean =

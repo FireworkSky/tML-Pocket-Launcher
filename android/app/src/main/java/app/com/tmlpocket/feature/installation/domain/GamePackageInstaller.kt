@@ -9,10 +9,13 @@ import org.json.JSONObject
 
 /** Serializes changes to installed versions and their shared package manifest. */
 internal class GamePackageInstaller(
-    filesDir: File, private val zipReader: PackageZipReader, private val steam: SteamGameLibrary? = null,
+    filesDir: File,
+    private val zipReader: PackageZipReader,
+    private val steam: SteamGameLibrary? = null,
+    private val scanner: PackageTreeScanner? = null,
 ) {
     private val paths = PackagePaths(filesDir)
-    private val inventory = PackageInventory(paths, steam)
+    private val inventory = PackageInventory(paths, steam, scanner)
     private val transactions = PackageTransactions(paths, inventory)
 
     fun discoverSteamGames(cancelled: () -> Boolean) = synchronized(installLock) {
@@ -33,7 +36,22 @@ internal class GamePackageInstaller(
         version: String? = null,
         cancelled: () -> Boolean = { false },
         progress: (String, Int) -> Unit = { _, _ -> },
-    ) = installPackage(kind, version, cancelled, progress) { staging ->
+    ) = importArchive(kind, archive, version, cancelled, progress, steamDownload = false)
+
+    internal fun importSteamDownload(
+        archive: File,
+        cancelled: () -> Boolean = { false },
+        progress: (String, Int) -> Unit = { _, _ -> },
+    ) = importArchive(PackageKind.TERRARIA_STEAM, archive, null, cancelled, progress, steamDownload = true)
+
+    private fun importArchive(
+        kind: PackageKind,
+        archive: File,
+        version: String?,
+        cancelled: () -> Boolean,
+        progress: (String, Int) -> Unit,
+        steamDownload: Boolean,
+    ) = installPackage(kind, version, cancelled, progress, steamDownload = steamDownload) { staging ->
         progress("Extracting package", 0)
         try {
             zipReader.extract(archive, staging, cancelled, progress)
@@ -62,7 +80,8 @@ internal class GamePackageInstaller(
         convert: (File) -> Unit,
     ) = installPackage(
         PackageKind.MOBILE_TERRARIA, version, cancelled, progress,
-        JSONObject().put("apk", fingerprint).put("targetTml", targetTml).put("packageName", packageName), populate = convert,
+        mobile = JSONObject().put("apk", fingerprint).put("targetTml", targetTml).put("packageName", packageName),
+        populate = convert,
     )
 
     private fun installPackage(
@@ -71,13 +90,17 @@ internal class GamePackageInstaller(
         cancelled: () -> Boolean,
         progress: (String, Int) -> Unit,
         mobile: JSONObject? = null,
+        steamDownload: Boolean = false,
         populate: (File) -> Unit,
     ) =
         synchronized(installLock) {
-            // Steam installations are registered only by SteamGameLibrary.discover.
             val source = when (requestedKind) {
                 PackageKind.TMODLOADER -> null
                 PackageKind.TERRARIA_GOG -> TerrariaSource.GOG
+                PackageKind.TERRARIA_STEAM -> {
+                    require(steamDownload) { "Steam game archives require verified launcher download." }
+                    TerrariaSource.STEAM
+                }
                 PackageKind.MOBILE_TERRARIA -> {
                     require(mobile != null)
                     TerrariaSource.ANDROID
@@ -100,7 +123,7 @@ internal class GamePackageInstaller(
                 populate(staging)
                 checkCancelled(cancelled)
                 progress("Validating package", 90)
-                val layout = validatePackage(kind, staging)
+                val layout = validatePackage(kind, staging, scanner = scanner)
                 val resolvedVersion =
                     version
                         ?.trim()
@@ -123,6 +146,7 @@ internal class GamePackageInstaller(
                         }
                     } else {
                         record.put("source", source.id)
+                        if (source == TerrariaSource.STEAM && steamDownload) record.put("steamAcquisition", "download")
                         if (mobile != null) {
                             record.put("mobile", mobile)
                             state.put("_mobilePackageName", mobile.getString("packageName"))

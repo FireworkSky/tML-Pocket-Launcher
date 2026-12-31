@@ -24,9 +24,35 @@ object EngineEffectsConfig {
     val TIERS = listOf("low", "mid", "high", "flagship", "ultra")
     val THERMAL_MODES = setOf("on", "light", "off")
 
+    private val FLAGSHIP_CHIPS = listOf(
+        Regex("adreno[^0-9]*(740|750|830|840)"),
+        Regex("immortalis[- ]*g(715|720|925)"),
+        Regex("mali[- ]*g925"),
+        Regex("xclipse[- ]*(940|950)"),
+        Regex("(sm8550|sm8650|sm8750|mt6985|mt6989|mt6991)"),
+        Regex("8\\s*(gen\\s*[234]|elite)|dimensity\\s*9[234]00"),
+    )
+    private val HIGH_CHIPS = listOf(
+        Regex("adreno[^0-9]*(650|660|720|725|730|732|735|825)"),
+        Regex("mali[- ]*g(610|615|710|715|720|78)"),
+        Regex("xclipse[- ]*920"),
+        Regex("(sm8250|sm8350|sm8450|sm8475|sm7475|sm7550|sm7675|sm8635|mt6895|mt6897|mt6983)"),
+        Regex("(snapdragon\\s*(865|870|888|8\\s*gen\\s*1|8s\\s*gen|7\\+\\s*gen)|dimensity\\s*(8[1234]00|9000)|tensor\\s*g[34])"),
+    )
+    private val LOW_CHIPS = listOf(
+        Regex("(powervr|rogue|img\\s*ge|mali[- ]*(g31|g52|g57|t[78]|400|450))"),
+        Regex("adreno[^0-9]*(5[0-4][0-9]|610|612|616|618)"),
+        Regex("(unisoc|sc98|ums9230|t606|t612|t616|t618|exynos\\s*850)"),
+        Regex("(helio\\s*(g25|g35|g36|g37|g70|g80|g85|g88|g91|p22|p35)|mt676[2589]|sm4250|sm4350|sm6115|sm6225)"),
+    )
+
     @Volatile
     var cachedGpuRenderer: String = ""
         private set
+    @Volatile
+    private var readCacheKey: String = ""
+    @Volatile
+    private var readCacheJson: String = ""
 
     @Volatile
     private var gpuProbed = false
@@ -120,40 +146,17 @@ object EngineEffectsConfig {
         if (!is64Bit || cpuCores <= 4 || totalRamMiB in 1..4608L) return "low"
 
         val id = "$soc $gpu".lowercase(Locale.ROOT)
-        val isFlagshipChip =
-            Regex("adreno[^0-9]*(740|750|830|840)").containsMatchIn(id) ||
-                Regex("immortalis[- ]*g(715|720|925)").containsMatchIn(id) ||
-                Regex("mali[- ]*g925").containsMatchIn(id) ||
-                Regex("xclipse[- ]*(940|950)").containsMatchIn(id) ||
-                Regex("(sm8550|sm8650|sm8750|mt6985|mt6989|mt6991)").containsMatchIn(id) ||
-                Regex("8\\s*(gen\\s*[234]|elite)|dimensity\\s*9[234]00").containsMatchIn(id)
-
-        if (isFlagshipChip) {
+        if (FLAGSHIP_CHIPS.any { it.containsMatchIn(id) }) {
             return when {
                 totalRamMiB >= 9728L -> "flagship"
                 totalRamMiB >= 6656L -> "high"
                 else -> "mid"
             }
         }
-
-        val isHighChip =
-            Regex("adreno[^0-9]*(650|660|720|725|730|732|735|825)").containsMatchIn(id) ||
-                Regex("mali[- ]*g(610|615|710|715|720|78)").containsMatchIn(id) ||
-                Regex("xclipse[- ]*920").containsMatchIn(id) ||
-                Regex("(sm8250|sm8350|sm8450|sm8475|sm7475|sm7550|sm7675|sm8635|mt6895|mt6897|mt6983)").containsMatchIn(id) ||
-                Regex("(snapdragon\\s*(865|870|888|8\\s*gen\\s*1|8s\\s*gen|7\\+\\s*gen)|dimensity\\s*(8[1234]00|9000)|tensor\\s*g[34])").containsMatchIn(id)
-
-        if (isHighChip) {
+        if (HIGH_CHIPS.any { it.containsMatchIn(id) }) {
             return if (totalRamMiB >= 6656L) "high" else "mid"
         }
-
-        val isLowChip =
-            Regex("(powervr|rogue|img\\s*ge|mali[- ]*(g31|g52|g57|t[78]|400|450))").containsMatchIn(id) ||
-                Regex("adreno[^0-9]*(5[0-4][0-9]|610|612|616|618)").containsMatchIn(id) ||
-                Regex("(unisoc|sc98|ums9230|t606|t612|t616|t618|exynos\\s*850)").containsMatchIn(id) ||
-                Regex("(helio\\s*(g25|g35|g36|g37|g70|g80|g85|g88|g91|p22|p35)|mt676[2589]|sm4250|sm4350|sm6115|sm6225)").containsMatchIn(id)
-
-        if (isLowChip) return "low"
+        if (LOW_CHIPS.any { it.containsMatchIn(id) }) return "low"
 
         return when {
             totalRamMiB >= 11264L -> "high"
@@ -402,19 +405,28 @@ object EngineEffectsConfig {
             }
 
     fun read(userDataDir: File, recommendedTier: String): JSONObject {
-        val fallback = preset(recommendedTier)
         val file = File(userDataDir, FILE_NAME)
+        val key = "${file.absolutePath}|$recommendedTier|${if (file.isFile) "${file.lastModified()}:${file.length()}" else "none"}"
+        if (key == readCacheKey && readCacheJson.isNotEmpty()) {
+            return runCatching { JSONObject(readCacheJson) }.getOrElse { JSONObject() }
+        }
+        val fallback = preset(recommendedTier)
         val raw = if (file.isFile) {
             runCatching { JSONObject(file.readText()) }.getOrNull()
         } else null
         val merged = normalize(raw, fallback)
-        return merged
+        merged
             .put("tier", detectTier(merged))
             .put("recommendedTier", recommendedTier)
             .put("exists", raw != null)
+        readCacheJson = merged.toString()
+        readCacheKey = key
+        return merged
     }
 
     fun save(userDataDir: File, patch: JSONObject, recommendedTier: String): JSONObject {
+        readCacheKey = ""
+        readCacheJson = ""
         val requestedTier = patch.optString("tier").trim().lowercase(Locale.ROOT)
         val base = if (requestedTier in TIERS) {
             preset(requestedTier)
@@ -432,6 +444,8 @@ object EngineEffectsConfig {
     fun ensureDefaultOnLaunch(userDataDir: File, recommendedTier: String) {
         val file = File(userDataDir, FILE_NAME)
         if (file.isFile && file.length() > 0L) return
+        readCacheKey = ""
+        readCacheJson = ""
         runCatching { writeAtomically(userDataDir, preset(recommendedTier)) }
     }
 

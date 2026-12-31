@@ -21,15 +21,23 @@ import org.json.JSONObject
 internal class TouchDrawings private constructor(val recipes: JSONObject, private val revision: String, private val cache: String) {
     companion object {
         @Volatile private var instance: TouchDrawings? = null
+        @Volatile private var peExtrasInstance: TouchDrawings? = null
+        private val themedInstances = java.util.concurrent.ConcurrentHashMap<String, TouchDrawings>()
 
         fun load(context: Context): TouchDrawings = instance ?: synchronized(this) {
             instance ?: read(context, "launcher/touch-drawings.json", "drawn-touch-v1").also { instance = it }
         }
 
-        fun peExtras(context: Context) = read(context, "mobile-controls/pe-extras.json", "pe-touch-v1")
+        fun peExtras(context: Context): TouchDrawings =
+            peExtrasInstance ?: synchronized(this) {
+                peExtrasInstance ?: read(context, "mobile-controls/pe-extras.json", "pe-touch-v1")
+                    .also { peExtrasInstance = it }
+            }
 
-        fun forSource(context: Context, source: String) = when (source) {
-            "calamity", "fargo" -> read(context, "launcher/$source-drawings.json", "$source-touch-v1")
+        fun forSource(context: Context, source: String): TouchDrawings = when (source) {
+            "calamity", "fargo" -> themedInstances.getOrPut(source) {
+                read(context, "launcher/$source-drawings.json", "$source-touch-v1")
+            }
             else -> load(context)
         }
 
@@ -37,7 +45,8 @@ internal class TouchDrawings private constructor(val recipes: JSONObject, privat
             context.assets.open(path).use { stream ->
                 val bytes = stream.readBytes()
                 val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-                TouchDrawings(JSONObject(bytes.toString(Charsets.UTF_8)), digest.take(12).joinToString("") { "%02x".format(it) }, cache)
+                    .joinToString("") { "%02x".format(it) }
+                TouchDrawings(JSONObject(bytes.toString(Charsets.UTF_8)), digest.take(24), cache)
             }
     }
 
@@ -85,12 +94,15 @@ internal class TouchDrawings private constructor(val recipes: JSONObject, privat
     fun prepareGame(context: Context): File {
         val root = File(context.cacheDir, "$cache/$revision")
         check(root.isDirectory || root.mkdirs())
+        val prepared = File(root, ".prepared")
+        if (prepared.isFile) return root
         for (name in recipes.keys()) {
             val destination = File(root, "$name.rawimg")
             val size = recipes.getJSONArray(name).getJSONArray(0)
             if (destination.length() == 12L + size.getInt(0) * size.getInt(1) * 4) continue
             writeRaw(name, destination)
         }
+        runCatching { prepared.writeText("1") }
         return root
     }
 

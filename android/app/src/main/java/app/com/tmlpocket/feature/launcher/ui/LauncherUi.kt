@@ -215,7 +215,7 @@ internal class LauncherUi(
                     startGuidedAndroidSetup(detected)
                 } else {
                     guidedSetupStage = GuidedSetupStage.ManualAssets
-                    if (compatible.isEmpty()) notify("No compatible Terraria PE detected. Launch the Steam client or use the GOG edition.")
+                    if (compatible.isEmpty()) notify("No compatible Terraria PE detected. Import from Steam or use the GOG edition.")
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

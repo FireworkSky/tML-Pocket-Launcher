@@ -57,6 +57,126 @@ fn btn_style(code: u8) -> PillStyle {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn draw_workshop_skeleton(
+    state: &UiState,
+    palette: &ThemePalette,
+    card: Rect,
+    radius: f32,
+    power: f32,
+    banner_h: f32,
+    foot_h: f32,
+    dp: f32,
+    shimmer: f32,
+    index: usize,
+    cols: usize,
+    list: &mut DrawList,
+) {
+    list.glass(glass_spec(
+        state,
+        palette,
+        card,
+        radius,
+        power,
+        0.85,
+        Rgba::TRANSPARENT,
+        0.0,
+    ));
+    let wave = if state.motion {
+        (shimmer * 1.8 + (index % cols.max(1)) as f32 * 0.42 + (index / cols.max(1)) as f32 * 0.3)
+            .sin()
+            * 0.5
+            + 0.5
+    } else {
+        0.5
+    };
+    let banner = palette.selected.with_alpha(if state.dark {
+        0.38 + 0.14 * wave
+    } else {
+        0.30 + 0.12 * wave
+    });
+    let block = palette.on_surface.with_alpha(if state.dark {
+        0.12 + 0.06 * wave
+    } else {
+        0.09 + 0.05 * wave
+    });
+    let bright = palette.on_surface.with_alpha(if state.dark {
+        0.18 + 0.08 * wave
+    } else {
+        0.13 + 0.06 * wave
+    });
+
+    // Banner block with badge, icon, title and subtitle placeholders.
+    let br = Rect::new(card.x, card.y, card.w, banner_h);
+    list.rect_rounded(br, radius, power, banner);
+    let bpad = 8.0 * dp;
+    list.rect_rounded(
+        Rect::new(br.x + bpad, br.y + bpad, 46.0 * dp, 19.0 * dp),
+        9.5 * dp,
+        2.0,
+        bright,
+    );
+    let badge_w = 54.0 * dp;
+    list.rect_rounded(
+        Rect::new(br.right() - bpad - badge_w, br.y + bpad, badge_w, 19.0 * dp),
+        9.5 * dp,
+        2.0,
+        bright,
+    );
+
+    let isz = 34.0 * dp;
+    let ir = Rect::new(br.x + bpad, br.bottom() - bpad - isz, isz, isz);
+    list.rect_bordered(
+        ir,
+        8.0 * dp,
+        2.0,
+        Rgba::from_rgb_hex(0x111827, 0.9),
+        Rgba::WHITE.with_alpha(0.25),
+        1.0 * dp,
+    );
+    list.rect_rounded(ir.inset(7.0 * dp, 7.0 * dp), 4.0 * dp, 2.0, bright);
+    let tx = ir.right() + 8.0 * dp;
+    let tw = (br.right() - bpad - tx).max(60.0 * dp);
+    list.rect_rounded(
+        Rect::new(tx, ir.y + 4.0 * dp, (tw * 0.62).max(40.0 * dp), 10.0 * dp),
+        5.0 * dp,
+        2.0,
+        bright,
+    );
+    list.rect_rounded(
+        Rect::new(tx, ir.y + 21.0 * dp, (tw * 0.42).max(28.0 * dp), 7.0 * dp),
+        3.5 * dp,
+        2.0,
+        block,
+    );
+
+    // Footer meta line and install pill placeholders.
+    let fy = br.bottom();
+    list.rect_rounded(
+        Rect::new(
+            card.x + 10.0 * dp,
+            fy + (foot_h - 10.0 * dp) * 0.5,
+            (card.w * 0.30).clamp(44.0 * dp, 110.0 * dp),
+            10.0 * dp,
+        ),
+        5.0 * dp,
+        2.0,
+        block,
+    );
+    let bw = (card.w * 0.26).clamp(68.0 * dp, 96.0 * dp);
+    list.rect_rounded(
+        Rect::new(
+            card.right() - 8.0 * dp - bw,
+            fy + (foot_h - 30.0 * dp) * 0.5,
+            bw,
+            30.0 * dp,
+        ),
+        15.0 * dp,
+        2.0,
+        bright,
+    );
+}
+
 // ---------------------------------------------------------------------------
 // 1. Steam Workshop Browser (Mods + Resource Packs / Worlds)
 // ---------------------------------------------------------------------------
@@ -420,33 +540,44 @@ pub fn build_workshop(
         y = max_b + 12.0 * dp;
     }
 
-    // Status / Error / Load More / Empty State
+    // Loading skeleton grid for initial and paginated Workshop requests.
     if ws.loading {
-        let lr = Rect::new(body_rect.x, y, body_rect.w, 44.0 * dp);
-        list.glass(glass_spec(
-            state,
-            palette,
-            lr,
-            card_r,
-            power,
-            0.85,
-            Rgba::TRANSPARENT,
-            0.0,
-        ));
-        list.text(
-            atlas,
-            &ws.s_loading,
-            lr.x + 14.0 * dp,
-            lr.y + 13.0 * dp,
-            12.5 * dp,
-            false,
-            lr.w - 28.0 * dp,
-            1,
-            0,
-            palette.primary,
-        );
-        y += 52.0 * dp;
-    } else if !ws.error.is_empty() {
+        let rows = if ws.items.is_empty() { 2 } else { 1 };
+        let count = cols * rows;
+        let mut max_b = y;
+        for i in 0..count {
+            let col = i % cols;
+            let row = i / cols;
+            let cr = Rect::new(
+                body_rect.x + col as f32 * (cw + gap),
+                y + row as f32 * (card_h + gap),
+                cw,
+                card_h,
+            );
+            max_b = max_b.max(cr.bottom());
+            if !is_visible_y(cr.y, cr.h, body_rect, dp) {
+                continue;
+            }
+            draw_workshop_skeleton(
+                state,
+                palette,
+                cr,
+                card_r,
+                power,
+                banner_h,
+                foot_h,
+                dp,
+                ctrl.ui_time,
+                i,
+                cols,
+                list,
+            );
+        }
+        y = max_b + 12.0 * dp;
+    }
+
+    // Status / Error / Load More / Empty State
+    if !ws.loading && !ws.error.is_empty() {
         let er = Rect::new(body_rect.x, y, body_rect.w, 60.0 * dp);
         list.glass(glass_spec(
             state,
@@ -487,7 +618,7 @@ pub fn build_workshop(
             palette.error,
         );
         y += 68.0 * dp;
-    } else if ws.has_more {
+    } else if !ws.loading && ws.has_more {
         let mw = measure_pill_w(atlas, &ws.s_load_more, 12.5 * dp, false, dp).max(120.0 * dp);
         let mr = Rect::new(body_rect.x + (body_rect.w - mw) * 0.5, y, mw, 38.0 * dp);
         let p = ctrl.push_hit(6091, mr, "workshop.more", true);
@@ -505,7 +636,7 @@ pub fn build_workshop(
             list,
         );
         y += 48.0 * dp;
-    } else if ws.items.is_empty() {
+    } else if !ws.loading && ws.items.is_empty() {
         let er = Rect::new(body_rect.x, y, body_rect.w, 174.0 * dp);
         draw_empty_state(
             state,
