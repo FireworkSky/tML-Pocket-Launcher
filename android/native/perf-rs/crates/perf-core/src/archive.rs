@@ -403,7 +403,7 @@ fn read_centrals(
         if uncompressed > limits.max_file_bytes || compressed > limits.max_file_bytes {
             return Err("ZIP entry has an invalid size".to_string());
         }
-        if directory && (uncompressed != 0 || compressed != 0) {
+        if directory && uncompressed != 0 {
             return Err("A directory entry in the ZIP contains file data".to_string());
         }
         if local_offset > file_len {
@@ -433,6 +433,7 @@ fn validate_conflicts(entries: &[CentralEntry], limits: &ZipLimits) -> Result<u6
     let mut total = 0u64;
     let mut explicit = std::collections::HashSet::new();
     let mut types: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
+    let mut spellings: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     for entry in entries {
         total = total
             .checked_add(entry.uncompressed)
@@ -454,6 +455,11 @@ fn validate_conflicts(entries: &[CentralEntry], limits: &ZipLimits) -> Result<u6
             };
             let directory = index < parts.len() - 1 || entry.directory;
             let path_key = path.to_lowercase();
+            if let Some(previous) = spellings.insert(path_key.clone(), path.clone()) {
+                if previous != path {
+                    return Err(format!("ZIP contains conflicting case: {path}"));
+                }
+            }
             if let Some(previous) = types.insert(path_key, directory) {
                 if previous != directory {
                     return Err(format!("File and directory paths conflict in ZIP: {path}"));
@@ -2161,6 +2167,79 @@ mod tests {
         )
         .is_err());
         assert!(!bad_output.join("Players/a.plr").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(any(target_os = "android", feature = "host-zlib"))]
+    #[test]
+    fn accepts_deflated_empty_directory_entries() {
+        let root = temp_dir("deflated-dir");
+        let archive = root.join("dir.zip");
+        // Raw deflate of zero bytes is 0x03 0x00 (method 8, compressed=2, uncompressed=0, crc=0).
+        let name = b"Players/";
+        let mut data = Vec::new();
+        data.extend_from_slice(&LOCAL_SIGNATURE);
+        data.extend_from_slice(&20u16.to_le_bytes());
+        data.extend_from_slice(&UTF8_FLAG.to_le_bytes());
+        data.extend_from_slice(&8u16.to_le_bytes());
+        data.extend_from_slice(&[0u8; 4]);
+        data.extend_from_slice(&0u32.to_le_bytes());
+        data.extend_from_slice(&2u32.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+        data.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        data.extend_from_slice(&0u16.to_le_bytes());
+        data.extend_from_slice(name);
+        data.extend_from_slice(&[0x03, 0x00]);
+        let cd_offset = data.len() as u32;
+        data.extend_from_slice(&CENTRAL_SIGNATURE);
+        data.extend_from_slice(&0x0314u16.to_le_bytes());
+        data.extend_from_slice(&20u16.to_le_bytes());
+        data.extend_from_slice(&UTF8_FLAG.to_le_bytes());
+        data.extend_from_slice(&8u16.to_le_bytes());
+        data.extend_from_slice(&0u16.to_le_bytes());
+        data.extend_from_slice(&0u16.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+        data.extend_from_slice(&2u32.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+        data.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        data.extend_from_slice(&0u16.to_le_bytes());
+        data.extend_from_slice(&0u16.to_le_bytes());
+        data.extend_from_slice(&0u16.to_le_bytes());
+        data.extend_from_slice(&0u16.to_le_bytes());
+        data.extend_from_slice(&0x41ed0000u32.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+        data.extend_from_slice(name);
+        let cd_size = data.len() as u32 - cd_offset;
+        data.extend_from_slice(&EOCD_SIGNATURE);
+        data.extend_from_slice(&0u16.to_le_bytes());
+        data.extend_from_slice(&0u16.to_le_bytes());
+        data.extend_from_slice(&1u16.to_le_bytes());
+        data.extend_from_slice(&1u16.to_le_bytes());
+        data.extend_from_slice(&cd_size.to_le_bytes());
+        data.extend_from_slice(&cd_offset.to_le_bytes());
+        data.extend_from_slice(&0u16.to_le_bytes());
+        fs::write(&archive, &data).unwrap();
+        let limits = ZipLimits::default();
+        let listed = list_entries(&archive, &limits).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert!(listed[0].directory);
+        assert_eq!(listed[0].compressed, 2);
+        let out = root.join("out");
+        let mut progress = |_: &str, _: usize, _: usize| Ok(true);
+        assert!(matches!(
+            extract_archive(
+                &archive,
+                Some(&out),
+                None,
+                false,
+                false,
+                &limits,
+                &mut progress
+            )
+            .unwrap(),
+            ExtractOutcome::Completed(_)
+        ));
+        assert!(out.join("Players").is_dir());
         fs::remove_dir_all(root).unwrap();
     }
 

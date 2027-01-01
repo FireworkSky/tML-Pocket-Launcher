@@ -348,6 +348,7 @@ internal object JvmArchiveZip : ArchiveZipBackend {
         }
         val explicit = HashSet<String>()
         val types = HashMap<String, Boolean>()
+        val spellings = HashMap<String, String>()
         var total = 0L
         val result = ArrayList<ArchiveZipEntry>(entries.size)
         for (entry in entries) {
@@ -363,6 +364,10 @@ internal object JvmArchiveZip : ArchiveZipBackend {
                 parent = if (parent.isEmpty()) part else "$parent/$part"
                 val componentKey = parent.lowercase(Locale.ROOT)
                 val componentDirectory = index < parts.lastIndex || directory
+                val oldSpelling = spellings.putIfAbsent(componentKey, parent)
+                if (oldSpelling != null && oldSpelling != parent) {
+                    throw IOException("ZIP contains conflicting case: $parent")
+                }
                 val previous = types.putIfAbsent(componentKey, componentDirectory)
                 if (previous != null && previous != componentDirectory) {
                     throw IOException("File and directory paths conflict in ZIP: $parent")
