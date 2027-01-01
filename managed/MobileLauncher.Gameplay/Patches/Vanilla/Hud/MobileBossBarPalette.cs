@@ -113,7 +113,7 @@ internal sealed class MobileBossBarPalette : IDisposable
 		}
 	}
 
-	// MobileUiTextures.bossBar writes six 58px rows. Check its fill and shield
+	// ui_textures.rs boss_bar writes six 58px rows. Check its fill and shield
 	// colors before changing anything, even when the source is a converted install.
 	internal static bool Prepare(Span<Color> pixels, bool compact)
 	{

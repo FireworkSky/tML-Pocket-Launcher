@@ -64,7 +64,20 @@ class LauncherSettings(private val context: Context) {
         return storage.edit().putBoolean(key, true).commit()
     }
 
-    fun read(): JSONObject =
+    private val readCacheLock = Any()
+    @Volatile private var cachedReadJson: String? = null
+
+    fun invalidateReadCache() {
+        synchronized(readCacheLock) { cachedReadJson = null }
+    }
+
+    fun read(): JSONObject {
+        val cached = synchronized(readCacheLock) { cachedReadJson }
+            ?: readFresh().toString().also { synchronized(readCacheLock) { cachedReadJson = it } }
+        return runCatching { JSONObject(cached) }.getOrDefault(JSONObject())
+    }
+
+    private fun readFresh(): JSONObject =
         runCatching { JSONObject(storage.getString("preferences", "{}") ?: "{}") }
             .getOrDefault(JSONObject())
             .also { result ->
@@ -87,15 +100,16 @@ class LauncherSettings(private val context: Context) {
                 result.remove("decoupledWorldScale")
                 result.remove("dynamicResolutionScale")
                 result.remove("controlTextureSource")
-                val preferences = runCatching { GameStorage(context).instances().preferences(withControlTextureSource = true) }.getOrNull()
+                val instances = runCatching { GameStorage(context).instances() }.getOrNull()
+                val preferences = instances?.let { runCatching { it.preferences(withControlTextureSource = true) }.getOrNull() }
                 if (preferences != null) {
                     for (key in INSTANCE_FIELDS) if (preferences.has(key)) result.put(key, preferences.get(key))
                 }
                 // Clear legacy mirrored fastModLoad (skip-eager-JIT); no UI toggle exists for it.
                 result.put("fastModLoad", false)
-                val savedSize = runCatching {
-                    readGameResolution(GameInstances.renderResolutionFile(GameStorage(context).instances().userData()))
-                }.getOrNull()
+                val savedSize = instances?.let { runCatching {
+                    readGameResolution(GameInstances.renderResolutionFile(it.userData()))
+                }.getOrNull() }
                 if (savedSize != null) {
                     val fixed = savedSize == (2400 to 1080)
                     result.put("fixed1080p", fixed)
@@ -162,16 +176,16 @@ class LauncherSettings(private val context: Context) {
                 "themeStyle" -> require(value in listOf("default", "tml", "liquid"))
                 "liquidVariant" -> require(value in listOf("regular", "clear"))
                 "liquidLensing" -> require(value is Boolean)
-                "liquidTint" -> require(value is String && (value.isEmpty() || Regex("^#[0-9a-fA-F]{6}$").matches(value)))
+                "liquidTint" -> require(value is String && (value.isEmpty() || HEX_COLOR.matches(value)))
                 "glassFlowSpeed" -> require(value is Int && value in 0..200)
                 "glassFlowFade" -> require(value is Int && value in 0..100)
                 "glassFlowColor0", "glassFlowColor1", "glassFlowColor2", "glassFlowColor3" ->
-                    require(value is String && (value.isEmpty() || value.matches(Regex("^#[a-fA-F0-9]{6}$"))))
+                    require(value is String && (value.isEmpty() || HEX_COLOR.matches(value)))
                 "liquidBlur" -> require(value is Int && value in 0..32)
                 "liquidHighlight", "liquidTransparency", "liquidRefraction", "liquidDispersion" -> require(value is Int && value in 0..100)
                 "orientation" -> require(value in listOf("landscape", "portrait"))
                 "launcherFont" -> require(value in listOf("system", "sans", "serif", "mono", "cursive", "custom"))
-                "loadingBarColor", "loadingBarColorEnd" -> require(value is String && (value.isEmpty() || Regex("^#[0-9a-fA-F]{6}$").matches(value)))
+                "loadingBarColor", "loadingBarColorEnd" -> require(value is String && (value.isEmpty() || HEX_COLOR.matches(value)))
                 "loadingOrbitStyle" -> require(value in listOf("classic", "ophanim2", "ophanim3", "off"))
                 "loadingOrbitSpeed" -> require(value in listOf("slow", "normal", "fast"))
                 "worldUpscaleFilter" -> require(value in listOf("smooth", "crisp", "cas"))
@@ -225,8 +239,7 @@ class LauncherSettings(private val context: Context) {
                 )
                 "background" -> require(value in listOf("none", "diy", "custom", "video"))
                 "launcherIcon" -> require(value in listOf(LauncherAppIcon.CLASSIC, LauncherAppIcon.PREVIEW))
-                "backgroundTint" ->
-                    require(value is String && Regex("^#[0-9a-fA-F]{6}$").matches(value))
+                "backgroundTint" -> require(value is String && HEX_COLOR.matches(value))
                 "quickTools" ->
                     require(
                         value is JSONArray &&
@@ -292,7 +305,10 @@ class LauncherSettings(private val context: Context) {
         }
         if (patch.has("controlTextureSource")) {
             GameStorage(context).instances().saveControlTextureSource(result.getString("controlTextureSource"))
-            if (patch.length() == 1) return result
+            if (patch.length() == 1) {
+                invalidateReadCache()
+                return result
+            }
         }
         if (INSTANCE_FIELDS.any { it != "controlTextureSource" && patch.has(it) }) {
             val instances = GameStorage(context).instances()
@@ -321,10 +337,13 @@ class LauncherSettings(private val context: Context) {
         for (key in patch.keys()) if (key !in INSTANCE_FIELDS) global.put(key, result.get(key))
         if (resolutionTouched) RESOLUTION_FIELDS.forEach { global.remove(it) }
         storage.edit().putString("preferences", global.toString()).commit()
+        invalidateReadCache()
         return result
     }
 
     companion object {
+        private val HEX_COLOR = Regex("^#[0-9a-fA-F]{6}$")
+
         internal fun readGameResolution(file: File): Pair<Int, Int>? {
             if (!Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS) || file.length() !in 1L..32L) return null
             val parts = file.readText().trim().split('x')

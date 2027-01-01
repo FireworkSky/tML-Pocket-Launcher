@@ -17,8 +17,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 
-internal const val LAUNCH_STEAM_CLIENT = "Launch Steam client"
-
 /** Only a live request can launch an instance. Even a recreated launcher can rescan finished downloads. */
 internal class DeckLauncher(private val activity: ComponentActivity, private val refreshLibrary: () -> Unit) {
     private class Pending(val ui: LauncherUi, val instance: String, val retry: Boolean)

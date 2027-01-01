@@ -9,6 +9,10 @@ internal class StoreRepository(private val context: Context) {
     private val restoreLock = Any()
     @Volatile private var attemptedRestore = false
 
+    fun onResume() {
+        if (attemptedRestore) StoreRuntime.request(context, "steam.resume")
+    }
+
     fun request(
         method: String,
         params: JSONObject,
@@ -18,13 +22,16 @@ internal class StoreRepository(private val context: Context) {
         // A guest opening Home should not have to start the managed store runtime.
         if (method == "profiles" && !attemptedRestore && !credentials.hasSavedAccount()) {
             return JSONObject().apply {
-                put("gog", JSONObject().put("phase", "signedOut"))
+                for (platform in listOf("steam", "gog")) put(platform, JSONObject().put("phase", "signedOut"))
             }
         }
-        if (method == "status" || method == "profiles") {
+        if ((method == "status" || method == "profiles") && !attemptedRestore) {
             synchronized(restoreLock) {
                 if (!attemptedRestore) {
                     attemptedRestore = true
+                    credentials.read("steam")?.let {
+                        runCatching { sanitize(StoreRuntime.request(context, "steam.login", it)) }
+                    }
                     credentials.read("gog")?.let {
                         runCatching { sanitize(StoreRuntime.request(context, "gog.restore", it)) }
                     }
@@ -32,15 +39,19 @@ internal class StoreRepository(private val context: Context) {
             }
         }
         val result = StoreRuntime.request(context, method, params, cancelled, progress)
-        if (method == "gog.logout") credentials.clear("gog")
+        if (method.endsWith("logout")) credentials.clear(method.substringBefore('.'))
         return sanitize(result)
     }
 
     private fun sanitize(value: Any): Any {
         if (value is JSONObject) {
-            value.optJSONObject("gog")?.let {
-                it.optJSONObject("credentials")?.let { token -> credentials.save("gog", token) }
-                it.remove("credentials")
+            for (platform in listOf("steam", "gog")) {
+                value.optJSONObject(platform)?.let {
+                    it.optJSONObject("credentials")?.let { token ->
+                        credentials.save(platform, token)
+                    }
+                    it.remove("credentials")
+                }
             }
             // A direct GOG login response also contains a private refresh token.
             value.optJSONObject("credentials")?.let { credentials.save("gog", it) }

@@ -3,11 +3,11 @@ package app.com.tmlpocket.feature.installation.platform
 import app.com.tmlpocket.feature.installation.domain.TerrariaSource
 import app.com.tmlpocket.feature.installation.domain.TmlVersionCatalog
 import app.com.tmlpocket.feature.installation.domain.deleteTree
-import app.com.tmlpocket.feature.mods.ModRepository
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -80,7 +80,7 @@ internal class GameInstances(private val root: File) {
         }
         if (cancelled()) throw CancellationException("Operation canceled.")
         deleteTree(backups)
-        ModRepository.write(catalog, JSONObject().put("active", DEFAULT).put("entries", retained).toString(2))
+        writeAtomically(catalog, JSONObject().put("active", DEFAULT).put("entries", retained).toString(2))
     }
 
     private fun clearInstanceSettings(data: Path) {
@@ -184,7 +184,7 @@ internal class GameInstances(private val root: File) {
         versionId?.let { TmlVersionCatalog.checkId(it); value.put("versionId", it) }
         ensureModsDirectory(value.getString("id"))
         state.getJSONArray("entries").put(value)
-        ModRepository.write(catalog, state.toString(2))
+        writeAtomically(catalog, state.toString(2))
         return value
     }
 
@@ -192,13 +192,13 @@ internal class GameInstances(private val root: File) {
         val state = read()
         require(!entry(state, id).optBoolean("archived")) { "Restore the archived instance first." }
         state.put("active", id)
-        ModRepository.write(catalog, state.toString(2))
+        writeAtomically(catalog, state.toString(2))
     }
 
     fun rename(id: String, name: String) {
         val state = read()
         entry(state, id).put("name", validName(name))
-        ModRepository.write(catalog, state.toString(2))
+        writeAtomically(catalog, state.toString(2))
     }
 
     fun archive(id: String, archived: Boolean) {
@@ -208,7 +208,7 @@ internal class GameInstances(private val root: File) {
         require(!item.optBoolean("deleting")) { "Resume deleting this instance." }
         item.put("archived", archived)
         if (archived && state.getString("active") == id) state.put("active", DEFAULT)
-        ModRepository.write(catalog, state.toString(2))
+        writeAtomically(catalog, state.toString(2))
     }
 
     fun delete(id: String) {
@@ -222,20 +222,20 @@ internal class GameInstances(private val root: File) {
         // Persist the fallback first. A failed or interrupted cleanup can be retried from the list.
         item.put("deleting", true).put("archived", true)
         if (state.getString("active") == id) state.put("active", DEFAULT)
-        ModRepository.write(catalog, state.toString(2))
+        writeAtomically(catalog, state.toString(2))
         deleteTree(instance)
         deleteTree(File(backups, id))
         val latest = read()
         val entries = latest.getJSONArray("entries")
         entries.remove((0 until entries.length()).first { entries.getJSONObject(it).getString("id") == id })
-        ModRepository.write(catalog, latest.toString(2))
+        writeAtomically(catalog, latest.toString(2))
     }
 
     fun setVersion(id: String?) {
         id?.let(TmlVersionCatalog::checkId)
         val state = read()
         entry(state, state.getString("active")).put("versionId", id)
-        ModRepository.write(catalog, state.toString(2))
+        writeAtomically(catalog, state.toString(2))
     }
 
     fun preferences(withControlTextureSource: Boolean = false): JSONObject {
@@ -247,7 +247,7 @@ internal class GameInstances(private val root: File) {
 
     fun saveControlTextureSource(source: String) {
         require(source in CONTROL_TEXTURE_SOURCES)
-        ModRepository.write(controlTextureSourceFile(userData()), source)
+        writeAtomically(controlTextureSourceFile(userData()), source)
     }
 
     fun savedControlTextureSource(): String? = savedControlTextureSource(activeEntry())
@@ -268,14 +268,14 @@ internal class GameInstances(private val root: File) {
         val file = controlTextureSourceFile(directory(item.getString("id")))
         readControlTextureSource(file)?.let { return it }
         val source = legacyTextureSource(item) ?: defaultControlTextureSource(edition)
-        ModRepository.write(file, source)
+        writeAtomically(file, source)
         return source
     }
 
     fun savePreferences(value: JSONObject) {
         val state = read()
         entry(state, state.getString("active")).put("preferences", value)
-        ModRepository.write(catalog, state.toString(2))
+        writeAtomically(catalog, state.toString(2))
     }
 
     private fun validName(name: String): String = name.trim().also {
@@ -284,6 +284,25 @@ internal class GameInstances(private val root: File) {
 
     private fun checkId(id: String) {
         require(id == DEFAULT || runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)) { "Invalid instance ID." }
+    }
+
+    private fun writeAtomically(file: File, contents: String) {
+        check(file.parentFile?.isDirectory == true || file.parentFile?.mkdirs() == true)
+        val temp = File.createTempFile(".launcher-", ".json", file.parentFile)
+        try {
+            temp.outputStream().use { stream ->
+                stream.write(contents.toByteArray(Charsets.UTF_8))
+                stream.fd.sync()
+            }
+            Files.move(
+                temp.toPath(),
+                file.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        } finally {
+            temp.delete()
+        }
     }
 
     companion object {

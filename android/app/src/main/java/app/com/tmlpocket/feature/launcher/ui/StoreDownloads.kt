@@ -52,6 +52,8 @@ private val methods =
     setOf("download", "store.gog.download", "workshop.download")
 private val statuses = setOf("queued", "running", "paused", "cancelled", "failed", "completed")
 private const val TASK_HISTORY_LIMIT = 200
+private val DOWNLOAD_ID = Regex("(?:gitee-)?[0-9]{1,19}")
+private val WORKSHOP_ID = Regex("[0-9]{1,20}")
 
 internal class StoreDownloads(
     private val prefs: SharedPreferences,
@@ -64,6 +66,14 @@ internal class StoreDownloads(
     val cancelling = mutableStateMapOf<Long, Boolean>()
     var simultaneousDownloads by mutableIntStateOf(prefs.getInt("simultaneousDownloads", 3).coerceIn(1, 5))
         private set
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var deferredSavePending = false
+    private val deferredSave = Runnable {
+        if (deferredSavePending) {
+            deferredSavePending = false
+            save()
+        }
+    }
 
     fun changeDownloadLimit(count: Int) {
         require(count in 1..5)
@@ -101,11 +111,11 @@ internal class StoreDownloads(
             return null
         val validArgs =
             when (method) {
-                "download" -> Regex("(?:gitee-)?[0-9]{1,19}").matches(args.optString("id"))
+                "download" -> DOWNLOAD_ID.matches(args.optString("id"))
                 "store.gog.download" -> args.optString("id").isNotEmpty()
                 "workshop.download" ->
                     args.optInt("appId") in listOf(1281930, 105600) &&
-                        (Regex("[0-9]{1,20}").matches(args.optString("id")) ||
+                        (WORKSHOP_ID.matches(args.optString("id")) ||
                             args.optString("expectedMod").isNotBlank())
                 else -> true
             }
@@ -153,6 +163,8 @@ internal class StoreDownloads(
     }
 
     private fun save(importedLegacy: Boolean = false) {
+        mainHandler.removeCallbacks(deferredSave)
+        deferredSavePending = false
         trimHistory()
         val editor = prefs.edit().putString("tasks", JSONArray(tasks.map(StoreTask::save)).toString())
         if (importedLegacy) editor.putBoolean("legacyImported", true)
@@ -160,11 +172,17 @@ internal class StoreDownloads(
         session.updateTransfers()
     }
 
-    private fun replace(task: StoreTask) {
+    private fun saveSoon() {
+        if (deferredSavePending) return
+        deferredSavePending = true
+        mainHandler.postDelayed(deferredSave, 350L)
+    }
+
+    private fun replace(task: StoreTask, deferSave: Boolean = false) {
         val index = tasks.indexOfFirst { it.id == task.id }
         if (index >= 0) {
             tasks[index] = task
-            save()
+            if (deferSave) saveSoon() else save()
         }
     }
 
@@ -317,7 +335,7 @@ internal class StoreDownloads(
                     val current = tasks.firstOrNull { it.id == task.id } ?: return@collect
                     val percent = live.optInt("progress")
                     if (current.status == "running" && current.savedProgress != percent)
-                        replace(current.copy(savedProgress = percent))
+                        replace(current.copy(savedProgress = percent), deferSave = true)
                 }
             }
         } else null

@@ -154,7 +154,7 @@ set_target_properties(tml_converter_rs PROPERTIES IMPORTED_LOCATION "${TML_CONVE
 add_dependencies(tml_converter_rs tml_converter_rs_build)
 
 add_library(terraria_converter SHARED
-    fsb5.c jni.cpp
+    fsb5.c jni.cpp image_decode_jni.cpp
     "${mobile_lz4_SOURCE_DIR}/lib/lz4.c"
 )
 add_dependencies(terraria_converter tml_converter_rs_build)

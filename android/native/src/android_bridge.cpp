@@ -5,6 +5,7 @@
 #include <cstdlib>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstring>
 #include <deque>
@@ -16,6 +17,9 @@
 #include "adpf_manager.hpp"
 #include "jni_entry.hpp"
 #include "swappy_manager.hpp"
+
+extern "C" int rs_perf_memory_recent_rss_kib();
+extern "C" int rs_perf_memory_read_rss_now_kib();
 
 namespace {
 
@@ -43,10 +47,8 @@ struct BridgeMethods {
     jmethodID show_toast = nullptr;
     jmethodID set_startup_status = nullptr;
     jmethodID set_discord_presence = nullptr;
-    jmethodID report_frame_rate = nullptr;
     jmethodID set_game_state = nullptr;
     jmethodID report_java_hint_work_duration = nullptr;
-    jmethodID recent_process_pss_kib = nullptr;
     jmethodID hide_startup_status = nullptr;
     jmethodID notify_user_exit = nullptr;
     jmethodID has_permission = nullptr;
@@ -55,17 +57,30 @@ struct BridgeMethods {
     jmethodID open_control_properties = nullptr;
     jmethodID open_control_name = nullptr;
     jmethodID close_control_name = nullptr;
+    jmethodID start_dedicated_server = nullptr;
+    jmethodID pick_inventory_png = nullptr;
 };
 
-std::mutex g_bridge_mutex;
+// AndroidBridge is loaded by the application PathClassLoader for the life of the process.
+// Its global jclass reference and method IDs are resolved once and kept for process lifetime;
+// split mutexes prevent activity lifecycle, editor commands, and input events from contending.
+std::mutex g_class_init_mutex;
+std::mutex g_activity_mutex;
 jobject g_activity = nullptr;
-jclass g_bridge_class = nullptr;
+std::atomic<jclass> g_bridge_class{nullptr};
 BridgeMethods g_bridge_methods{};
-std::deque<QueuedAndroidEvent> g_queued_events;
+std::atomic<bool> g_activity_present{false};
+
+std::mutex g_event_mutex;
+std::array<QueuedAndroidEvent, kMaxEvents> g_event_ring{};
+std::size_t g_event_head = 0;
+std::size_t g_event_size = 0;
 std::atomic<std::size_t> g_queued_event_count{0};
+
 // Only game-thread polling removes commands. Activity destruction discards pending gestures.
 constexpr std::size_t kMaxEditorCommands = 128;
 constexpr int kMaxEditorCommandBytes = 4095;
+std::mutex g_editor_mutex;
 std::deque<std::string> g_editor_commands;
 std::atomic<std::size_t> g_editor_command_count{0};
 // World-scoped state published by the managed game thread, not Activity state.
@@ -97,32 +112,20 @@ jmethodID resolve_static_method(JNIEnv* env, jclass cls, const char* name, const
     return method;
 }
 
-jclass acquire_bridge_call(
+jmethodID lookup_method(
     JNIEnv* env,
     jmethodID BridgeMethods::*cached_member,
     const char* name,
-    const char* signature,
-    jmethodID* out_method) {
-    jclass local_class = nullptr;
-    jmethodID method = nullptr;
-    {
-        std::lock_guard lock(g_bridge_mutex);
-        if (g_bridge_class == nullptr) return nullptr;
-        local_class = static_cast<jclass>(env->NewLocalRef(g_bridge_class));
-        if (cached_member != nullptr) {
-            method = g_bridge_methods.*cached_member;
-        }
+    const char* signature) {
+    jclass cls = g_bridge_class.load(std::memory_order_acquire);
+    if (cls == nullptr) return nullptr;
+    if (cached_member != nullptr) {
+        jmethodID method = g_bridge_methods.*cached_member;
+        if (method != nullptr) return method;
     }
-    if (local_class == nullptr) return nullptr;
-    if (method == nullptr) {
-        method = resolve_static_method(env, local_class, name, signature);
-        if (method == nullptr) {
-            env->DeleteLocalRef(local_class);
-            return nullptr;
-        }
-    }
-    *out_method = method;
-    return local_class;
+    // Cold fallback only (e.g. method ID was not resolved at registration time). Never mutate
+    // shared state here so hot-path readers stay lock-free.
+    return resolve_static_method(env, cls, name, signature);
 }
 
 int call_int(
@@ -131,12 +134,12 @@ int call_int(
     const char* name,
     const char* signature,
     jvalue* arguments) {
-    jmethodID method = nullptr;
-    jclass bridge_class = acquire_bridge_call(env, cached_member, name, signature, &method);
+    jclass bridge_class = g_bridge_class.load(std::memory_order_acquire);
     if (bridge_class == nullptr) return -1;
+    jmethodID method = lookup_method(env, cached_member, name, signature);
+    if (method == nullptr) return -1;
 
     const jint result = env->CallStaticIntMethodA(bridge_class, method, arguments);
-    env->DeleteLocalRef(bridge_class);
     if (env->ExceptionCheck()) {
         clear_exception(env);
         return -1;
@@ -150,12 +153,12 @@ std::int64_t call_long(
     const char* name,
     const char* signature,
     jvalue* arguments) {
-    jmethodID method = nullptr;
-    jclass bridge_class = acquire_bridge_call(env, cached_member, name, signature, &method);
+    jclass bridge_class = g_bridge_class.load(std::memory_order_acquire);
     if (bridge_class == nullptr) return 0;
+    jmethodID method = lookup_method(env, cached_member, name, signature);
+    if (method == nullptr) return 0;
 
     const jlong result = env->CallStaticLongMethodA(bridge_class, method, arguments);
-    env->DeleteLocalRef(bridge_class);
     if (env->ExceptionCheck()) {
         clear_exception(env);
         return 0;
@@ -169,12 +172,12 @@ bool call_bool(
     const char* name,
     const char* signature,
     jvalue* arguments) {
-    jmethodID method = nullptr;
-    jclass bridge_class = acquire_bridge_call(env, cached_member, name, signature, &method);
+    jclass bridge_class = g_bridge_class.load(std::memory_order_acquire);
     if (bridge_class == nullptr) return false;
+    jmethodID method = lookup_method(env, cached_member, name, signature);
+    if (method == nullptr) return false;
 
     const jboolean result = env->CallStaticBooleanMethodA(bridge_class, method, arguments);
-    env->DeleteLocalRef(bridge_class);
     if (env->ExceptionCheck()) {
         clear_exception(env);
         return false;
@@ -275,49 +278,55 @@ Java_app_com_tmlpocket_core_platform_NativeCoreClr_nativeRegisterBridgeActivity(
     jclass,
     jobject activity) {
     {
-        std::lock_guard lock(g_bridge_mutex);
-
+        std::lock_guard activity_lock(g_activity_mutex);
         if (g_activity != nullptr) {
             env->DeleteGlobalRef(g_activity);
             g_activity = nullptr;
         }
-        if (g_bridge_class != nullptr) {
-            env->DeleteGlobalRef(g_bridge_class);
-            g_bridge_class = nullptr;
+        g_activity_present.store(false, std::memory_order_release);
+        if (activity != nullptr) {
+            g_activity = env->NewGlobalRef(activity);
+            g_activity_present.store(g_activity != nullptr, std::memory_order_release);
         }
-        g_bridge_methods = BridgeMethods{};
-
-        if (activity == nullptr) return;
-
-        g_activity = env->NewGlobalRef(activity);
-        const jclass local_class = env->FindClass("app/com/tmlpocket/core/platform/AndroidBridge");
-        if (local_class != nullptr) {
-            g_bridge_class = static_cast<jclass>(env->NewGlobalRef(local_class));
-            g_bridge_methods.open_url = resolve_static_method(env, local_class, "openUrl", "(Ljava/lang/String;)I");
-            g_bridge_methods.open_workshop = resolve_static_method(env, local_class, "openWorkshop", "()I");
-            g_bridge_methods.get_clipboard_text = resolve_static_method(env, local_class, "getClipboardText", "()Ljava/lang/String;");
-            g_bridge_methods.set_clipboard_text = resolve_static_method(env, local_class, "setClipboardText", "(Ljava/lang/String;)I");
-            g_bridge_methods.set_orientation = resolve_static_method(env, local_class, "setOrientation", "(I)I");
-            g_bridge_methods.get_display_size = resolve_static_method(env, local_class, "getDisplaySize", "()J");
-            g_bridge_methods.set_render_aspect = resolve_static_method(env, local_class, "setRenderAspect", "(II)I");
-            g_bridge_methods.set_fullscreen = resolve_static_method(env, local_class, "setFullscreen", "(I)I");
-            g_bridge_methods.set_ime_visible = resolve_static_method(env, local_class, "setImeVisible", "(I)I");
-            g_bridge_methods.show_toast = resolve_static_method(env, local_class, "showToast", "(Ljava/lang/String;I)I");
-            g_bridge_methods.set_startup_status = resolve_static_method(env, local_class, "setStartupStatus", "(Ljava/lang/String;Ljava/lang/String;I)I");
-            g_bridge_methods.set_discord_presence = resolve_static_method(env, local_class, "setDiscordPresence", "(Ljava/lang/String;Ljava/lang/String;I)I");
-            g_bridge_methods.report_frame_rate = resolve_static_method(env, local_class, "reportFrameRate", "(I)I");
-            g_bridge_methods.set_game_state = resolve_static_method(env, local_class, "setGameState", "(II)I");
-            g_bridge_methods.report_java_hint_work_duration = resolve_static_method(env, local_class, "reportJavaHintWorkDuration", "(IJJ)I");
-            g_bridge_methods.recent_process_pss_kib = resolve_static_method(env, local_class, "recentProcessPssKiB", "()I");
-            g_bridge_methods.hide_startup_status = resolve_static_method(env, local_class, "hideStartupStatus", "()I");
-            g_bridge_methods.notify_user_exit = resolve_static_method(env, local_class, "notifyUserExit", "()I");
-            g_bridge_methods.has_permission = resolve_static_method(env, local_class, "hasPermission", "(Ljava/lang/String;)Z");
-            g_bridge_methods.request_permission = resolve_static_method(env, local_class, "requestPermission", "(Ljava/lang/String;I)I");
-            g_bridge_methods.show_text_prompt = resolve_static_method(env, local_class, "showTextPrompt", "(Ljava/lang/String;II)I");
-            g_bridge_methods.open_control_properties = resolve_static_method(env, local_class, "openControlProperties", "(Ljava/lang/String;)I");
-            g_bridge_methods.open_control_name = resolve_static_method(env, local_class, "openControlName", "(Ljava/lang/String;I)I");
-            g_bridge_methods.close_control_name = resolve_static_method(env, local_class, "closeControlName", "(I)I");
-            env->DeleteLocalRef(local_class);
+    }
+    if (activity != nullptr) {
+        // Resolve AndroidBridge methods once; cache the global jclass for process lifetime.
+        std::lock_guard class_lock(g_class_init_mutex);
+        if (g_bridge_class.load(std::memory_order_relaxed) == nullptr) {
+            const jclass local_class = env->FindClass("app/com/tmlpocket/core/platform/AndroidBridge");
+            if (local_class != nullptr) {
+                jclass global_class = static_cast<jclass>(env->NewGlobalRef(local_class));
+                if (global_class != nullptr) {
+                    BridgeMethods resolved{};
+                    resolved.open_url = resolve_static_method(env, local_class, "openUrl", "(Ljava/lang/String;)I");
+                    resolved.open_workshop = resolve_static_method(env, local_class, "openWorkshop", "()I");
+                    resolved.get_clipboard_text = resolve_static_method(env, local_class, "getClipboardText", "()Ljava/lang/String;");
+                    resolved.set_clipboard_text = resolve_static_method(env, local_class, "setClipboardText", "(Ljava/lang/String;)I");
+                    resolved.set_orientation = resolve_static_method(env, local_class, "setOrientation", "(I)I");
+                    resolved.get_display_size = resolve_static_method(env, local_class, "getDisplaySize", "()J");
+                    resolved.set_render_aspect = resolve_static_method(env, local_class, "setRenderAspect", "(II)I");
+                    resolved.set_fullscreen = resolve_static_method(env, local_class, "setFullscreen", "(I)I");
+                    resolved.set_ime_visible = resolve_static_method(env, local_class, "setImeVisible", "(I)I");
+                    resolved.show_toast = resolve_static_method(env, local_class, "showToast", "(Ljava/lang/String;I)I");
+                    resolved.set_startup_status = resolve_static_method(env, local_class, "setStartupStatus", "(Ljava/lang/String;Ljava/lang/String;I)I");
+                    resolved.set_discord_presence = resolve_static_method(env, local_class, "setDiscordPresence", "(Ljava/lang/String;Ljava/lang/String;I)I");
+                    resolved.set_game_state = resolve_static_method(env, local_class, "setGameState", "(II)I");
+                    resolved.report_java_hint_work_duration = resolve_static_method(env, local_class, "reportJavaHintWorkDuration", "(IJJ)I");
+                    resolved.hide_startup_status = resolve_static_method(env, local_class, "hideStartupStatus", "()I");
+                    resolved.notify_user_exit = resolve_static_method(env, local_class, "notifyUserExit", "()I");
+                    resolved.has_permission = resolve_static_method(env, local_class, "hasPermission", "(Ljava/lang/String;)Z");
+                    resolved.request_permission = resolve_static_method(env, local_class, "requestPermission", "(Ljava/lang/String;I)I");
+                    resolved.show_text_prompt = resolve_static_method(env, local_class, "showTextPrompt", "(Ljava/lang/String;II)I");
+                    resolved.open_control_properties = resolve_static_method(env, local_class, "openControlProperties", "(Ljava/lang/String;)I");
+                    resolved.open_control_name = resolve_static_method(env, local_class, "openControlName", "(Ljava/lang/String;I)I");
+                    resolved.close_control_name = resolve_static_method(env, local_class, "closeControlName", "(I)I");
+                    resolved.start_dedicated_server = resolve_static_method(env, local_class, "startDedicatedServer", "(Ljava/lang/String;)I");
+                    resolved.pick_inventory_png = resolve_static_method(env, local_class, "pickInventoryPng", "([B)I");
+                    g_bridge_methods = resolved;
+                    g_bridge_class.store(global_class, std::memory_order_release);
+                }
+                env->DeleteLocalRef(local_class);
+            }
         }
         clear_exception(env);
     }
@@ -358,27 +367,34 @@ Java_app_com_tmlpocket_core_platform_NativeCoreClr_nativeClearBridgeActivity(
     JNIEnv* env,
     jclass) {
     {
-        std::lock_guard lock(g_bridge_mutex);
+        std::lock_guard lock(g_activity_mutex);
+        g_activity_present.store(false, std::memory_order_release);
         if (g_activity != nullptr) {
             env->DeleteGlobalRef(g_activity);
             g_activity = nullptr;
         }
-        if (g_bridge_class != nullptr) {
-            env->DeleteGlobalRef(g_bridge_class);
-            g_bridge_class = nullptr;
+    }
+    {
+        std::lock_guard lock(g_event_mutex);
+        for (auto& slot : g_event_ring) {
+            slot.text.clear();
+            slot.event.text = nullptr;
         }
-        g_bridge_methods = BridgeMethods{};
-        g_queued_events.clear();
+        g_event_head = 0;
+        g_event_size = 0;
         g_queued_event_count.store(0, std::memory_order_release);
+    }
+    {
+        std::lock_guard lock(g_editor_mutex);
         g_editor_commands.clear();
         g_editor_command_count.store(0, std::memory_order_release);
-        g_back_requested.store(false);
-        g_keyboard_requested.store(false);
-        g_editor_request.store(0);
-        g_world_editor_available.store(false);
-        g_title_editor_available.store(false);
-        g_pending_memory_trim_level.store(0, std::memory_order_release);
     }
+    g_back_requested.store(false);
+    g_keyboard_requested.store(false);
+    g_editor_request.store(0);
+    g_world_editor_available.store(false);
+    g_title_editor_available.store(false);
+    g_pending_memory_trim_level.store(0, std::memory_order_release);
 #if defined(__aarch64__)
     {
         std::lock_guard guard(gpu_clock_mutex);
@@ -489,10 +505,7 @@ Java_app_com_tmlpocket_core_platform_NativeCoreClr_nativePostAndroidEvent(
         text_value = mobile_launcher::jni::jstring_to_utf8(env, text);
     }
 
-    std::lock_guard lock(g_bridge_mutex);
-    if (g_queued_events.size() >= kMaxEvents) {
-        g_queued_events.pop_front();
-    }
+    std::lock_guard lock(g_event_mutex);
     TmlPocketAndroidEvent event{
         .kind = kind,
         .action = action,
@@ -508,8 +521,19 @@ Java_app_com_tmlpocket_core_platform_NativeCoreClr_nativePostAndroidEvent(
         .granted = granted == JNI_TRUE ? 1 : 0,
         .text = nullptr
     };
-    g_queued_events.push_back(QueuedAndroidEvent{event, std::move(text_value)});
-    g_queued_event_count.store(g_queued_events.size(), std::memory_order_release);
+    if (g_event_size == kMaxEvents) {
+        // Drop the oldest event, reusing the ring slot's string capacity.
+        auto& slot = g_event_ring[g_event_head];
+        slot.event = event;
+        slot.text = std::move(text_value);
+        g_event_head = (g_event_head + 1) % kMaxEvents;
+    } else {
+        auto& slot = g_event_ring[(g_event_head + g_event_size) % kMaxEvents];
+        slot.event = event;
+        slot.text = std::move(text_value);
+        ++g_event_size;
+    }
+    g_queued_event_count.store(g_event_size, std::memory_order_release);
 }
 
 extern "C" int tml_pocket_bridge_start_dedicated_server(const char* arguments) {
@@ -524,7 +548,7 @@ extern "C" int tml_pocket_bridge_start_dedicated_server(const char* arguments) {
     }
     jvalue arg{};
     arg.l = text;
-    int pid = call_int(env, nullptr, "startDedicatedServer", "(Ljava/lang/String;)I", &arg);
+    int pid = call_int(env, &BridgeMethods::start_dedicated_server, "startDedicatedServer", "(Ljava/lang/String;)I", &arg);
     env->DeleteLocalRef(text);
     mobile_launcher_detach_current_thread();
     return pid;
@@ -547,20 +571,15 @@ extern "C" const char* tml_pocket_bridge_get_clipboard_text() {
     if (env == nullptr) return nullptr;
 
     g_last_clipboard_text.clear();
-    jmethodID method = nullptr;
-    jclass bridge_class = acquire_bridge_call(
-        env,
-        &BridgeMethods::get_clipboard_text,
-        "getClipboardText",
-        "()Ljava/lang/String;",
-        &method);
-    if (bridge_class == nullptr) {
+    jclass bridge_class = g_bridge_class.load(std::memory_order_acquire);
+    jmethodID method = lookup_method(
+        env, &BridgeMethods::get_clipboard_text, "getClipboardText", "()Ljava/lang/String;");
+    if (bridge_class == nullptr || method == nullptr) {
         mobile_launcher_detach_current_thread();
         return nullptr;
     }
 
     const auto value = static_cast<jstring>(env->CallStaticObjectMethod(bridge_class, method));
-    env->DeleteLocalRef(bridge_class);
     if (env->ExceptionCheck()) {
         clear_exception(env);
     } else if (value != nullptr) {
@@ -674,13 +693,8 @@ extern "C" int tml_pocket_bridge_set_discord_presence(
 }
 
 extern "C" void tml_pocket_bridge_report_frame_rate(int fps) {
+    // Consumers read FPS from native scheduling/frame-stat code; skip a redundant JNI hop.
     mobile_launcher::sample_game_frame_rate(fps);
-    JNIEnv* env = mobile_launcher_get_env();
-    if (env == nullptr) return;
-    jvalue arguments[1]{};
-    arguments[0].i = fps;
-    call_int(env, &BridgeMethods::report_frame_rate, "reportFrameRate", "(I)I", arguments);
-    mobile_launcher_detach_current_thread();
 }
 
 extern "C" void tml_pocket_bridge_set_inventory_open(int open) {
@@ -739,7 +753,7 @@ extern "C" void tml_pocket_bridge_request_frame_pacing_reset() {
 
 jobject mobile_launcher_get_activity_local_ref(JNIEnv* env) {
     if (env == nullptr) return nullptr;
-    std::lock_guard lock(g_bridge_mutex);
+    std::lock_guard lock(g_activity_mutex);
     if (g_activity == nullptr) return nullptr;
     return env->NewLocalRef(g_activity);
 }
@@ -788,12 +802,23 @@ extern "C" int rs_bridge_adpf_java_report_frame_work(
         actual_duration_nanos);
 }
 
+extern "C" JNIEXPORT jint JNICALL
+Java_app_com_tmlpocket_core_platform_NativeCoreClr_nativeSampleProcessRssNowKiB(
+    JNIEnv*,
+    jclass) {
+    return static_cast<jint>(rs_perf_memory_read_rss_now_kib());
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_app_com_tmlpocket_core_platform_NativeCoreClr_nativeRecentProcessRssKiB(
+    JNIEnv*,
+    jclass) {
+    return static_cast<jint>(rs_perf_memory_recent_rss_kib());
+}
+
 extern "C" int tml_pocket_bridge_recent_process_pss_kib() {
-    JNIEnv* env = mobile_launcher_get_env();
-    if (env == nullptr) return -1;
-    const int result = call_int(env, &BridgeMethods::recent_process_pss_kib, "recentProcessPssKiB", "()I", nullptr);
-    mobile_launcher_detach_current_thread();
-    return result;
+    // Sampled and cached in Rust from /proc/self/status; no JNI crossing per HUD refresh.
+    return rs_perf_memory_recent_rss_kib();
 }
 
 extern "C" int tml_pocket_bridge_hide_startup_status() {
@@ -850,17 +875,21 @@ extern "C" int tml_pocket_bridge_begin_text_prompt(
 extern "C" int tml_pocket_bridge_poll_event(TmlPocketAndroidEvent* event) {
     if (event == nullptr) return 0;
     if (g_queued_event_count.load(std::memory_order_acquire) == 0) return 0;
-    std::lock_guard lock(g_bridge_mutex);
-    if (g_queued_events.empty()) {
+    std::lock_guard lock(g_event_mutex);
+    if (g_event_size == 0) {
         g_queued_event_count.store(0, std::memory_order_release);
         return 0;
     }
 
-    auto queued = std::move(g_queued_events.front());
-    g_queued_events.pop_front();
-    g_queued_event_count.store(g_queued_events.size(), std::memory_order_release);
-    g_last_event_text = std::move(queued.text);
-    *event = queued.event;
+    auto& slot = g_event_ring[g_event_head];
+    const TmlPocketAndroidEvent queued = slot.event;
+    g_last_event_text.clear();
+    g_last_event_text.swap(slot.text);
+    slot.event.text = nullptr;
+    g_event_head = (g_event_head + 1) % kMaxEvents;
+    --g_event_size;
+    g_queued_event_count.store(g_event_size, std::memory_order_release);
+    *event = queued;
     event->text = g_last_event_text.empty() ? nullptr : g_last_event_text.c_str();
     return 1;
 }
@@ -878,8 +907,8 @@ Java_app_com_tmlpocket_core_platform_NativeCoreClr_nativePostEditorCommand(
     std::string text(size, '\0');
     env->GetByteArrayRegion(command, 0, size, reinterpret_cast<jbyte*>(text.data()));
     if (env->ExceptionCheck()) return JNI_FALSE;
-    std::lock_guard lock(g_bridge_mutex);
-    if (g_activity == nullptr || g_editor_commands.size() >= kMaxEditorCommands) return JNI_FALSE;
+    std::lock_guard lock(g_editor_mutex);
+    if (!g_activity_present.load(std::memory_order_acquire) || g_editor_commands.size() >= kMaxEditorCommands) return JNI_FALSE;
     g_editor_commands.push_back(std::move(text));
     g_editor_command_count.store(g_editor_commands.size(), std::memory_order_release);
     return JNI_TRUE;
@@ -888,7 +917,7 @@ Java_app_com_tmlpocket_core_platform_NativeCoreClr_nativePostEditorCommand(
 extern "C" int tml_pocket_bridge_poll_editor_command(char* buffer, int capacity) {
     if (buffer == nullptr || capacity <= 0) return 0;
     if (g_editor_command_count.load(std::memory_order_acquire) == 0) return 0;
-    std::lock_guard lock(g_bridge_mutex);
+    std::lock_guard lock(g_editor_mutex);
     if (g_editor_commands.empty()) {
         g_editor_command_count.store(0, std::memory_order_release);
         return 0;
@@ -933,7 +962,7 @@ extern "C" int tml_pocket_bridge_pick_inventory_png(unsigned char* buffer, int c
     if (bytes) {
         jvalue args[1]{};
         args[0].l = bytes;
-        size = call_int(env, nullptr, "pickInventoryPng", "([B)I", args);
+        size = call_int(env, &BridgeMethods::pick_inventory_png, "pickInventoryPng", "([B)I", args);
         if (size > capacity) size = -1;
         if (size > 0) env->GetByteArrayRegion(bytes, 0, size, reinterpret_cast<jbyte*>(buffer));
         env->DeleteLocalRef(bytes);

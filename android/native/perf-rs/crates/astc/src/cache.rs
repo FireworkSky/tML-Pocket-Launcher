@@ -102,8 +102,14 @@ impl OriginalData {
         if let Backing::Memory(bytes) = &self.backing {
             return Some(bytes);
         }
-        storage.try_reserve_exact(self.size).ok()?;
-        storage.resize(self.size, 0);
+        if storage.capacity() < self.size {
+            storage.try_reserve_exact(self.size - storage.len()).ok()?;
+        }
+        if storage.len() < self.size {
+            storage.resize(self.size, 0);
+        } else {
+            storage.truncate(self.size);
+        }
         let mut read = |file: &mut File, offset| {
             file.seek(SeekFrom::Start(offset)).ok()?;
             file.read_exact(storage).ok()

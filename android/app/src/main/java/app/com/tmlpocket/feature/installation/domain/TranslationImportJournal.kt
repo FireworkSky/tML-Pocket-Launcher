@@ -51,7 +51,7 @@ internal class TranslationImportJournal(private val root: File, private val sync
                 digest.update(buffer, 0, size)
             }
         }
-        return digest.digest().joinToString("") { "%02x".format(it) }
+        return digest.digest().hexLower()
     }
 
     /** Persist the destination before rename, so a crash on either side has a recoverable input. */

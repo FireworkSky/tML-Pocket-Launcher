@@ -6,3 +6,6 @@ edition = "2021"
 [lib]
 name = "tml_converter_rs"
 crate-type = ["staticlib", "rlib"]
+
+[features]
+host-zlib = []

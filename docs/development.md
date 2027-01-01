@@ -68,7 +68,7 @@ When preparing APK assets, the launcher script also passes `DirectoryBuildPropsP
 
 The APK includes launcher/store hosts and Android native libraries. When the player chooses Set Up Game without a usable tML version selected, the launcher opens the release catalog. The player chooses which release to download and install. The catalog and default download use Gitee for mainland China (CN) and the official GitHub repository elsewhere. Android supplies the mobile network country when available, with the system region as fallback.
 
-The app can download or import additional tML releases. For Steam, choose **Launch Steam client** and install Terraria in the embedded client. The launcher detects completed installations on return. For GOG, download the game or import a single-file Linux `.sh` installer. GOG resources require no login at launch.
+The app can download or import additional tML releases. For Steam, choose **Import from Steam**, sign in with a password or mobile-app QR code and verify Terraria ownership. The launcher downloads the Linux game assets with visible progress, then asks whether to import them. For GOG, download the game or import a single-file Linux `.sh` installer. GOG resources require no login at launch.
 
 Gradle compiles the Compose launcher and in-game Android overlays with the Android app. Run `:app:compileDebugKotlin` to check UI compilation or `:app:assembleDebug` to build an APK.
 See [implemented Android paths and limits](android-launcher.md).

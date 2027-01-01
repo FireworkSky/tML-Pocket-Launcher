@@ -1,10 +1,11 @@
 //! Wire format shared with LauncherStateWriter and the page packers on Android.
+use super::settings;
 use super::*;
 
 mod sections;
 use sections::{decode_catalog, decode_patches, decode_setting_chips, decode_settings};
 
-const PROTOCOL_VERSION: u8 = 8;
+const PROTOCOL_VERSION: u8 = 15;
 
 struct BinReader<'a> {
     data: &'a [u8],
@@ -37,6 +38,11 @@ impl<'a> BinReader<'a> {
         let b: [u8; 8] = self.data.get(self.pos..self.pos + 8)?.try_into().ok()?;
         self.pos += 8;
         Some(u64::from_le_bytes(b))
+    }
+    fn read_i64(&mut self) -> Option<i64> {
+        let b: [u8; 8] = self.data.get(self.pos..self.pos + 8)?.try_into().ok()?;
+        self.pos += 8;
+        Some(i64::from_le_bytes(b))
     }
     fn read_f32(&mut self) -> Option<f32> {
         let b: [u8; 4] = self.data.get(self.pos..self.pos + 4)?.try_into().ok()?;
@@ -83,10 +89,21 @@ impl GogState {
             }
             for _ in 0..count {
                 let id = r.read_str()?;
+                let version = r.read_str()?;
+                let name = r.read_str()?;
+                let language = r.read_str()?;
+                let size = r.read_i64()?;
+                let selected = r.read_bool()?;
+                let primary = if version.trim().is_empty() {
+                    name
+                } else {
+                    version
+                };
+                let megabytes = size.wrapping_add(1_048_575) / 1_048_576;
                 s.installers.push(SettingChip {
-                    label: r.read_str()?,
+                    label: format!("{primary} · {language} · {megabytes} MB"),
                     action: format!("gog.selectInstaller:{id}"),
-                    selected: r.read_bool()?,
+                    selected,
                     enabled: !id.is_empty() && !s.pending,
                     progress: -1,
                 });
@@ -292,6 +309,7 @@ impl UiState {
                         manage_enabled: r.read_bool()?,
                         primary_label: r.read_str()?,
                         primary_enabled: r.read_bool()?,
+                        primary_completed: r.read_bool()?,
                         secondary_label: r.read_str()?,
                         secondary_enabled: r.read_bool()?,
                         is_android: r.read_bool()?,
@@ -446,6 +464,9 @@ impl UiState {
                         builtin: r.read_bool()?,
                         enabled: r.read_bool()?,
                         thumb_id: r.read_u64()?,
+                        size_bytes: r.read_u64()? as i64,
+                        changed: r.read_u64()? as i64,
+                        update_available: r.read_bool()?,
                     });
                 }
                 st.library = LibraryPayload::Mods(ModsState {
@@ -550,7 +571,7 @@ impl UiState {
                     ..Default::default()
                 };
                 let labels = r.read_u32()?;
-                if !(79..=96).contains(&labels) {
+                if !(94..=96).contains(&labels) {
                     return None;
                 }
                 for _ in 0..labels {
@@ -568,58 +589,112 @@ impl UiState {
                 saves.group = r.read_i32()?;
                 saves.horizontal = r.read_bool()?;
                 saves.partial = r.read_bool()?;
-                let count = r.read_u32()?;
-                if count > 1024 {
+                let bank_count = r.read_u32()? as usize;
+                if bank_count > 16 {
                     return None;
                 }
-                for _ in 0..count {
-                    saves.contents.push(StoredItem {
-                        slot: r.read_i32()?,
-                        sprite: r.read_u64()?,
-                        stack: r.read_i32()?,
-                        favorite: r.read_bool()?,
-                        name: r.read_str()?,
-                        section: r.read_str()?,
-                        location: r.read_str()?,
-                        tip: r.read_str()?,
-                        source: r.read_str()?,
-                        prefix: r.read_str()?,
-                        bonus: r.read_str()?,
-                        item_id: r.read_i32()?,
-                        defense: r.read_i32()?,
-                        wing: r.read_bool()?,
-                        hidden: r.read_bool()?,
-                        pending: r.read_bool()?,
-                        frames: r.read_i32()?,
-                    });
+                let mut groups = Vec::with_capacity(bank_count);
+                let mut total_items = 0usize;
+                for _ in 0..bank_count {
+                    let bank = r.read_i32()?;
+                    let count = r.read_u32()? as usize;
+                    if count > 1024 || total_items.saturating_add(count) > 2048 {
+                        return None;
+                    }
+                    total_items += count;
+                    let mut items = Vec::with_capacity(count);
+                    for _ in 0..count {
+                        items.push(StoredItem {
+                            slot: r.read_i32()?,
+                            sprite: r.read_u64()?,
+                            stack: r.read_i32()?,
+                            favorite: r.read_bool()?,
+                            name: r.read_str()?,
+                            section: r.read_str()?,
+                            location: r.read_str()?,
+                            tip: r.read_str()?,
+                            source: r.read_str()?,
+                            prefix: r.read_str()?,
+                            bonus: r.read_str()?,
+                            item_id: r.read_i32()?,
+                            defense: r.read_i32()?,
+                            wing: r.read_bool()?,
+                            hidden: r.read_bool()?,
+                            pending: r.read_bool()?,
+                            frames: r.read_i32()?,
+                        });
+                    }
+                    groups.push((bank, items));
                 }
+                saves.contents = super::saves::save_contents(groups, saves.group);
+                let selected_file = r.read_str()?;
                 let count = r.read_u32()?;
                 if count > 10000 {
                     return None;
                 }
                 for _ in 0..count {
+                    let file = r.read_str()?;
+                    let name = r.read_str()?;
+                    let favorite = r.read_bool()?;
+                    let readable = r.read_bool()?;
+                    let can_rename = r.read_bool()?;
+                    let partial = r.read_bool()?;
+                    let snapshot = r.read_bool()?;
+                    let drawn_wing = r.read_bool()?;
+                    let female = r.read_bool()?;
+                    let mode = r.read_i32()?;
+                    let seconds = r.read_i64()?;
+                    let width = r.read_i32()?;
+                    let height = r.read_i32()?;
+                    let raw_difficulty = r.read_str()?;
+                    let raw_hp_or_date = r.read_str()?;
+                    let raw_mp_or_seed = r.read_str()?;
+                    let wings = [
+                        (r.read_i32()?, r.read_u64()?),
+                        (r.read_i32()?, r.read_u64()?),
+                    ];
+                    let sprite = r.read_u64()?;
+                    let labels = &saves.labels;
                     let mut item = SaveItem {
-                        file: r.read_str()?,
-                        name: r.read_str()?,
-                        selected: r.read_bool()?,
-                        favorite: r.read_bool()?,
-                        readable: r.read_bool()?,
-                        can_rename: r.read_bool()?,
-                        partial: r.read_bool()?,
-                        snapshot: r.read_bool()?,
-                        drawn_wing: r.read_bool()?,
-                        female: r.read_bool()?,
-                        special: r.read_bool()?,
-                        wings: [
-                            (r.read_i32()?, r.read_u64()?),
-                            (r.read_i32()?, r.read_u64()?),
-                        ],
-                        difficulty: r.read_str()?,
-                        duration_or_size: r.read_str()?,
-                        hp_or_date: r.read_str()?,
-                        mp_or_seed: r.read_str()?,
-                        dimensions: r.read_str()?,
-                        sprite: r.read_u64()?,
+                        selected: file == selected_file,
+                        file,
+                        name,
+                        favorite,
+                        readable,
+                        can_rename,
+                        partial,
+                        snapshot,
+                        drawn_wing,
+                        female,
+                        special: super::saves::save_special(&raw_difficulty),
+                        wings,
+                        difficulty: super::saves::save_difficulty(
+                            saves.is_player,
+                            mode,
+                            &raw_difficulty,
+                            labels,
+                        ),
+                        duration_or_size: super::saves::save_duration_or_size(
+                            saves.is_player,
+                            readable,
+                            seconds,
+                            width,
+                            labels,
+                        ),
+                        hp_or_date: super::saves::save_dash_fallback(raw_hp_or_date, labels),
+                        mp_or_seed: super::saves::save_mp_or_seed(
+                            saves.is_player,
+                            raw_mp_or_seed,
+                            labels,
+                        ),
+                        dimensions: super::saves::save_dimensions(
+                            saves.is_player,
+                            readable,
+                            width,
+                            height,
+                            labels,
+                        ),
+                        sprite,
                         ..Default::default()
                     };
                     for id in &mut item.layers {
@@ -843,9 +918,10 @@ impl UiState {
                 let ln = (r.read_u32()? as usize).min(1000);
                 let mut lines = Vec::with_capacity(ln);
                 for _ in 0..ln {
+                    let text = r.read_str()?;
                     lines.push(LogLineItem {
-                        level: r.read_u8()?,
-                        text: r.read_str()?,
+                        level: settings::classify_log_line(&text),
+                        text,
                     });
                 }
                 st.library = LibraryPayload::Logs(LogsState {
@@ -938,8 +1014,33 @@ impl UiState {
                 let loading = r.read_bool()?;
                 let has_more = r.read_bool()?;
                 let filters_open = r.read_bool()?;
+                let keep_server_sort = r.read_bool()?;
                 let query = r.read_str()?;
-                let count_text = r.read_str()?;
+                let active_instance = r.read_str()?;
+                let nr = (r.read_u32()? as usize).min(1024);
+                let mut installed_resources = Vec::with_capacity(nr);
+                for _ in 0..nr {
+                    installed_resources.push(r.read_str()?);
+                }
+                let nm = (r.read_u32()? as usize).min(4096);
+                let mut installed_mods = Vec::with_capacity(nm);
+                for _ in 0..nm {
+                    installed_mods.push(WorkshopModRef {
+                        id: r.read_str()?,
+                        valid: r.read_bool()?,
+                    });
+                }
+                let nt = (r.read_u32()? as usize).min(512);
+                let mut workshop_tasks = Vec::with_capacity(nt);
+                for _ in 0..nt {
+                    workshop_tasks.push(WorkshopDownloadRef {
+                        instance: r.read_str()?,
+                        status: r.read_str()?,
+                        app_id: r.read_i32()?,
+                        mod_id: r.read_str()?,
+                        item_id: r.read_str()?,
+                    });
+                }
                 let error = r.read_str()?;
                 let s_search_hint = r.read_str()?;
                 let s_filters_btn = r.read_str()?;
@@ -956,6 +1057,7 @@ impl UiState {
                 for _ in 0..n {
                     items.push(WorkshopCardItem {
                         id: r.read_str()?,
+                        workshop_name: r.read_str()?,
                         title: r.read_str()?,
                         subtitle: r.read_str()?,
                         votes_badge: r.read_str()?,
@@ -968,15 +1070,25 @@ impl UiState {
                         install_enabled: r.read_bool()?,
                         banner_thumb_id: r.read_u64()?,
                         icon_thumb_id: r.read_u64()?,
+                        rank_title: r.read_str()?,
+                        rank_internal_name: r.read_str()?,
+                        subscriptions: r.read_i64()?,
+                        votes_up: r.read_i64()?,
                     });
                 }
+                let rank_order =
+                    super::workshop::rank_workshop_indices(&items, &query, keep_server_sort);
                 st.library = LibraryPayload::Workshop(WorkshopState {
                     is_mod,
                     loading,
                     has_more,
                     filters_open,
+                    keep_server_sort,
                     query,
-                    count_text,
+                    active_instance,
+                    installed_resources,
+                    installed_mods,
+                    workshop_tasks,
                     error,
                     s_search_hint,
                     s_filters_btn,
@@ -989,11 +1101,11 @@ impl UiState {
                     s_footer_note,
                     filter_chips,
                     items,
+                    rank_order,
                 });
             }
             ScreenMode::Downloads => {
                 let concurrent_limit = r.read_u8()?.clamp(1, 5);
-                let has_history = r.read_bool()?;
                 let s_title = r.read_str()?;
                 let s_limit_label = r.read_str()?;
                 let s_clear_all = r.read_str()?;
@@ -1012,6 +1124,7 @@ impl UiState {
                     let message = r.read_str()?;
                     let progress = r.read_i32()?;
                     let running = r.read_bool()?;
+                    let active = r.read_bool()?;
                     let failed = r.read_bool()?;
                     let completed = r.read_bool()?;
                     let bn = (r.read_u32()? as usize).min(12);
@@ -1034,6 +1147,7 @@ impl UiState {
                         message,
                         progress,
                         running,
+                        active,
                         failed,
                         completed,
                         buttons,
@@ -1041,7 +1155,6 @@ impl UiState {
                 }
                 st.library = LibraryPayload::Downloads(DownloadsState {
                     concurrent_limit,
-                    has_history,
                     s_title,
                     s_limit_label,
                     s_clear_all,

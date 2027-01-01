@@ -11,7 +11,7 @@ class MobileContentTest {
     @get:Rule val temporary = TemporaryFolder()
 
     @Test fun selectedEditionControlsTheVersionAndInitializationState() {
-        val installer = GamePackageInstaller(temporary.root, PackageZipReader.COMMONS)
+        val installer = GamePackageInstaller(temporary.root)
         val editions = MobileTerrariaChannel.entries.mapIndexed { index, channel ->
             MobilePackage(channel.packageName, "1.4.4.$index", "source:$index:12")
         }

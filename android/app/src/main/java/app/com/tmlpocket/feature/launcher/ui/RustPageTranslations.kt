@@ -112,16 +112,17 @@ internal fun rememberRustPageTranslations(
     val service = InstalledModTranslator.get(LocalContext.current)
     val state by service.state.collectAsState()
     val foreground by service.foreground.collectAsState()
-    if (!foreground || !state.activeFor(ui.language) || ui.launching || ui.state.optBoolean("gameRunning")) {
+    val gameRunning by remember { derivedStateOf { ui.state.optBoolean("gameRunning") } }
+    if (!foreground || !state.activeFor(ui.language) || ui.launching || gameRunning) {
         return TranslationResult()
     }
     // Sorting and filtering depend on the catalog, not the scroll position.
     val catalog by remember(ui, lib, store) {
         derivedStateOf {
             when (ui.page) {
-                "mods", "workshop", "workshop-resources" -> RustStorePacker.visibleWorkshop(ui, store)
-                "manage" -> RustUiBridge.visibleMods(ui, lib)
-                "textures" -> RustUiBridge.visibleTextures(lib)
+                "mods", "workshop", "workshop-resources" -> store.wsResults
+                "manage" -> ui.state.optJSONArray("mods").objects()
+                "textures" -> lib.texturesEntries
                 else -> emptyList()
             }
         }
@@ -131,7 +132,7 @@ internal fun rememberRustPageTranslations(
             val visible = window.visible(ui.page, catalog)
             when (ui.page) {
                 "manage" -> PageTranslationInputs(visible.mapTo(linkedSetOf()) { it.installedTitle(lib) })
-                "downloads" -> PageTranslationInputs(window.visible(ui.page, RustStorePacker.orderedDownloads(ui))
+                "downloads" -> PageTranslationInputs(window.visible(ui.page, ui.storeDownloads?.tasks.orEmpty())
                     .filter { it.method == "workshop.download" }.mapTo(linkedSetOf()) { it.downloadTitle() })
                 else -> pageTranslationInputs(ui.page, visible, store.wsAppId == RustStoreState.MODS_APP_ID)
             }
@@ -195,7 +196,8 @@ internal fun rememberWorkshopTitles(ui: LauncherUi, titles: Collection<Translati
     val service = InstalledModTranslator.get(LocalContext.current)
     val state by service.state.collectAsState()
     val foreground by service.foreground.collectAsState()
-    if (!foreground || !state.activeFor(ui.language) || ui.launching || ui.state.optBoolean("gameRunning")) return TranslationResult()
+    val gameRunning by remember { derivedStateOf { ui.state.optBoolean("gameRunning") } }
+    if (!foreground || !state.activeFor(ui.language) || ui.launching || gameRunning) return TranslationResult()
     return rememberTitleBatch(service, state.revision, titles)
 }
 

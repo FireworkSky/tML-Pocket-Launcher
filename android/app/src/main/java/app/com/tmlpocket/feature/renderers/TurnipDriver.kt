@@ -120,6 +120,8 @@ object TurnipDriver {
 
     private external fun setTurbo(enabled: Boolean): Boolean
 
+    private external fun nativeElfAligned(path: String, pageSize: Long): Boolean
+
     private fun pendingMarker(context: Context, id: String): File =
         if (id == "turnip") File(File(context.codeCacheDir, DRIVER_TAG), ".launch-pending")
         else File(context.codeCacheDir, "$id.launch-pending")
@@ -196,6 +198,7 @@ object TurnipDriver {
 
     internal fun isElfAlignedForPageSize(file: File, pageSize: Long): Boolean {
         if (pageSize <= 4096L) return true
+        runCatching { nativeElfAligned(file.absolutePath, pageSize) }.getOrNull()?.let { return it }
         return runCatching {
             java.io.RandomAccessFile(file, "r").use { raf ->
                 val header = ByteArray(64)
@@ -273,6 +276,7 @@ object TurnipDriver {
         }
         val driver = imported?.library ?: File(dir, "libvulkan_freedreno.so")
         return try {
+            System.loadLibrary("tml_turnip")
             if (imported == null && !driver.isFile) {
                 check(dir.isDirectory || dir.mkdirs())
                 val tmp = File.createTempFile("driver", ".tmp", dir)
@@ -301,7 +305,6 @@ object TurnipDriver {
             Os.setenv("MESA_SHADER_CACHE_DISABLE", "false", false)
             Os.setenv("MESA_DISK_CACHE_SINGLE_FILE", "1", false)
             Os.setenv("MESA_SHADER_CACHE_DIR", cacheDir.absolutePath, false)
-            System.loadLibrary("tml_turnip")
             val ok = prepareWithMarker(pending, token) {
                 prepare(context.applicationInfo.nativeLibraryDir + "/", dir.absolutePath + "/", driver.name)
             }

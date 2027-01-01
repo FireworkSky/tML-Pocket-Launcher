@@ -16,7 +16,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
 
-internal data class ControlThumbnail(val id: Long, val rgba: ByteArray, val width: Int, val height: Int)
+internal data class ControlThumbnail(val id: Long, val argb: IntArray, val width: Int, val height: Int)
 
 // Rasterize inside the same rotated envelope that the picker sends to the renderer.
 internal class ThumbnailFrame(val width: Float, val height: Float, val rotation: Float) {
@@ -206,7 +206,7 @@ internal suspend fun renderControlThumbnails(profile: JSONObject, textures: JSON
             val hasGlyph = layer(overlay, art.inset)
             if (!hasBase && !hasGlyph && pad == null && compact == null) continue
             val id = RustLibraryState.thumbHash("control:$key:$index")
-            result[index] = ControlThumbnail(id, RustUiBridge.bitmapToStraightRgba(bitmap, false), bitmap.width, bitmap.height)
+            result[index] = ControlThumbnail(id, RustUiBridge.bitmapToArgb(bitmap), bitmap.width, bitmap.height)
         } finally { bitmap.recycle() }
     }
     return result

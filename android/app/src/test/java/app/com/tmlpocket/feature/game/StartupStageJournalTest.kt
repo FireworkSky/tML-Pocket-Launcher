@@ -6,9 +6,12 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class StartupStageJournalTest {
+    @get:Rule val temporary = TemporaryFolder()
     @Test fun slowStorageDoesNotBlockTheProducerOrQueueEveryDetail() {
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
@@ -78,5 +81,51 @@ class StartupStageJournalTest {
             journal.close()
         }
         assertEquals(listOf(prefix), writes)
+    }
+
+    @Test fun stageProgressWriterTruncatesAndReopensWithoutLosingData() {
+        val folder = temporary.newFolder("stage-writer")
+        val file = java.io.File(folder, "stage")
+        val writer = StageProgressWriter(file)
+        try {
+            writer.write("a".repeat(500))
+            assertEquals(500L, file.length())
+            writer.write("short")
+            assertEquals(5L, file.length())
+            assertEquals("short", file.readText())
+            val unicode = Char(0x00e9).toString().repeat(3000)
+            writer.write(unicode)
+            assertEquals(Char(0x00e9).toString().repeat(2000), file.readText())
+            assertEquals(4000L, file.length())
+        } finally {
+            writer.close()
+        }
+        assertEquals(Char(0x00e9).toString().repeat(2000), file.readText())
+
+        val second = StageProgressWriter(file)
+        try {
+            second.write("again")
+        } finally {
+            second.close()
+        }
+        assertEquals("again", file.readText())
+    }
+
+    @Test fun journalInvokesOnCloseOnceAndPersistsFinalDetail() {
+        val folder = temporary.newFolder("journal-close")
+        val file = java.io.File(folder, "stage")
+        val writer = StageProgressWriter(file)
+        var closeCalls = 0
+        val journal = StartupStageJournal("close-test", onClose = { closeCalls++; writer.close() }) {
+            synchronized(writer) { writer.write(it) }
+        }
+        journal.record("final detail")
+        journal.close()
+        assertEquals("final detail", file.readText())
+        assertEquals(1, closeCalls)
+        journal.record("after close")
+        journal.close()
+        assertEquals(1, closeCalls)
+        assertEquals("final detail", file.readText())
     }
 }

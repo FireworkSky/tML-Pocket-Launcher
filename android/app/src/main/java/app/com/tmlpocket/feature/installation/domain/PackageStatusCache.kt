@@ -78,13 +78,14 @@ internal class PackageStatusCache<T : Any> {
         }
 
         fun current(): Boolean = try {
+            val buffer = ByteArray(64 * 1024)
             stamps.all { (file, old, hash) ->
                 val now = attributes(file)
                 // Directory sizes are unspecified and can vary between reads on Windows.
                 now.isDirectory == old.isDirectory && now.fileKey() == old.fileKey() &&
                     now.lastModifiedTime() == old.lastModifiedTime() &&
                     (now.isDirectory || now.size() == old.size()) &&
-                    (hash == null || hash.contentEquals(digest(file)))
+                    (hash == null || hash.contentEquals(digest(file, buffer)))
             }
         } catch (_: Exception) {
             false
@@ -96,10 +97,9 @@ internal class PackageStatusCache<T : Any> {
             }
 
         // Even a same-length manifest rewrite with its original timestamp can change requirements.
-        private fun digest(file: File): ByteArray {
+        private fun digest(file: File, buffer: ByteArray = ByteArray(64 * 1024)): ByteArray {
             val sha = MessageDigest.getInstance("SHA-256")
             file.inputStream().use { stream ->
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                 var total = 0
                 while (true) {
                     val count = stream.read(buffer)

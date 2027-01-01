@@ -28,6 +28,9 @@ import java.io.InterruptedIOException
 import java.net.HttpURLConnection
 import java.net.URL
 
+internal fun prepareLogLines(raw: String): List<String> =
+    if (raw.isEmpty()) emptyList() else raw.lines().takeLast(600).map { it.take(240) }
+
 /**
  * Reactive async state holder for all Phase 3 Rust OpenGL ES 3.0 screens:
  * `settings`, `storage`, `about`, `controls`, `logs`, `activity`, and `news`.
@@ -35,7 +38,7 @@ import java.net.URL
 internal class RustSettingsState(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val uploadThumb: (thumbId: Long, w: Int, h: Int, rgba: ByteArray) -> Unit,
+    private val uploadThumb: (thumbId: Long, w: Int, h: Int, argb: IntArray) -> Unit,
 ) {
     private val appContext = context.applicationContext
     private val controlsPrefs = appContext.getSharedPreferences("controls-preview", Context.MODE_PRIVATE)
@@ -112,7 +115,7 @@ internal class RustSettingsState(
                     preview.previewControls().map { it.controlName(ui) } else emptyList()
                 val images = withContext(Dispatchers.Default) { renderControlThumbnails(preview, textures, key, labels) }
                 if (!isActive || key != controlArtKey(ui) || controlPreview !== preview) return@launch
-                for (image in images.values) uploadThumb(image.id, image.width, image.height, image.rgba)
+                for (image in images.values) uploadThumb(image.id, image.width, image.height, image.argb)
                 controlThumbs = images.mapValues { it.value.id }
             } catch (e: CancellationException) {
                 throw e
@@ -138,6 +141,8 @@ internal class RustSettingsState(
 
     // ---- Diagnostic Logs state ----
     var logsRawText by mutableStateOf("")
+    var logsLines by mutableStateOf<List<String>>(emptyList())
+        private set
     var logsLoading by mutableStateOf(false)
     var logsFilter by mutableIntStateOf(0) // 0=all, 1=error, 2=warn, 3=info
     private var logsLoadedOnce = false
@@ -474,11 +479,11 @@ internal class RustSettingsState(
                         val h = (bmp.height * maxW / bmp.width.coerceAtLeast(1)).coerceAtLeast(1)
                         Bitmap.createScaledBitmap(bmp, maxW, h, true).also { if (it !== bmp) bmp.recycle() }
                     } else bmp
-                    val rgba = RustUiBridge.bitmapToStraightRgba(scaled, pureWhiteAlpha = false)
+                    val argb = RustUiBridge.bitmapToArgb(scaled)
                     val w = scaled.width
                     val h = scaled.height
                     scaled.recycle()
-                    Triple(w, h, rgba)
+                    Triple(w, h, argb)
                 }.getOrNull()
             }
             if (payload != null) {
@@ -496,11 +501,15 @@ internal class RustSettingsState(
         logsLoadedOnce = true
         scope.launch {
             try {
-                logsRawText = (ui.request("logs") as JSONObject).optString("text")
+                val text = (ui.request("logs") as JSONObject).optString("text")
+                logsRawText = text
+                logsLines = prepareLogLines(text)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                logsRawText = e.localizedMessage.orEmpty()
+                val text = e.localizedMessage.orEmpty()
+                logsRawText = text
+                logsLines = prepareLogLines(text)
             } finally {
                 logsLoading = false
             }
@@ -622,6 +631,7 @@ internal class RustSettingsState(
         val generation = ++updateDownloadGeneration
         updateDownloadJob = scope.launch {
             try {
+                var lastProgressPost = 0L
                 val downloaded = runInterruptible(Dispatchers.IO) {
                     LauncherRelease.downloadApk(
                         url = info.apkUrl,
@@ -633,15 +643,19 @@ internal class RustSettingsState(
                             } else {
                                 -1
                             }
-                            val detail = if (effectiveTotal > 0L) {
-                                "$safeName · ${librarySize(done)} / ${librarySize(effectiveTotal)}"
-                            } else {
-                                "$safeName · ${librarySize(done)}"
-                            }
-                            scope.launch(Dispatchers.Main.immediate) {
-                                if (generation == updateDownloadGeneration && updateDownloadActive) {
-                                    updateDownloadProgress = pct
-                                    updateDownloadDetail = detail
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (pct == 100 || now - lastProgressPost >= 100L) {
+                                lastProgressPost = now
+                                val detail = if (effectiveTotal > 0L) {
+                                    "$safeName · ${librarySize(done)} / ${librarySize(effectiveTotal)}"
+                                } else {
+                                    "$safeName · ${librarySize(done)}"
+                                }
+                                scope.launch(Dispatchers.Main.immediate) {
+                                    if (generation == updateDownloadGeneration && updateDownloadActive) {
+                                        updateDownloadProgress = pct
+                                        updateDownloadDetail = detail
+                                    }
                                 }
                             }
                         },

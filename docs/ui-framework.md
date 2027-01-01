@@ -14,7 +14,7 @@ The Android launcher uses Rust and Jetpack Compose. See [Android launcher](andro
 | Destination | Primary responsibility | Main actions |
 | --- | --- | --- |
 | Home | Current game version, resource readiness, enabled mod count and recent activity | Prepare or launch; open the relevant failed readiness check |
-| Games | Terraria resources, tML versions and linked store accounts | Launch Steam client, GOG download or import, tML ZIP import, version selection |
+| Games | Terraria resources, tML versions and linked store accounts | Import from Steam, GOG download or import, tML ZIP import, version selection |
 | Mods | Installed `.tmod` files, mod downloads and enabled-list packs | Search/filter, download/update with dependencies, import, batch enable/disable, inspect/delete, manage packs |
 | Patches | Android compatibility and optional extensions | Inspect required adapters; import, validate, enable and restore optional patches |
 | Settings | Launcher appearance, runtime preferences, input, storage and diagnostics | Change preferences, customize backgrounds, inspect data and logs |
@@ -31,7 +31,7 @@ Show readiness for Terraria resources, tModLoader and the runtime. Link failures
 
 Terraria acquisition offers the Steam client, GOG download or installer import, and installed Android editions. tML acquisition offers the official GitHub version list and local ZIP import. Present stable/preview channel, exact release version, size, source and compatibility before replacement.
 
-The Steam card offers **Launch Steam client**. Sign-in and installation happen in the client. On return, scan for completed installations. Show **Manage** when an edition is installed.
+The Steam card offers **Import from Steam**. Sign in and verify Terraria ownership, show the automatic asset download progress, then ask whether to import the downloaded assets. Show **Manage** when an edition is installed.
 
 GOG flow: open official web authorization, return to the launcher, verify ownership, choose a supported installer/resource version, download, extract and validate. Authorization cancellation, expired sessions, unavailable installers and extraction failures each have a distinct recovery path.
 

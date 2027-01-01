@@ -1,4 +1,4 @@
-//! Binary-decoded UI state snapshot (protocol v8) and theme palettes matching `LauncherTheme.kt`.
+//! Binary-decoded UI state snapshot (protocol v9) and theme palettes matching `LauncherTheme.kt`.
 //! Supports Phase 1 (Home/.NET), Phase 2 (Library), Phase 3 (Settings/Controls/Logs/Activity/News),
 //! and Phase 4 (Store/Workshop/Downloads/ModProjects/Notice/Crash).
 
@@ -216,6 +216,7 @@ pub struct EditionCard {
     pub manage_enabled: bool,
     pub primary_label: String,
     pub primary_enabled: bool,
+    pub primary_completed: bool,
     pub secondary_label: String,
     pub secondary_enabled: bool,
     pub is_android: bool,
@@ -347,6 +348,9 @@ pub struct ModItem {
     pub builtin: bool,
     pub enabled: bool,
     pub thumb_id: u64,
+    pub size_bytes: i64,
+    pub changed: i64,
+    pub update_available: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -554,12 +558,21 @@ pub struct FilesState {
 }
 
 #[derive(Clone, Debug, Default)]
+pub struct PatchModRef {
+    pub id: String,
+    pub version: String,
+    pub enabled: bool,
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct PatchItem {
     pub id: String,
     pub title: String,
     pub description: String,
-    pub meta_line: String,
-    pub status_badge: String,
+    pub is_mod: bool,
+    pub target_mod: String,
+    pub target_mod_version: String,
+    pub target_version: String,
     pub enabled: bool,
     pub required: bool,
     pub thumb_id: u64,
@@ -575,6 +588,14 @@ pub struct PatchesState {
     pub s_footer_note: String,
     pub s_empty_title: String,
     pub s_empty_desc: String,
+    pub s_match_enabled: String,
+    pub s_match_waiting: String,
+    pub s_compatible_tml: String,
+    pub s_badge_required: String,
+    pub s_badge_fit_auto: String,
+    pub s_badge_enabled: String,
+    pub s_badge_inactive: String,
+    pub mods: Vec<PatchModRef>,
     pub items: Vec<PatchItem>,
 }
 
@@ -850,6 +871,7 @@ pub struct NewsState {
 #[derive(Clone, Debug, Default)]
 pub struct WorkshopCardItem {
     pub id: String,
+    pub workshop_name: String,
     pub title: String,
     pub subtitle: String,
     pub votes_badge: String,
@@ -862,6 +884,25 @@ pub struct WorkshopCardItem {
     pub install_enabled: bool,
     pub banner_thumb_id: u64,
     pub icon_thumb_id: u64,
+    pub rank_title: String,
+    pub rank_internal_name: String,
+    pub subscriptions: i64,
+    pub votes_up: i64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct WorkshopModRef {
+    pub id: String,
+    pub valid: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct WorkshopDownloadRef {
+    pub instance: String,
+    pub status: String,
+    pub app_id: i32,
+    pub mod_id: String,
+    pub item_id: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -870,8 +911,12 @@ pub struct WorkshopState {
     pub loading: bool,
     pub has_more: bool,
     pub filters_open: bool,
+    pub keep_server_sort: bool,
     pub query: String,
-    pub count_text: String,
+    pub active_instance: String,
+    pub installed_resources: Vec<String>,
+    pub installed_mods: Vec<WorkshopModRef>,
+    pub workshop_tasks: Vec<WorkshopDownloadRef>,
     pub error: String,
     pub s_search_hint: String,
     pub s_filters_btn: String,
@@ -884,6 +929,7 @@ pub struct WorkshopState {
     pub s_footer_note: String,
     pub filter_chips: Vec<SettingChip>,
     pub items: Vec<WorkshopCardItem>,
+    pub rank_order: Vec<usize>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -897,6 +943,7 @@ pub struct DownloadTaskItem {
     pub message: String,
     pub progress: i32, // -1 if none/indeterminate, else 0..100
     pub running: bool,
+    pub active: bool,
     pub failed: bool,
     pub completed: bool,
     pub buttons: Vec<SettingBtn>,
@@ -905,7 +952,6 @@ pub struct DownloadTaskItem {
 #[derive(Clone, Debug, Default)]
 pub struct DownloadsState {
     pub concurrent_limit: u8,
-    pub has_history: bool,
     pub s_title: String,
     pub s_limit_label: String,
     pub s_clear_all: String,
@@ -1218,3 +1264,6 @@ impl Default for UiState {
 mod protocol;
 #[cfg(test)]
 mod protocol_tests;
+mod saves;
+mod settings;
+mod workshop;

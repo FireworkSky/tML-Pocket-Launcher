@@ -14,7 +14,7 @@ import org.junit.rules.TemporaryFolder
 class SteamTmlInstallTest {
     @get:Rule val temp = TemporaryFolder()
     private val packages get() = File(temp.root, "game-packages")
-    private val launcher get() = GamePackageInstaller(packages, PackageZipReader.COMMONS, SteamGameLibrary(temp.root))
+    private val launcher get() = GamePackageInstaller(packages, SteamGameLibrary(temp.root))
     private val client get() = File(temp.root, "steam-online/Steam")
     private val apps get() = File(client, "steamapps")
     private val manifest get() = File(apps, "appmanifest_1281930.acf")
@@ -184,7 +184,7 @@ class SteamTmlInstallTest {
         assertTrue(manifest.readText().contains("2721039140046070202"))
         launcher.discoverSteamGames { false }
         assertEquals(1, launcher.installedVersions().size)
-        val separate = GamePackageInstaller(temp.newFolder(), PackageZipReader.COMMONS, SteamGameLibrary(temp.root))
+        val separate = GamePackageInstaller(temp.newFolder(), SteamGameLibrary(temp.root))
         separate.discoverSteamGames { false }
         assertEquals(steam, separate.compilerRoot(null))
     }

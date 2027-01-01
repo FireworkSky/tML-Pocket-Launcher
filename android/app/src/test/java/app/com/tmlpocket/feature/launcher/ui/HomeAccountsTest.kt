@@ -13,11 +13,11 @@ class HomeAccountsTest {
         assertSame(steam, listOf(steam, gog.copy(phase = "signedOut")).primaryAccount("android"))
     }
 
-    @Test fun steamLaunchActionNeverClaimsALocalAccount() {
-        val external = HomeAccount("steam", "external")
-        assertEquals("Launch Steam client", external.status)
-        assertFalse(external.ready)
-        assertNull(listOf(external).primaryAccount("steam"))
+    @Test fun steamAccountIsOnlyPrimaryAfterSigningIn() {
+        val signedOut = steam.copy(phase = "signedOut")
+        assertEquals("Signed out", signedOut.status)
+        assertFalse(signedOut.ready)
+        assertNull(listOf(signedOut).primaryAccount("steam"))
     }
 
     @Test fun bothReadyPreferGameSourceThenSteam() {

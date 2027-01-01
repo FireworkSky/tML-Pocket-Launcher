@@ -881,6 +881,8 @@ pub struct GlRenderer {
     #[cfg(target_os = "android")]
     render_cmds: Vec<RenderCmd>,
     #[cfg(target_os = "android")]
+    ui_cache_valid: bool,
+    #[cfg(target_os = "android")]
     backdrop_prog: Option<BackdropProgram>,
     #[cfg(target_os = "android")]
     wallpaper_prog: Option<WallpaperProgram>,
@@ -932,6 +934,8 @@ impl GlRenderer {
             #[cfg(target_os = "android")]
             render_cmds: Vec::with_capacity(128),
             #[cfg(target_os = "android")]
+            ui_cache_valid: false,
+            #[cfg(target_os = "android")]
             backdrop_prog: None,
             #[cfg(target_os = "android")]
             wallpaper_prog: None,
@@ -943,6 +947,13 @@ impl GlRenderer {
             glass_prog: None,
             #[cfg(target_os = "android")]
             ui_prog: None,
+        }
+    }
+
+    pub fn invalidate_ui_cache(&mut self) {
+        #[cfg(target_os = "android")]
+        {
+            self.ui_cache_valid = false;
         }
     }
 
@@ -1168,6 +1179,7 @@ impl GlRenderer {
         glEnableVertexAttribArray(4);
         glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, stride, 48 as *const c_void);
         glBindVertexArray(0);
+        self.ui_cache_valid = false;
         true
     }
 
@@ -1303,6 +1315,7 @@ impl GlRenderer {
         self.ui_vao = 0;
         self.ui_vbo = 0;
         self.ui_vbo_cap_verts = 0;
+        self.ui_cache_valid = false;
     }
 
     #[cfg(target_os = "android")]
@@ -1491,30 +1504,29 @@ impl GlRenderer {
         };
         let skin_mode = if state.skin == Skin::Liquid { 0 } else { 1 };
 
-        build_ui_render_cmds(&list.ops, atlas, &mut self.ui_verts, &mut self.render_cmds);
-
-        // Orphan and upload the entire frame's batched UI vertices in a single VBO transfer.
-        if !self.ui_verts.is_empty() {
-            let needed = self.ui_verts.len();
-            if needed > self.ui_vbo_cap_verts {
-                self.ui_vbo_cap_verts = needed.next_power_of_two().max(512 * 6);
+        if !self.ui_cache_valid {
+            build_ui_render_cmds(&list.ops, atlas, &mut self.ui_verts, &mut self.render_cmds);
+            if !self.ui_verts.is_empty() {
+                let needed = self.ui_verts.len();
+                let stride = core::mem::size_of::<UiVertex>();
+                glBindBuffer(GL_ARRAY_BUFFER, self.ui_vbo);
+                if needed > self.ui_vbo_cap_verts {
+                    self.ui_vbo_cap_verts = needed.next_power_of_two().max(512 * 6);
+                    glBufferData(
+                        GL_ARRAY_BUFFER,
+                        (self.ui_vbo_cap_verts * stride) as GLsizeiptr,
+                        core::ptr::null(),
+                        GL_STREAM_DRAW,
+                    );
+                }
+                glBufferSubData(
+                    GL_ARRAY_BUFFER,
+                    0,
+                    (needed * stride) as GLsizeiptr,
+                    self.ui_verts.as_ptr() as *const c_void,
+                );
             }
-            let cap_bytes =
-                (self.ui_vbo_cap_verts * core::mem::size_of::<UiVertex>()) as GLsizeiptr;
-            let used_bytes = (needed * core::mem::size_of::<UiVertex>()) as GLsizeiptr;
-            glBindBuffer(GL_ARRAY_BUFFER, self.ui_vbo);
-            glBufferData(
-                GL_ARRAY_BUFFER,
-                cap_bytes,
-                core::ptr::null(),
-                GL_STREAM_DRAW,
-            );
-            glBufferSubData(
-                GL_ARRAY_BUFFER,
-                0,
-                used_bytes,
-                self.ui_verts.as_ptr() as *const c_void,
-            );
+            self.ui_cache_valid = true;
         }
 
         let mut scissor_stack: Vec<Rect> = Vec::with_capacity(8);

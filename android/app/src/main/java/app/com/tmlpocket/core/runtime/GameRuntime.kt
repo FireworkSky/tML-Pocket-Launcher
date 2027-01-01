@@ -15,6 +15,7 @@ import app.com.tmlpocket.core.config.EngineEffectsConfig
 import app.com.tmlpocket.core.config.PerfCustomConfig
 import app.com.tmlpocket.core.platform.AndroidBridge
 import app.com.tmlpocket.core.platform.NativeCoreClr
+import app.com.tmlpocket.core.platform.NativeLaunchVerify
 import app.com.tmlpocket.feature.installation.conversion.PeInterfaceArt
 import app.com.tmlpocket.feature.installation.conversion.TouchDrawings
 import app.com.tmlpocket.feature.installation.platform.GameInstances
@@ -391,6 +392,9 @@ object GameRuntime {
     }
 
     internal fun cleanOrphanAstcFiles(cacheDir: File): Int {
+        if (!cacheDir.isDirectory) return 0
+        val marker = File(cacheDir, ".legacy-ta4-ta8-cleaned")
+        if (marker.isFile) return 0
         val orphans = cacheDir.listFiles { file ->
             file.isFile && (file.name.endsWith(".ta4") || file.name.endsWith(".ta8"))
         } ?: return 0
@@ -398,6 +402,7 @@ object GameRuntime {
         for (file in orphans) {
             if (runCatching { file.delete() }.getOrDefault(false)) removed++
         }
+        runCatching { marker.writeText("1") }
         return removed
     }
 
@@ -855,7 +860,7 @@ object GameRuntime {
         try {
             val repository = RendererPluginRepository(
                 CombinedRendererPluginPackageSource(context),
-                RendererPluginAssetStager(File(context.filesDir, "renderers")),
+                RendererPluginAssetStager(File(context.filesDir, "renderers"), NativeLaunchVerify::sha256File),
                 android.os.Build.VERSION.SDK_INT,
                 RendererPluginRepository.processAbis(),
             )

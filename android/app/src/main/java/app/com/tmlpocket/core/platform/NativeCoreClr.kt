@@ -49,6 +49,12 @@ object NativeCoreClr {
     external fun nativeUpdateThermalState(pressureLevel: Int, headroom: Float)
 
     @JvmStatic
+    external fun nativeSampleProcessRssNowKiB(): Int
+
+    @JvmStatic
+    external fun nativeRecentProcessRssKiB(): Int
+
+    @JvmStatic
     external fun nativeReportMemoryTrim(level: Int)
 
     @JvmStatic

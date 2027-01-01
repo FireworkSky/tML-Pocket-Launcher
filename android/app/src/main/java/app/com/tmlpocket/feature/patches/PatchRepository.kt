@@ -15,29 +15,16 @@ class PatchRepository(private val context: android.content.Context) {
     internal val code get() = CodePatchStore(instanceDirectory)
     private val builtinSettings get() = File(instanceDirectory, ".builtin-settings")
 
-    private val builtins by lazy {
-        val files = listOf("patches/Game/manifest.json") + context.assets.list("patches/Mods").orEmpty().sorted().map { "patches/Mods/$it/manifest.json" }
-        files.flatMap { file ->
-            val entries = context.assets.open(file).bufferedReader().use { JSONArray(it.readText()) }
-            List(entries.length()) { entries.getJSONObject(it) }
-        } + context.assets.list("patches/BossEffects").orEmpty().sorted().map { folder ->
-            val assets = "patches/BossEffects/$folder"
-            val pack = context.assets.open("$assets/manifest.json").bufferedReader().use { JSONObject(it.readText()) }
-            val feature = pack.getJSONArray("patches").getJSONObject(0)
-            val versions = feature.getJSONArray("targetModVersions")
-            val packageId = pack.getString("id")
-            pack.put("id", "$packageId." + feature.getString("id"))
-                .put("required", false).put("defaultEnabled", false)
-                .put("settings", feature.getJSONArray("settings")).put("entryPoint", feature.getString("entryPoint"))
-                .put("targetModVersions", versions).put("targetModVersion", versions.strings().joinToString(" / "))
-                .put("assetDirectory", assets).put("importId", "code:$packageId:" + feature.getString("id"))
+    private val builtins: List<JSONObject>
+        get() = cachedBuiltins ?: synchronized(PatchRepository::class.java) {
+            cachedBuiltins ?: loadBuiltins(context).also { cachedBuiltins = it }
         }
-    }
 
-    private fun builtinState(): JSONObject {
+    private fun builtinState(): JSONObject = JSONObject(cachedJsonText(builtinSettingsOrLegacy()))
+
+    private fun builtinSettingsOrLegacy(): File {
         val settings = builtinSettings
-        val saved = if (settings.isFile) settings else File(directory, ".builtin-settings")
-        return if (saved.isFile) JSONObject(saved.readText()) else JSONObject()
+        return if (settings.isFile) settings else File(directory, ".builtin-settings")
     }
 
     fun legacyFrameRateCap(): Int =
@@ -60,19 +47,29 @@ class PatchRepository(private val context: android.content.Context) {
         val state = builtinState()
         val options = builtinOptions()
         val instance = instanceDirectory
+        val appStamp = runCatching {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            val versionCode = if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+            "${info.lastUpdateTime}:$versionCode"
+        }.getOrDefault("")
         val bundled = builtins.filter { it.has("assetDirectory") && enabled(it, state) }.map { patch ->
             val id = patch.getString("id")
             val root = File(instance, "bundled/$id")
             check(root.isDirectory || root.mkdirs())
             val dll = patch.getString("assembly")
-            val temp = File.createTempFile("patch-", ".tmp", root)
-            try {
-                context.assets.open(patch.getString("assetDirectory") + "/" + dll).use { input ->
-                    temp.outputStream().use { output -> input.copyTo(output) }
+            val target = File(root, dll)
+            val stamp = File(root, ".asset-version")
+            if (!target.isFile || !stamp.isFile || runCatching { stamp.readText() }.getOrNull() != appStamp) {
+                val temp = File.createTempFile("patch-", ".tmp", root)
+                try {
+                    context.assets.open(patch.getString("assetDirectory") + "/" + dll).use { input ->
+                        temp.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                    stamp.writeText(appStamp)
+                } finally {
+                    temp.delete()
                 }
-                Files.move(temp.toPath(), File(root, dll).toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            } finally {
-                temp.delete()
             }
             JSONObject(patch.toString()).put("root", root.absolutePath).put("sources", JSONArray())
                 .put("targetVersion", "").put("values", options.getJSONObject(id))
@@ -83,7 +80,7 @@ class PatchRepository(private val context: android.content.Context) {
 
     private val optionFile get() = File(instanceDirectory, ".patch-options")
 
-    private fun savedOptions(): JSONObject = optionFile.let { if (it.isFile) JSONObject(it.readText()) else JSONObject() }
+    private fun savedOptions(): JSONObject = JSONObject(cachedJsonText(optionFile))
 
     fun builtinOptions(): JSONObject {
         val saved = savedOptions()
@@ -112,10 +109,11 @@ class PatchRepository(private val context: android.content.Context) {
         val patch = builtins.single { it.getString("id") == id }
         val options = PatchOptions.validate(patch.getJSONArray("settings"), values)
         ModRepository.write(optionFile, savedOptions().put(id, options).toString())
+        invalidateCachedJsonText(optionFile)
     }
 
     private val argumentFile get() = File(instanceDirectory, ".argument-overrides")
-    private fun argumentOverrides() = argumentFile.let { if (it.isFile) JSONObject(it.readText()) else JSONObject() }
+    private fun argumentOverrides() = JSONObject(cachedJsonText(argumentFile))
 
     private fun argumentRevision(patch: JSONObject): String {
         val content = JSONObject(patch.toString()).apply { remove("enabled") }.toString()
@@ -129,6 +127,7 @@ class PatchRepository(private val context: android.content.Context) {
         validateArguments(args.strings())
         ModRepository.write(argumentFile, argumentOverrides().put(id, JSONObject()
             .put("revision", revision).put("args", args)).toString())
+        invalidateCachedJsonText(argumentFile)
     }
 
     fun list(): JSONArray =
@@ -170,20 +169,20 @@ class PatchRepository(private val context: android.content.Context) {
         val patch = JSONObject(file.readText())
         val id = patch.getString("id")
         require(builtins.none { it.getString("id") == id }) { "This built-in patch is managed by the launcher and cannot be overwritten." }
-        require(patch.getInt("format") == 1 && id.matches(Regex("[a-zA-Z0-9_-]{1,80}"))) {
+        require(patch.getInt("format") == 1 && id.length <= 80 && PATCH_ID.matches(id)) {
             "Unsupported patch manifest."
         }
         require(patch.getString("name").length in 1..100) { "The patch name is invalid." }
         val args = patch.getJSONArray("launchArguments").strings()
         validateArguments(args)
         val target = patch.optString("targetVersion")
-        require(target.matches(Regex("[0-9.a-zA-Z_-]{0,80}"))) { "Invalid target version." }
+        require(target.length <= 80 && TARGET_VERSION.matches(target)) { "Invalid target version." }
         val scope = patch.optString("scope", "game")
         require(scope == "game" || scope == "mod") { "Unsupported patch manifest." }
         val mod = patch.optString("targetMod")
         val modVersion = patch.optString("targetModVersion")
-        require(if (scope == "mod") mod.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,99}")) &&
-            modVersion.matches(Regex("([0-9]+(\\.[0-9]+){1,3})?")) else mod.isEmpty() && modVersion.isEmpty()) { "Invalid target mod" }
+        require(if (scope == "mod") mod.length <= 100 && MOD_NAME.matches(mod) &&
+            MOD_VERSION.matches(modVersion) else mod.isEmpty() && modVersion.isEmpty()) { "Invalid target mod" }
         val clean =
             JSONObject()
                 .put("format", 1)
@@ -210,6 +209,7 @@ class PatchRepository(private val context: android.content.Context) {
                 "This patch requires tModLoader ${builtin.optString("targetVersion")}"
             }
             ModRepository.write(builtinSettings, builtinState().put(id, enabled).toString(2))
+            invalidateCachedJsonText(builtinSettings)
             return
         }
         val file = path(id)
@@ -255,11 +255,38 @@ class PatchRepository(private val context: android.content.Context) {
     }
 
     private fun path(id: String): File {
-        require(id.matches(Regex("[a-zA-Z0-9_-]{1,80}"))) { "Invalid patch name." }
+        require(id.length <= 80 && PATCH_ID.matches(id)) { "Invalid patch name." }
         return File(directory, "$id.json")
     }
 
     companion object {
+        private data class CachedText(val modified: Long, val length: Long, val text: String)
+        private val textCache = java.util.concurrent.ConcurrentHashMap<String, CachedText>()
+        @Volatile private var cachedBuiltins: List<JSONObject>? = null
+        private val PATCH_ID = Regex("[a-zA-Z0-9_-]{1,80}")
+        private val TARGET_VERSION = Regex("[0-9.a-zA-Z_-]{0,80}")
+        private val MOD_NAME = Regex("[A-Za-z_][A-Za-z0-9_]{0,99}")
+        private val MOD_VERSION = Regex("([0-9]+(\\.[0-9]+){1,3})?")
+
+        private fun loadBuiltins(context: android.content.Context): List<JSONObject> {
+            val files = listOf("patches/Game/manifest.json") + context.assets.list("patches/Mods").orEmpty().sorted().map { "patches/Mods/$it/manifest.json" }
+            return files.flatMap { file ->
+                val entries = context.assets.open(file).bufferedReader().use { JSONArray(it.readText()) }
+                List(entries.length()) { entries.getJSONObject(it) }
+            } + context.assets.list("patches/BossEffects").orEmpty().sorted().map { folder ->
+                val assets = "patches/BossEffects/$folder"
+                val pack = context.assets.open("$assets/manifest.json").bufferedReader().use { JSONObject(it.readText()) }
+                val feature = pack.getJSONArray("patches").getJSONObject(0)
+                val versions = feature.getJSONArray("targetModVersions")
+                val packageId = pack.getString("id")
+                pack.put("id", "$packageId." + feature.getString("id"))
+                    .put("required", false).put("defaultEnabled", false)
+                    .put("settings", feature.getJSONArray("settings")).put("entryPoint", feature.getString("entryPoint"))
+                    .put("targetModVersions", versions).put("targetModVersion", versions.strings().joinToString(" / "))
+                    .put("assetDirectory", assets).put("importId", "code:$packageId:" + feature.getString("id"))
+            }
+        }
+
         fun matchesMod(patch: JSONObject, mods: JSONArray): Boolean = (0 until mods.length()).any { index ->
             val mod = mods.getJSONObject(index)
             val version = patch.optString("targetModVersion")
@@ -294,5 +321,22 @@ class PatchRepository(private val context: android.content.Context) {
                 "The launcher data directory argument is managed by the system and cannot be overridden."
             }
         }
+    }
+
+    private fun cachedJsonText(file: File): String {
+        if (!file.isFile) return "{}"
+        val path = file.absolutePath
+        val modified = file.lastModified()
+        val length = file.length()
+        val cached = textCache[path]
+        if (cached != null && cached.modified == modified && cached.length == length) return cached.text
+        val text = runCatching { file.readText(Charsets.UTF_8) }.getOrDefault("{}")
+        if (textCache.size > 32) textCache.clear()
+        textCache[path] = CachedText(modified, length, text)
+        return text
+    }
+
+    private fun invalidateCachedJsonText(file: File) {
+        textCache.remove(file.absolutePath)
     }
 }

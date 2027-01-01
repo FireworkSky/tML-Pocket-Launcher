@@ -1,14 +1,20 @@
 package app.com.tmlpocket.feature.mods
 
+import app.com.tmlpocket.feature.installation.domain.ArchiveZip
+import app.com.tmlpocket.feature.installation.domain.ArchiveZipLimits
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
-import java.util.zip.ZipFile
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal data class TexturePackListing(val entries: JSONArray, val icons: Map<String, ByteArray>)
+
 /** Manages Terraria resource pack files in one instance. The game controls pack selection and order. */
 internal class DownloadedTextures(private val userData: File) {
+    private data class Inspection(val manifest: JSONObject?, val icon: ByteArray?)
+
     private fun directory(archived: Boolean): File {
         val dir = File(userData, if (archived) "ResourcePacks.inactive" else "ResourcePacks")
         require(!Files.isSymbolicLink(dir.toPath())) { "The resource pack folder is a symbolic link." }
@@ -20,44 +26,38 @@ internal class DownloadedTextures(private val userData: File) {
             Files.isRegularFile(File(file, "pack.json").toPath(), NOFOLLOW_LINKS)
         } else file.isFile && file.extension.equals("zip", true)
 
-    private fun metadata(file: File): JSONObject {
-        val bytes = if (file.isDirectory) {
-            val manifest = File(file, "pack.json")
-            require(manifest.length() in 1..131072L)
-            manifest.readBytes()
-        } else ZipFile(file).use { zip ->
-            val entry = requireNotNull(zip.getEntry("pack.json"))
-            require(entry.size in 1..131072L)
-            val out = ByteArray(entry.size.toInt())
-            java.io.DataInputStream(zip.getInputStream(entry)).use { it.readFully(out) }
-            out
+    private fun inspect(file: File): Inspection {
+        if (file.isDirectory) {
+            val manifest = runCatching {
+                BoundedJson.parseObject(
+                    BoundedJson.readBytes(File(file, "pack.json"), MAX_MANIFEST_BYTES),
+                    MAX_MANIFEST_BYTES,
+                )
+            }.getOrNull()
+            val icon = runCatching {
+                BoundedJson.readBytes(File(file, "icon.png"), MAX_ICON_BYTES)
+            }.getOrNull()
+            return Inspection(manifest, icon)
         }
-        return JSONObject(bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF"))
-    }
-
-    private fun thumbnail(file: File): String? {
-        val bytes = if (file.isDirectory) {
-            val icon = File(file, "icon.png")
-            if (!Files.isRegularFile(icon.toPath(), NOFOLLOW_LINKS) || icon.length() !in 1..2097152L) return null
-            icon.readBytes()
-        } else ZipFile(file).use { zip ->
-            val icon = zip.getEntry("icon.png") ?: return null
-            if (icon.size !in 1..2097152L) return null
-            ByteArray(icon.size.toInt()).also { data -> java.io.DataInputStream(zip.getInputStream(icon)).use { it.readFully(data) } }
-        }
-        val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-        if (options.outWidth <= 0 || options.outHeight <= 0) return null
-        options.inJustDecodeBounds = false
-        while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize.coerceAtLeast(1) > 96) {
-            options.inSampleSize = options.inSampleSize.coerceAtLeast(1) * 2
-        }
-        val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
         return try {
-            val out = java.io.ByteArrayOutputStream()
-            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
-            "data:image/png;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
-        } finally { bitmap.recycle() }
+            val limits = ArchiveZipLimits(
+                maxArchiveBytes = MAX_ARCHIVE_SIZE,
+                maxTotalBytes = MAX_ARCHIVE_SIZE,
+                maxFileBytes = MAX_ARCHIVE_SIZE,
+                maxEntries = MAX_ENTRIES,
+                maxNameBytes = 1024,
+                maxDepth = 64,
+                maxReadBytes = MAX_MANIFEST_BYTES + MAX_ICON_BYTES,
+            )
+            val entries = ArchiveZip.readEntries(file, listOf("pack.json", "icon.png"), limits)
+            val manifestBytes = entries.getOrNull(0)?.takeIf { it.size in 1..MAX_MANIFEST_BYTES }
+            val manifest = manifestBytes?.let { bytes ->
+                runCatching { BoundedJson.parseObject(bytes, MAX_MANIFEST_BYTES) }.getOrNull()
+            }
+            Inspection(manifest, entries.getOrNull(1)?.takeIf { it.size in 1..MAX_ICON_BYTES })
+        } catch (_: Exception) {
+            Inspection(null, null)
+        }
     }
 
     private fun diskSize(file: File): Long {
@@ -67,44 +67,55 @@ internal class DownloadedTextures(private val userData: File) {
         }
     }
 
-    fun list(): JSONArray {
+    fun list(): JSONArray = listWithIcons().entries
+
+    fun listWithIcons(): TexturePackListing {
         val result = JSONArray()
+        val icons = linkedMapOf<String, ByteArray>()
         for (archived in listOf(false, true)) {
             val directory = directory(archived)
             if (!directory.exists()) continue
             val entries = checkNotNull(directory.listFiles()) { "Could not read the resource pack folder." }
             for (file in entries.filter(::candidate).sortedBy { it.name.lowercase() }) {
-                val info = runCatching { metadata(file) }.getOrNull()
+                val inspection = inspect(file)
+                val info = inspection.manifest
                 val version = info?.optJSONObject("Version")
-                result.put(JSONObject().put("file", file.name).put("archived", archived)
+                val row = JSONObject().put("file", file.name).put("archived", archived)
                     .put("workshopId", WorkshopContentInstaller.installedResourceId(file).orEmpty())
                     .put("title", info?.optString("Name").orEmpty().ifBlank { file.name })
                     .put("author", info?.optString("Author").orEmpty())
-                    .put("icon", runCatching { thumbnail(file) }.getOrNull().orEmpty())
                     .put("size", runCatching { diskSize(file) }.getOrNull() ?: JSONObject.NULL)
                     .put("description", info?.optString("Description").orEmpty())
                     .put("version", version?.let { "${it.optInt("major")}.${it.optInt("minor")}" }.orEmpty())
-                    .put("valid", info != null))
+                    .put("valid", info != null)
+                inspection.icon?.let { bytes ->
+                    val key = "${if (archived) 1 else 0}:${file.name}"
+                    icons[key] = bytes
+                    row.put("iconKey", key)
+                }
+                result.put(row)
             }
         }
-        return result
+        return TexturePackListing(result, icons)
     }
 
     fun importZip(input: File) {
-        val info = ZipFile(input).use { zip ->
-            require(zip.size() in 1..100000) { "Invalid number of entries in the resource pack." }
-            var total = 0L
-            for (entry in zip.entries()) {
-                val path = entry.name.replace('\\', '/')
-                require(!path.startsWith('/') && path.split('/').none { it == ".." || it.contains(':') }) { "Invalid path in the resource pack." }
-                require(entry.size in 0..(1024L * 1024 * 1024 - total)) { "The resource pack exceeds the size limit." }
-                total += entry.size
-            }
-            val entry = requireNotNull(zip.getEntry("pack.json")) { "The ZIP is missing pack.json at its root." }
-            require(entry.size in 1..131072L) { "Invalid resource pack manifest size." }
-            val data = ByteArray(entry.size.toInt())
-            java.io.DataInputStream(zip.getInputStream(entry)).use { it.readFully(data) }
-            JSONObject(data.toString(Charsets.UTF_8).removePrefix("\uFEFF"))
+        val info = try {
+            val limits = ArchiveZipLimits(
+                maxArchiveBytes = MAX_ARCHIVE_SIZE,
+                maxTotalBytes = MAX_ARCHIVE_SIZE,
+                maxFileBytes = MAX_ARCHIVE_SIZE,
+                maxEntries = MAX_ENTRIES,
+                maxNameBytes = 1024,
+                maxDepth = 64,
+                maxReadBytes = MAX_MANIFEST_BYTES,
+            )
+            val entries = ArchiveZip.readEntries(input, listOf("pack.json"), limits)
+            val data = requireNotNull(entries.getOrNull(0)) { "The ZIP is missing pack.json at its root." }
+            require(data.size in 1..MAX_MANIFEST_BYTES) { "Invalid resource pack manifest size." }
+            BoundedJson.parseObject(data, MAX_MANIFEST_BYTES)
+        } catch (failure: IOException) {
+            throw IllegalArgumentException(failure.message ?: "Invalid resource pack.", failure)
         }
         val title = info.optString("Name").trim().filter { it.isLetterOrDigit() || it in " -_" }.take(64).ifBlank { "Texture pack" }
         val dir = directory(false)
@@ -146,5 +157,12 @@ internal class DownloadedTextures(private val userData: File) {
             else -> throw IllegalArgumentException("Unsupported resource pack action.")
         }
         return true
+    }
+
+    private companion object {
+        const val MAX_ARCHIVE_SIZE = 1024L * 1024 * 1024
+        const val MAX_ENTRIES = 100_000
+        const val MAX_MANIFEST_BYTES = 131_072L
+        const val MAX_ICON_BYTES = 2L * 1024 * 1024
     }
 }

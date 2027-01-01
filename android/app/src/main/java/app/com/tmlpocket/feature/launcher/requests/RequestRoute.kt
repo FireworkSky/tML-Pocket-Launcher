@@ -11,7 +11,7 @@ internal fun requestRoute(name: String): RequestRoute = when (name) {
     "store.gog.installers", "store.profiles" -> RequestRoute.CATALOG
     "files.roots", "files.list", "files.image",
     "files.export", "mods.icons", "mods.configs.list",
-    "mods.configs.read", "textures.list", "import",
+    "mods.configs.read", "textures.list", "import", "steam.discard",
     "controls.read", "controls.packs.list", "controls.packs.preview" -> RequestRoute.FILES
     "workshop.checkMods", "logs", "storage",
     "terraria.mobile.inspect", "controls.art",
@@ -36,6 +36,7 @@ private val stoppedGameRequests = setOf(
     "patches.toggle", "patches.delete", "runtime.download10",
     "runtime.download11", "controls.save", "controls.packs.save",
     "controls.packs.apply", "controls.packs.import", "controls.packs.delete", "storage.enable", "launch.check", "store.deck.prepare", "store.deck.manage", "store.deck.check",
+    "store.steam.download", "steam.import",
     "terraria.mobile.use", "terraria.mobile.convert", "terraria.select",
     "terraria.uninstall", "translation.prepare", "translation.commit", "translation.export", "translation.remove",
 )

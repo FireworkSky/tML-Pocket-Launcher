@@ -62,7 +62,9 @@ import android.view.SurfaceView
 abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
     private external fun nativeSetHardwareKeyboard(active: Boolean)
     private external fun nativeSurfaceMouse(x: Float, y: Float, buttons: Int)
+    private var relativeMouseActive = false
     private val inputDevices = GameInputDevices(::nativeSetHardwareKeyboard) {
+        relativeMouseActive = false
         nativeSurfaceMouse(0f, 0f, MOUSE_DISCONNECTED)
     }
     private var ignoringEdgeTouch = false
@@ -116,9 +118,13 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
         if (!bridgeAttached || !activityResumed || !hasWindowFocus() || view.width <= 0 || view.height <= 0) return
         inputDevices.mouse(event.deviceId)
         if (relative) {
-            nativeSurfaceMouse(0f, 0f, MOUSE_RELATIVE)
+            if (!relativeMouseActive) {
+                relativeMouseActive = true
+                nativeSurfaceMouse(0f, 0f, MOUSE_RELATIVE)
+            }
             return
         }
+        relativeMouseActive = false
         val buttons = when (event.actionMasked) {
             MotionEvent.ACTION_CANCEL -> 0
             MotionEvent.ACTION_DOWN -> event.buttonState.takeIf { it != 0 } ?: MotionEvent.BUTTON_PRIMARY
@@ -822,6 +828,7 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
         if (surfaceAspectWidth == nextW && surfaceAspectHeight == nextH) return
         surfaceAspectWidth = nextW
         surfaceAspectHeight = nextH
+        AndroidBridge.invalidateDisplaySizeCache()
         applySurfaceAspectLayout()
     }
 

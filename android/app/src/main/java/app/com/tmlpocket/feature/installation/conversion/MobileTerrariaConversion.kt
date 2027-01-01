@@ -1,26 +1,23 @@
 package app.com.tmlpocket.feature.installation.conversion
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.os.Looper
 import android.system.Os
 import android.system.OsConstants
 import app.com.tmlpocket.R
-import app.com.tmlpocket.core.platform.loadNativeLibrary
-import app.com.tmlpocket.feature.installation.MobileTerrariaConverter.convertNative
 import app.com.tmlpocket.feature.installation.domain.MobileContent
 import app.com.tmlpocket.feature.installation.domain.MobileContent.CACHE_SCHEMA
-import app.com.tmlpocket.feature.installation.domain.MobileContent.checkPath
 import app.com.tmlpocket.feature.installation.platform.MobileConversionProfile.profileDigest
 import app.com.tmlpocket.feature.installation.platform.MobileTerrariaPackage
-import java.io.DataOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
+import java.security.MessageDigest
 import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.security.MessageDigest
 import java.util.concurrent.CancellationException
-import java.util.zip.ZipFile
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -28,7 +25,6 @@ internal object MobileTerrariaConversion {
     private const val INSTALL = 1
     private const val WARM_TEXTURES = 2
     private const val REIMPORT = "Select the Android edition again on the Games page to refresh its assets."
-    private val legacySplash = Regex("""Images/logo_[1-8]\.xnb""")
 
     @Synchronized
     fun convertInstalled(
@@ -52,30 +48,29 @@ internal object MobileTerrariaConversion {
         val workspace = Files.createTempDirectory(parent.toPath(), ".conversion-").toFile()
         try {
             check(workspace.usableSpace >= 2L * 1024 * 1024 * 1024) { "Conversion requires at least 2 GiB of free space." }
-            val profileTextures = prepareInventory(context, workspace)
+            val profileTextures = prepareProfileWorkspace(context, workspace)
             for ((id, name) in mapOf(R.raw.pe_music_settings to "TerrariaMusic.xgs", R.raw.pe_music_cues to "Sound Bank.xsb")) {
                 context.resources.openRawResource(id).use { copyBounded(it, File(workspace, name), MAX_PROFILE_ENTRY) }
             }
             extractUnity(archives, workspace, listOf("data.unity3d", "resources.resource"), progress)
-            val controlSprites = prepareControlRecipes(context, workspace)
+            val controlSprites = profileTextures.controlSprites
             val staged = File(workspace, "result")
-            loadNativeLibrary("terraria_converter")
-            val report = JSONObject(convertNative(workspace.absolutePath, staged.absolutePath, progress, INSTALL))
+            val report = JSONObject(ConversionNative.convert(workspace.absolutePath, staged.absolutePath, progress, INSTALL))
             check(report.getBoolean("complete"))
             val art = File(staged, MobileContent.CONTROL_ART_DIRECTORY)
             val missing = controlSprites.filter { !File(art, "$it.rawimg").isFile }
             check(report.getInt("control_sprites") == controlSprites.size - missing.size)
             // Keep the source extraction pristine. PE-only substitutes live in the app cache.
             report.put("missing_control_sprites", JSONArray(missing))
-            MobileUiTextures.write(context, staged, profileTextures.generated)
-            report.put("tml_textures", JSONArray(profileTextures.tml))
-            report.put("generated_ui_textures", JSONArray(profileTextures.generated.keys))
+            ConversionNative.writeUiTextures(staged, profileTextures.generatedRequests, workshopProgress(context))
+            report.put("tml_textures", JSONArray(profileTextures.tmlTextures))
+            report.put("generated_ui_textures", JSONArray(profileTextures.generatedUiTextures))
             report.put("texture_cache_schema", CACHE_SCHEMA)
             report.put("texture_profile", profileDigest(context))
             report.put("source_apk", MobileTerrariaPackage.fingerprint(info))
-            report.put("required_files", report.getInt("required_files") + profileTextures.generated.size)
+            report.put("required_files", report.getInt("required_files") + profileTextures.generatedUiTextures.size)
             report.getJSONObject("converted").let { converted ->
-                converted.put("Images", converted.optInt("Images") + profileTextures.generated.size)
+                converted.put("Images", converted.optInt("Images") + profileTextures.generatedUiTextures.size)
             }
             File(staged, "conversion-report.json").writeText(report.toString())
             check(MobileTerrariaPackage.fingerprint(MobileTerrariaPackage.requireInstalled(context, packageName)) ==
@@ -120,15 +115,14 @@ internal object MobileTerrariaConversion {
             if (destination.exists()) check(destination.deleteRecursively())
             val workspace = Files.createTempDirectory(cache.toPath(), ".warm-").toFile()
             try {
-                prepareInventory(context, workspace)
+                prepareProfileWorkspace(context, workspace)
                 extractUnity(MobileTerrariaPackage.archives(info), workspace, listOf("data.unity3d"), progress)
                 val staged = File(workspace, "result")
-                loadNativeLibrary("terraria_converter")
-                val result = JSONObject(convertNative(workspace.absolutePath, staged.absolutePath, progress, WARM_TEXTURES))
+                val result = JSONObject(ConversionNative.convert(workspace.absolutePath, staged.absolutePath, progress, WARM_TEXTURES))
                 check(result.getBoolean("complete")) { "Incomplete Terraria PE texture cache" }
                 val pack = File(staged, "textures.bin")
                 val index = File(staged, "textures.tsv")
-                verifyIndex(workspace, index, pack)
+                ConversionNative.verifyTextureIndex(workspace, index, pack)
                 val stamp = File(staged, "ready.json")
                 stamp.writeText(JSONObject().put("bytes", pack.length()).put("index", sha256(index.readBytes())).toString())
                 listOf(pack, index, stamp, staged).forEach(::sync)
@@ -167,38 +161,11 @@ internal object MobileTerrariaConversion {
         }
     }
 
-    private fun verifyIndex(workspace: File, index: File, pack: File) {
-        val remaining = File(workspace, "inventory.tsv").useLines { lines ->
-            lines.filter { it.startsWith("Images/") }.associate { line ->
-                val (name, width, height) = line.split('\t')
-                name.removeSuffix(".xnb") to (12L + 4L * width.toInt() * height.toInt())
-            }.toMutableMap()
-        }
-        check(remaining.isNotEmpty())
-        var end = 0L
-        index.forEachLine { line ->
-            val fields = line.split('\t')
-            check(fields.size == 4)
-            val (name, offset, stored, raw) = fields
-            val rawBytes = raw.toLong()
-            val storedBytes = stored.toLong()
-            check(remaining.remove(name) == rawBytes && offset.toLong() == end && storedBytes in 1..rawBytes) {
-                "Invalid PE texture index: $name"
-            }
-            end = Math.addExact(end, storedBytes)
-        }
-        check(remaining.isEmpty() && pack.isFile && end == pack.length()) { "Incomplete Terraria PE texture cache" }
-    }
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-    private fun cacheReady(directory: File): Boolean = runCatching {
-        val stamp = JSONObject(File(directory, "ready.json").readText())
-        val bytes = stamp.getLong("bytes")
-        bytes > 0 && File(directory, "textures.bin").length() == bytes &&
-            sha256(File(directory, "textures.tsv").readBytes()) == stamp.getString("index")
-    }.getOrDefault(false)
-
-    private fun sha256(bytes: ByteArray) = hex(MessageDigest.getInstance("SHA-256").digest(bytes))
-    private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
+    private fun cacheReady(directory: File): Boolean =
+        ConversionNative.textureCacheReady(directory)
 
     private fun extractUnity(
         archives: List<File>,
@@ -208,19 +175,17 @@ internal object MobileTerrariaConversion {
     ) {
         val pending = names.toMutableSet()
         for (archive in archives) {
-            ZipFile(archive).use { zip ->
-                for (name in names) {
-                    if (name !in pending) continue
-                    val entry = zip.getEntry(MobileTerrariaPackage.DATA + name) ?: continue
-                    require(!entry.isDirectory && entry.size in 1..MAX_UNITY_ENTRY) { "Invalid Unity asset size." }
-                    zip.getInputStream(entry).use { input ->
-                        copyBounded(input, File(workspace, name), entry.size) {
-                            if (!progress.update("extract", names.indexOf(name), names.size)) {
-                                throw CancellationException("Android asset conversion canceled.")
-                            }
-                        }
-                    }
-                    pending.remove(name)
+            for ((index, name) in names.withIndex()) {
+                if (name !in pending) continue
+                when (ConversionNative.extractZipEntry(
+                    archive, MobileTerrariaPackage.DATA + name, File(workspace, name),
+                    MAX_UNITY_ENTRY, index, names.size, progress,
+                )) {
+                    ConversionNative.ZIP_EXTRACTED -> pending.remove(name)
+                    ConversionNative.ZIP_NOT_FOUND -> Unit
+                    ConversionNative.ZIP_CANCELLED ->
+                        throw CancellationException("Android asset conversion canceled.")
+                    else -> error("Unexpected ZIP extraction result.")
                 }
             }
             if (pending.isEmpty()) break
@@ -228,112 +193,51 @@ internal object MobileTerrariaConversion {
         check(pending.isEmpty()) { "The package is missing Unity assets." }
     }
 
-    private fun prepareControlRecipes(context: Context, workspace: File): List<String> {
-        val recipes = context.assets.open("mobile-controls/control-sprites.json").bufferedReader().use {
-            JSONObject(it.readText()).getJSONObject("assets")
-        }
-        val names = recipes.keys().asSequence().toList()
-        DataOutputStream(File(workspace, "control-recipes").outputStream().buffered()).use { output ->
-            fun number(value: Int) = output.writeInt(Integer.reverseBytes(value))
-            fun coordinates(objectValue: JSONObject, key: String, size: Int, absent: Int = 0) {
-                val array = objectValue.optJSONArray(key)
-                check(array == null || array.length() == size)
-                repeat(size) { number(array?.getInt(it) ?: absent) }
-            }
+    private fun prepareProfileWorkspace(context: Context, workspace: File): ConversionNative.WorkspaceSummary =
+        ConversionNative.prepareWorkspace(
+            workspace,
+            readRawBounded(context, R.raw.pe_texture_layout, MAX_LAYOUT_BYTES),
+            readRawBounded(context, R.raw.pe_conversion_inventory, MAX_PROFILE_JSON_BYTES),
+            context.assets.open("mobile-controls/control-sprites.json").use { input ->
+                readBounded(input, MAX_PROFILE_JSON_BYTES)
+            },
+        )
 
-            number(1)
-            number(names.size)
-            for (name in names) {
-                val recipe = recipes.getJSONObject(name)
-                val layers = recipe.optJSONArray("layers") ?: JSONArray().put(recipe)
-                val palette = recipe.optJSONArray("palette")
-                output.write(name.toByteArray(Charsets.US_ASCII))
-                output.writeByte(0)
-                coordinates(recipe, "size", 2)
-                val flags = (if (recipe.optBoolean("flip_y")) 1 else 0) or
-                    (if (palette != null) 2 else 0) or
-                    (if (recipe.optBoolean("gold_contour")) 4 else 0) or
-                    (if (recipe.optBoolean("iris")) 8 else 0)
-                output.writeByte(flags)
-                output.writeByte(layers.length())
-                repeat(layers.length()) {
-                    val layer = layers.getJSONObject(it)
-                    number(layer.getString("sprite").toUInt(16).toInt())
-                    coordinates(layer, "crop", 4)
-                    coordinates(layer, "frame", 2)
-                    coordinates(layer, "at", 2, -1)
-                }
-                if (palette != null) {
-                    check(palette.length() == 2)
-                    repeat(2) { index ->
-                        val color = palette.getJSONArray(index)
-                        check(color.length() == 4)
-                        repeat(4) { output.writeByte(color.getInt(it)) }
-                    }
-                }
-            }
+    private fun workshopProgress(context: Context): ConversionNative.Pixels {
+        val bytes = readRawBounded(context, R.drawable.material_workshop_progress, MAX_PROFILE_JSON_BYTES)
+        ConversionNative.decodeImage(
+            bytes = bytes,
+            maxWidth = 4096,
+            maxHeight = 4096,
+            maxPixels = 16_777_216,
+            maxBytes = MAX_PROFILE_JSON_BYTES,
+            downsample = false,
+        )?.let { return it }
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error("Missing workshop progress artwork")
+        try {
+            val argb = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(argb, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            return ConversionNative.Pixels(bitmap.width, bitmap.height, argb)
+        } finally {
+            bitmap.recycle()
         }
-        return names
     }
 
-    private data class ProfileTextures(
-        val tml: List<String>,
-        val generated: Map<String, Pair<Int, Int>>,
-    )
+    private fun readRawBounded(context: Context, id: Int, limit: Int): ByteArray =
+        context.resources.openRawResource(id).use { input -> readBounded(input, limit) }
 
-    private fun prepareInventory(context: Context, workspace: File): ProfileTextures {
-        val inventory = sortedMapOf<String, Pair<Int, Int>>()
-        val tmlTextures = mutableListOf<String>()
-        val generated = sortedMapOf<String, Pair<Int, Int>>()
-        context.resources.openRawResource(R.raw.pe_texture_layout).bufferedReader().useLines { lines ->
-            val rows = lines.iterator()
-            val header = rows.next().removePrefix("\uFEFF").split('\t')
-            val path = header.indexOf("Path")
-            val width = header.indexOf("Width")
-            val height = header.indexOf("Height")
-            require(minOf(path, width, height) >= 0) { "Invalid texture manifest." }
-            for (line in rows) {
-                if (line.isBlank()) continue
-                val fields = line.split('\t')
-                val name = fields[path] + ".xnb"
-                checkPath(name, "Images/")
-                if (legacySplash.matches(name) ||
-                    name.startsWith("Images/UI/Minimap/") && "/MinimapButton_" in name) continue
-                val size = fields[width].toInt() to fields[height].toInt()
-                require(size.first > 0 && size.second > 0)
-                inventory[name] = size
-            }
+    private fun readBounded(input: InputStream, limit: Int): ByteArray {
+        val output = ByteArrayOutputStream(minOf(limit, 256 * 1024))
+        val buffer = ByteArray(64 * 1024)
+        var size = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            size += count
+            check(size <= limit) { "The profile manifest exceeds the size limit." }
+            output.write(buffer, 0, count)
         }
-        val metadata = context.resources.openRawResource(R.raw.pe_conversion_inventory).bufferedReader().use {
-            JSONObject(it.readText())
-        }
-        inventory["Images/UI/ModPackLocation.xnb"] = 14 to 14
-        val assets = metadata.getJSONArray("soundsAndFonts")
-        repeat(assets.length()) { index ->
-            val name = assets.getString(index)
-            checkPath(name, if (name.startsWith("Sounds/")) "Sounds/" else "Fonts/")
-            inventory[name] = 0 to 0
-        }
-        metadata.getJSONArray("tmlTextures").let { textures ->
-            for (index in 0 until textures.length()) {
-                val name = textures.getString(index)
-                checkPath(name, "Images/")
-                require(inventory.remove(name) != null) { "Invalid tModLoader texture in profile: $name" }
-                tmlTextures.add(name)
-            }
-        }
-        metadata.getJSONArray("uiTextures").let { textures ->
-            for (index in 0 until textures.length()) {
-                val name = textures.getString(index)
-                checkPath(name, "Images/UI/")
-                generated[name] = requireNotNull(inventory.remove(name)) { "Invalid generated UI texture: $name" }
-            }
-        }
-        require(inventory.isNotEmpty()) { "The asset manifest is empty." }
-        File(workspace, "inventory.tsv").bufferedWriter().use { writer ->
-            for ((name, size) in inventory) writer.write("$name\t${size.first}\t${size.second}\n")
-        }
-        return ProfileTextures(tmlTextures, generated)
+        return output.toByteArray()
     }
 
     private fun copyBounded(input: InputStream, file: File, limit: Long, progress: () -> Unit = {}) {
@@ -354,4 +258,6 @@ internal object MobileTerrariaConversion {
 
     private const val MAX_UNITY_ENTRY = 1024L * 1024 * 1024
     private const val MAX_PROFILE_ENTRY = 64L * 1024 * 1024
+    private const val MAX_PROFILE_JSON_BYTES = 16 * 1024 * 1024
+    private const val MAX_LAYOUT_BYTES = 16 * 1024 * 1024
 }

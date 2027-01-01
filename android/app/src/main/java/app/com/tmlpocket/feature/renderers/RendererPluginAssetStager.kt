@@ -12,7 +12,10 @@ data class StagedRenderer(
     val libraryDirectory: File,
 )
 
-class RendererPluginAssetStager(private val root: File) {
+class RendererPluginAssetStager(
+    private val root: File,
+    private val fileHash: ((File) -> String?)? = null,
+) {
     fun stage(plugin: RendererPlugin, openAsset: (String) -> InputStream): StagedRenderer {
         val versionDirectory = File(root, "${plugin.packageName}/${plugin.packageVersionCode}/${plugin.rendererId}")
         val target = File(versionDirectory, plugin.descriptorDigest())
@@ -33,19 +36,21 @@ class RendererPluginAssetStager(private val root: File) {
         try {
             plugin.libraries.forEach { library ->
                 val output = File(temporary, library.fileName)
-                val digest = MessageDigest.getInstance("SHA-256")
+                val digest = if (fileHash != null) null else MessageDigest.getInstance("SHA-256")
                 openAsset(library.assetPath).use { input ->
                     output.outputStream().buffered().use { stream ->
                         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                         while (true) {
                             val count = input.read(buffer)
                             if (count < 0) break
-                            digest.update(buffer, 0, count)
+                            digest?.update(buffer, 0, count)
                             stream.write(buffer, 0, count)
                         }
                     }
                 }
-                val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                val actual = fileHash?.invoke(output)
+                    ?: digest?.digest()?.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                    ?: error("Could not hash ${library.fileName}")
                 require(actual == library.sha256) { "SHA-256 mismatch for ${library.fileName}" }
                 lockLibraryPermissions(output)
             }
@@ -79,6 +84,7 @@ class RendererPluginAssetStager(private val root: File) {
     }
 
     private fun sha256(file: File): String {
+        fileHash?.invoke(file)?.let { return it }
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
             val buffer = ByteArray(DEFAULT_BUFFER_SIZE)

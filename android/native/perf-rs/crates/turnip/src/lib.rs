@@ -625,6 +625,72 @@ pub unsafe extern "C" fn rs_turnip_prepare(
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn rs_turnip_elf_aligned(
+    path: *const c_char,
+    page_size: u64,
+) -> bool {
+    if path.is_null() {
+        return false;
+    }
+    let Ok(path) = CStr::from_ptr(path).to_str() else {
+        return false;
+    };
+    if page_size <= 4096 {
+        return true;
+    }
+    let Ok(mut file) = fs::File::open(path) else {
+        return false;
+    };
+    use std::io::{Read, Seek, SeekFrom};
+    let mut header = [0u8; 64];
+    if file.read_exact(&mut header).is_err() {
+        return false;
+    }
+    if header[0] != 0x7f
+        || header[1] != b'E'
+        || header[2] != b'L'
+        || header[3] != b'F'
+        || header[4] != 2
+        || header[5] != 1
+    {
+        return false;
+    }
+    let phoff = u64::from_le_bytes(header[32..40].try_into().unwrap());
+    let phentsize = u16::from_le_bytes(header[54..56].try_into().unwrap()) as u64;
+    let phnum = u16::from_le_bytes(header[56..58].try_into().unwrap()) as u64;
+    if phoff == 0 || phentsize < 56 || phnum == 0 || phnum > 128 {
+        return false;
+    }
+    let mut ph = vec![0u8; phentsize as usize];
+    let mut saw_load = false;
+    for index in 0..phnum {
+        if file
+            .seek(SeekFrom::Start(phoff + index * phentsize))
+            .is_err()
+        {
+            return false;
+        }
+        if file.read_exact(&mut ph).is_err() {
+            return false;
+        }
+        let p_type = u32::from_le_bytes(ph[0..4].try_into().unwrap());
+        if p_type == 1 {
+            saw_load = true;
+            let p_offset = u64::from_le_bytes(ph[8..16].try_into().unwrap());
+            let p_vaddr = u64::from_le_bytes(ph[16..24].try_into().unwrap());
+            let p_align = u64::from_le_bytes(ph[48..56].try_into().unwrap());
+            if p_align < page_size {
+                return false;
+            }
+            if (p_offset & (page_size - 1)) != (p_vaddr & (page_size - 1)) {
+                return false;
+            }
+        }
+    }
+    saw_load
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn rs_turnip_set_turbo(enabled: bool) -> bool {
     let kgsl_fd = open(b"/dev/kgsl-3d0\0".as_ptr() as *const c_char, O_RDWR);
     if kgsl_fd < 0 {

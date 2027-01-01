@@ -36,16 +36,31 @@ internal object MobileTerrariaPackage {
     fun completeControlArt(context: Context, terrariaRoot: File): File? =
         MobileContent.convertedControlArt(terrariaRoot)?.takeIf { hasControlSprites(context, it) }
 
+    private class SpriteRule(val name: String, val optional: Boolean)
+
+    @Volatile private var cachedSpriteRules: Array<SpriteRule>? = null
+
     internal fun hasControlSprites(context: Context, root: File): Boolean {
         if (!root.isDirectory) return false
-        val recipes = context.assets.open("mobile-controls/control-sprites.json").bufferedReader().use {
-            JSONObject(it.readText()).getJSONObject("assets")
+        val rules = cachedSpriteRules ?: run {
+            val assets = context.assets.open("mobile-controls/control-sprites.json").bufferedReader().use {
+                JSONObject(it.readText()).getJSONObject("assets")
+            }
+            val list = ArrayList<SpriteRule>(assets.length())
+            val keys = assets.keys()
+            while (keys.hasNext()) {
+                val name = keys.next()
+                list.add(SpriteRule(name, assets.getJSONObject(name).optBoolean("optional")))
+            }
+            list.toTypedArray().also { cachedSpriteRules = it }
         }
         // Only allow gaps recorded by the converter, never silently accept a damaged import.
         val missing = MobileContent.excluded(root)
-        return recipes.keys().asSequence().all { name ->
-            File(root, "$name.rawimg").length() > 12 || name in missing || recipes.getJSONObject(name).optBoolean("optional")
+        for (rule in rules) {
+            if (rule.optional || rule.name in missing) continue
+            if (File(root, "${rule.name}.rawimg").length() <= 12) return false
         }
+        return true
     }
 
     fun interface Progress {

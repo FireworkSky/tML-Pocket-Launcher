@@ -285,7 +285,8 @@ internal fun ModDetailSheet(
         ?: localId.ifBlank { workshopId }
     val translator = InstalledModTranslator.get(context)
     val translationState by translator.state.collectAsState()
-    val translatingEnabled = translationState.activeFor(ui.language) && !ui.launching && !ui.state.optBoolean("gameRunning")
+    val gameRunning by remember { derivedStateOf { ui.state.optBoolean("gameRunning") } }
+    val translatingEnabled = translationState.activeFor(ui.language) && !ui.launching && !gameRunning
     var original by rememberSaveable(workshopId, localId, translatingEnabled) { mutableStateOf(false) }
     var configResult by remember(workshopId, localId, activeTab) { mutableStateOf(TranslationResult()) }
     val modId = localId.ifBlank {

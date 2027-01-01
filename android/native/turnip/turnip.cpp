@@ -3,6 +3,7 @@
 extern "C" {
 bool rs_turnip_prepare(const char* native_dir, const char* driver_dir, const char* library_name);
 bool rs_turnip_set_turbo(bool enabled);
+bool rs_turnip_elf_aligned(const char* path, uint64_t page_size);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -40,4 +41,15 @@ Java_app_com_tmlpocket_feature_renderers_TurnipDriver_prepare(
 extern "C" JNIEXPORT jboolean JNICALL
 Java_app_com_tmlpocket_feature_renderers_TurnipDriver_setTurbo(JNIEnv*, jobject, jboolean enabled) {
     return rs_turnip_set_turbo(enabled != JNI_FALSE) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_app_com_tmlpocket_feature_renderers_TurnipDriver_nativeElfAligned(
+    JNIEnv* env, jobject, jstring path, jlong pageSize) {
+    if (path == nullptr || pageSize <= 0) return JNI_FALSE;
+    const char* utf8 = env->GetStringUTFChars(path, nullptr);
+    if (utf8 == nullptr) return JNI_FALSE;
+    const bool ok = rs_turnip_elf_aligned(utf8, static_cast<uint64_t>(pageSize));
+    env->ReleaseStringUTFChars(path, utf8);
+    return ok ? JNI_TRUE : JNI_FALSE;
 }

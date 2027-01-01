@@ -9,6 +9,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.com.tmlpocket.R
+import app.com.tmlpocket.feature.installation.conversion.ConversionNative
+import app.com.tmlpocket.feature.mods.TexturePackListing
 import app.com.tmlpocket.feature.releases.ReleaseOrder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -28,7 +30,7 @@ import org.json.JSONObject
 internal class RustLibraryState(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val uploadThumb: (thumbId: Long, w: Int, h: Int, rgba: ByteArray) -> Unit,
+    private val uploadThumb: (thumbId: Long, w: Int, h: Int, argb: IntArray) -> Unit,
 ) {
     private val appContext = context.applicationContext
     val saves = RustSaveState(appContext, scope, uploadThumb)
@@ -266,6 +268,7 @@ internal class RustLibraryState(
             val dataMap = modsIconData.toMutableMap()
             val thumbMap = modsThumbIds.toMutableMap()
             val patchThumbs = patchesThumbIds.toMutableMap()
+            var changed = false
             for (batch in mods.chunked(20)) {
                 try {
                     val found = ui.request("mods.icons", params("ids" to JSONArray(batch.map { it.getString("id") }))) as JSONObject
@@ -274,22 +277,27 @@ internal class RustLibraryState(
                         val id = keys.next()
                         val dataUri = found.optString(id)
                         if (dataUri.startsWith("data:image/")) {
+                            if (dataMap[id] != dataUri) changed = true
                             dataMap[id] = dataUri
                             val tid = thumbHash("mod:$instance:$id")
                             if (decodeAndUploadDataUri(tid, dataUri, 128)) {
+                                if (thumbMap[id] != tid) changed = true
                                 thumbMap[id] = tid
                                 patchThumbs[id] = tid
                             }
                         }
                     }
-                    modsIconData = dataMap.toMap()
-                    modsThumbIds = thumbMap.toMap()
-                    patchesThumbIds = patchThumbs.toMap()
-                    thumbRevision++
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
+                    // Continue with the remaining batches; any fetched icons are published below.
                 }
+            }
+            if (changed || modsIconData.size != dataMap.size || modsThumbIds.size != thumbMap.size) {
+                modsIconData = dataMap.toMap()
+                modsThumbIds = thumbMap.toMap()
+                patchesThumbIds = patchThumbs.toMap()
+                thumbRevision++
             }
         }
     }
@@ -386,14 +394,21 @@ internal class RustLibraryState(
         texturesError = ""
         scope.launch {
             try {
-                val list = (ui.request("textures.list", params("instance" to instance)) as JSONArray).objects()
+                val listing = ui.request("textures.list", params("instance" to instance)) as TexturePackListing
+                val list = listing.entries.objects()
                 if (generation != texturesGeneration) return@launch
-                texturesEntries = list
                 val thumbMap = mutableMapOf<String, Long>()
                 for (item in list) {
+                    if (generation != texturesGeneration) return@launch
+                    val iconBytes = listing.icons[item.optString("iconKey")]
                     val icon = item.libraryString("icon")
                     val file = item.optString("file")
-                    if (icon.startsWith("data:image/")) {
+                    if (iconBytes != null) {
+                        val tid = thumbHash("tex:$instance:$file")
+                        if (decodeAndUploadBytes(tid, iconBytes, 128)) {
+                            thumbMap[file] = tid
+                        }
+                    } else if (icon.startsWith("data:image/")) {
                         val tid = thumbHash("tex:$instance:$file")
                         if (decodeAndUploadDataUri(tid, icon, 128)) {
                             thumbMap[file] = tid
@@ -401,6 +416,7 @@ internal class RustLibraryState(
                     }
                 }
                 if (generation != texturesGeneration) return@launch
+                texturesEntries = list
                 texturesThumbIds = thumbMap
                 texturesLoadedInstance = instance
                 texturesLoading = false
@@ -438,9 +454,26 @@ internal class RustLibraryState(
 
     private suspend fun decodeAndUploadDataUri(thumbId: Long, dataUri: String, maxDim: Int): Boolean {
         if (thumbId in uploadedThumbs) return true
+        val bytes = runCatching { Base64.decode(dataUri.substringAfter(','), Base64.DEFAULT) }.getOrNull()
+            ?: return false
+        return decodeAndUploadBytes(thumbId, bytes, maxDim)
+    }
+
+    private suspend fun decodeAndUploadBytes(thumbId: Long, bytes: ByteArray, maxDim: Int): Boolean {
+        if (thumbId in uploadedThumbs) return true
+        val nativePixels = withContext(Dispatchers.IO) {
+            ConversionNative.decodeImage(
+                bytes = bytes, maxWidth = maxDim, maxHeight = maxDim, maxPixels = 8_388_608,
+                maxBytes = 16 * 1024 * 1024, downsample = true,
+            )
+        }
+        if (nativePixels != null) {
+            uploadedThumbs.add(thumbId)
+            uploadThumb(thumbId, nativePixels.width, nativePixels.height, nativePixels.argb)
+            return true
+        }
         val decoded = withContext(Dispatchers.Default) {
             runCatching {
-                val bytes = Base64.decode(dataUri.substringAfter(','), Base64.DEFAULT)
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                 if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
@@ -474,9 +507,9 @@ internal class RustLibraryState(
                 }
                 val w = argb.width
                 val h = argb.height
-                val rgba = RustUiBridge.bitmapToStraightRgba(argb, pureWhiteAlpha = false)
+                val pixels = RustUiBridge.bitmapToArgb(argb)
                 if (argb !== source) argb.recycle()
-                Triple(w, h, rgba)
+                Triple(w, h, pixels)
             }.getOrNull()
         } ?: return false
         uploadedThumbs.add(thumbId)

@@ -1,5 +1,7 @@
 package app.com.tmlpocket.feature.mods
 
+import app.com.tmlpocket.core.platform.NativeModArchive
+import app.com.tmlpocket.core.platform.NativeTmodIconResult
 import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
 import java.io.DataInput
@@ -44,73 +46,118 @@ data class TmodMetadata(
             .put("enabled", enabled)
 }
 
+internal data class TmodIconData(val id: String, val mime: String, val bytes: ByteArray)
+
 object TmodReader {
     // A same-size edit can preserve the timestamp and file key. Confirm a cached
     // ID from the header without loading the file table or inflating Info.
-    internal fun readName(file: File): String =
-        DataInputStream(BufferedInputStream(file.inputStream(), 512)).use { input ->
+    internal fun readName(file: File): String {
+        NativeModArchive.readName(file)?.let { return it }
+        return DataInputStream(BufferedInputStream(file.inputStream(), 512)).use { input ->
             require(input.readInt() == 0x544D4F44) { "Invalid mod format." } // TMOD
             readString(input) // loader version
             val skip = 20 + 256 + 4 // hash, signature and body length
             require(input.skipBytes(skip) == skip) { "The mod file has an incorrect length or is damaged." }
             readString(input)
         }
-
-    fun readIcon(file: File, requested: Set<String>): Pair<String, String>? = RandomAccessFile(file, "r").use { input ->
-        fun integer(): Int = Integer.reverseBytes(input.readInt())
-        fun string(): String = readString(input)
-        val magic = ByteArray(4).also(input::readFully)
-        require(String(magic, Charsets.US_ASCII) == "TMOD") { "Invalid mod format." }
-        string()
-        input.seek(input.filePointer + 20 + 256)
-        val dataLength = integer()
-        require(dataLength >= 0 && input.length() - input.filePointer == dataLength.toLong()) { "The mod file has an incorrect length or is damaged." }
-        val id = string()
-        if (id !in requested) return@use null
-        string()
-        val count = integer()
-        require(count in 1..100_000) { "The mod file table exceeds the limit." }
-        data class Entry(val name: String, val size: Int, val packed: Int, val offset: Long)
-        val entries = ArrayList<Entry>()
-        val tableBuffer = object : BufferedInputStream(Channels.newInputStream(input.channel)) {
-            val unreadBytes get() = this.count - pos
-        }
-        val table = DataInputStream(tableBuffer)
-        var offset = 0L
-        repeat(count) {
-            val name = readString(table)
-            val size = Integer.reverseBytes(table.readInt())
-            val packed = Integer.reverseBytes(table.readInt())
-            require(size >= 0 && packed >= 0) { "Invalid mod file length." }
-            entries.add(Entry(name, size, packed, offset))
-            offset = Math.addExact(offset, packed.toLong())
-            require(offset <= dataLength) { "The mod file table extends past the end of the file." }
-        }
-        val dataStart = input.filePointer - tableBuffer.unreadBytes
-        require(dataStart + offset == input.length()) { "The mod data is incomplete." }
-        val choices = listOf(
-            "icon_workshop.gif", "icon.gif", "icon_small.gif",
-            "icon_workshop.webp", "icon.webp", "icon_small.webp",
-            "icon_workshop.png", "icon.png", "icon_small.png",
-        )
-        val icon = choices.firstNotNullOfOrNull { target -> entries.firstOrNull {
-            it.name.equals(target, true) && it.size in 1..MAX_ICON_BYTES && it.packed in 1..MAX_ICON_BYTES
-        } }
-            ?: return@use null
-        require(dataStart + icon.offset + icon.packed <= input.length()) { "The mod icon extends past the end of the file." }
-        input.seek(dataStart + icon.offset)
-        val packed = ByteArray(icon.packed).also(input::readFully)
-        val bytes = if (icon.size == icon.packed) packed else inflateIcon(packed, icon.size)
-        val mime = when {
-            bytes.startsWith(byteArrayOf(0x47, 0x49, 0x46, 0x38)) -> "image/gif"
-            bytes.size >= 12 && String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP" -> "image/webp"
-            bytes.startsWith(byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47)) -> "image/png"
-            else -> return@use null
-        }
-        id to "data:$mime;base64,${Base64.getEncoder().encodeToString(bytes)}"
     }
 
-    fun read(file: File, verifyHash: Boolean = false): TmodMetadata =
+    fun readIcon(file: File, requested: Set<String>): Pair<String, String>? {
+        val icon = readIconData(file, requested) ?: return null
+        return icon.id to "data:${icon.mime};base64,${Base64.getEncoder().encodeToString(icon.bytes)}"
+    }
+
+    internal fun readIconData(file: File, requested: Set<String>): TmodIconData? {
+        when (val native = NativeModArchive.readIcon(file, requested)) {
+            is NativeTmodIconResult.Found -> return TmodIconData(
+                native.icon.id,
+                native.icon.mime,
+                native.icon.bytes,
+            )
+            NativeTmodIconResult.None -> return null
+            null -> Unit
+        }
+        return RandomAccessFile(file, "r").use { input ->
+            fun integer(): Int = Integer.reverseBytes(input.readInt())
+            fun string(): String = readString(input)
+            val magic = ByteArray(4).also(input::readFully)
+            require(String(magic, Charsets.US_ASCII) == "TMOD") { "Invalid mod format." }
+            string()
+            input.seek(input.filePointer + 20 + 256)
+            val dataLength = integer()
+            require(dataLength >= 0 && input.length() - input.filePointer == dataLength.toLong()) { "The mod file has an incorrect length or is damaged." }
+            val id = string()
+            if (id !in requested) return@use null
+            string()
+            val count = integer()
+            require(count in 1..100_000) { "The mod file table exceeds the limit." }
+            data class Entry(val name: String, val size: Int, val packed: Int, val offset: Long)
+            val entries = ArrayList<Entry>()
+            val tableBuffer = object : BufferedInputStream(Channels.newInputStream(input.channel)) {
+                val unreadBytes get() = this.count - pos
+            }
+            val table = DataInputStream(tableBuffer)
+            var offset = 0L
+            repeat(count) {
+                val name = readString(table)
+                val size = Integer.reverseBytes(table.readInt())
+                val packed = Integer.reverseBytes(table.readInt())
+                require(size >= 0 && packed >= 0) { "Invalid mod file length." }
+                entries.add(Entry(name, size, packed, offset))
+                offset = Math.addExact(offset, packed.toLong())
+                require(offset <= dataLength) { "The mod file table extends past the end of the file." }
+            }
+            val dataStart = input.filePointer - tableBuffer.unreadBytes
+            require(dataStart + offset == input.length()) { "The mod data is incomplete." }
+            val choices = listOf(
+                "icon_workshop.gif", "icon.gif", "icon_small.gif",
+                "icon_workshop.webp", "icon.webp", "icon_small.webp",
+                "icon_workshop.png", "icon.png", "icon_small.png",
+            )
+            val icon = choices.firstNotNullOfOrNull { target -> entries.firstOrNull {
+                it.name.equals(target, true) && it.size in 1..MAX_ICON_BYTES && it.packed in 1..MAX_ICON_BYTES
+            } }
+                ?: return@use null
+            require(dataStart + icon.offset + icon.packed <= input.length()) { "The mod icon extends past the end of the file." }
+            input.seek(dataStart + icon.offset)
+            val packed = ByteArray(icon.packed).also(input::readFully)
+            val bytes = if (icon.size == icon.packed) packed else inflateIcon(packed, icon.size)
+            val mime = when {
+                bytes.startsWith(byteArrayOf(0x47, 0x49, 0x46, 0x38)) -> "image/gif"
+                bytes.size >= 12 && String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP" -> "image/webp"
+                bytes.startsWith(byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47)) -> "image/png"
+                else -> return@use null
+            }
+            TmodIconData(id, mime, bytes)
+        }
+    }
+
+    fun read(file: File, verifyHash: Boolean = false): TmodMetadata {
+        NativeModArchive.readMetadata(file, verifyHash)?.let { meta ->
+            require(
+                (meta.loaderVersion.substringBefore('.').toIntOrNull() ?: 0) >= 1 ||
+                    meta.loaderVersion.startsWith("0.11")
+            ) {
+                "This mod uses an old format. Import a mod built for a newer tModLoader."
+            }
+            require(meta.name.matches(modInternalName)) { "Invalid internal mod name." }
+            return TmodMetadata(
+                meta.name,
+                meta.version,
+                meta.loaderVersion,
+                meta.title,
+                meta.author,
+                meta.description,
+                meta.dependencies,
+                meta.side,
+                meta.size,
+                meta.optionalDependencies,
+            )
+        }
+        return readLegacy(file, verifyHash)
+    }
+
+    private fun readLegacy(file: File, verifyHash: Boolean): TmodMetadata =
         RandomAccessFile(file, "r").use { input ->
             fun integer(): Int = Integer.reverseBytes(input.readInt())
             fun string(): String = readString(input)

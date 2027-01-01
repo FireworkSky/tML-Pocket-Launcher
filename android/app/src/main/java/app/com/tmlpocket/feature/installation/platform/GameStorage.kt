@@ -6,7 +6,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Environment
 import app.com.tmlpocket.feature.installation.domain.GamePackageInstaller
-import app.com.tmlpocket.feature.installation.domain.PackageZipReader
 import app.com.tmlpocket.feature.installation.domain.SteamGameLibrary
 import app.com.tmlpocket.feature.installation.domain.deleteTree
 import java.io.File
@@ -239,8 +238,5 @@ internal object SharedGameMigration {
     }
 }
 
-private fun packageInstaller(root: File, steam: SteamGameLibrary? = null) = GamePackageInstaller(
-    root,
-    if (Build.VERSION.SDK_INT < 26) PackageZipReader.LEGACY else PackageZipReader.COMMONS,
-    steam,
-)
+private fun packageInstaller(root: File, steam: SteamGameLibrary? = null) =
+    GamePackageInstaller(root, steam)

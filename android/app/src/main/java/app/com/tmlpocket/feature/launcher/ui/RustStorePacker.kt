@@ -32,44 +32,14 @@ internal object RustStorePacker {
         addAll(tags.take(tagCount))
     }
 
-    internal fun visibleWorkshop(ui: LauncherUi, store: RustStoreState): List<JSONObject> {
-        val isMod = store.wsAppId == RustStoreState.MODS_APP_ID
-        val instance = ui.state.optString("activeInstance")
-        val queue = ui.storeDownloads
-        val completed = queue?.tasks.orEmpty().filter {
-            it.instance == instance && it.method == "workshop.download" &&
-                it.args.optInt("appId") == store.wsAppId && it.status == "completed"
-        }
-        val installedNames = if (!isMod) emptySet() else ui.state.optJSONArray("mods").objects()
-            .filter { it.isNull("error") || it.optString("error").isEmpty() }
-            .map { it.optString("id").lowercase(Locale.ROOT) }
-            .filter(String::isNotBlank).toSet()
-        val installedIds = if (isMod) {
-            completed.filter { it.modId.lowercase(Locale.ROOT) in installedNames }
-                .map { it.args.optString("id") }.filter(String::isNotBlank).toSet()
-        } else {
-            store.wsInstalledResourceIds
-        }
-
-        return store.wsResults.filterNot {
-            it.optString("id") in installedIds || (isMod && it.wsTag("name").lowercase(Locale.ROOT) in installedNames)
-        }
-    }
-
     fun packWorkshop(w: LauncherStateWriter, ui: LauncherUi, store: RustStoreState, translations: TranslationResult) {
         val isMod = store.wsAppId == RustStoreState.MODS_APP_ID
         val queue = ui.storeDownloads
-        val visible = visibleWorkshop(ui, store)
 
         val activeFilters = (if (store.wsCategory.isNotBlank()) 1 else 0) +
             (if (store.wsVersion.isNotBlank()) 1 else 0) +
             (if (store.wsLanguage.isNotBlank()) 1 else 0)
         val filtersLabel = if (activeFilters > 0) "${ui.t("Filters")} · $activeFilters" else ui.t("Filters")
-        val countText = when {
-            store.wsLoading && visible.isEmpty() -> "…"
-            store.wsError.isBlank() -> formatCompactCount(visible.size.toLong()) + if (store.wsHasMore) "+" else ""
-            else -> ""
-        }
 
         val sortLabel = ui.t(RustStoreState.workshopSorts.find { it.first == store.wsSort }?.second ?: "Most popular")
         val daysLabel = ui.t(RustStoreState.workshopDays.find { it.first == store.wsDays }?.second ?: "3 months")
@@ -90,8 +60,27 @@ internal object RustStorePacker {
         w.bool(store.wsLoading)
         w.bool(store.wsHasMore)
         w.bool(store.wsFiltersOpen)
+        w.bool(store.wsSort != "popular")
         w.str(store.wsSearch)
-        w.str(countText)
+        w.str(ui.state.optString("activeInstance"))
+        val installedResources = store.wsInstalledResourceIds.toList()
+        w.i32(installedResources.size)
+        installedResources.forEach { w.str(it) }
+        val installedMods = if (isMod) ui.state.optJSONArray("mods").objects() else emptyList()
+        w.i32(installedMods.size)
+        for (mod in installedMods) {
+            w.str(mod.optString("id"))
+            w.bool(mod.isNull("error") || mod.optString("error").isEmpty())
+        }
+        val workshopTasks = if (isMod) queue?.tasks.orEmpty().filter { it.method == "workshop.download" } else emptyList()
+        w.i32(workshopTasks.size)
+        for (task in workshopTasks) {
+            w.str(task.instance)
+            w.str(task.status)
+            w.i32(task.args.optInt("appId"))
+            w.str(task.modId)
+            w.str(task.args.optString("id"))
+        }
         w.str(if (store.wsError.isNotEmpty()) ui.t(store.wsError) else "")
         w.str(ui.t("Search by name or item ID"))
         w.str(filtersLabel)
@@ -112,8 +101,8 @@ internal object RustStorePacker {
             w.i32(-1)
         }
 
-        w.i32(visible.size)
-        for (item in visible) {
+        w.i32(store.wsResults.size)
+        for (item in store.wsResults) {
             val id = item.optString("id")
             val title = item.workshopTitle(isMod)
             val scope = title.pageScope(ui.page)
@@ -141,8 +130,8 @@ internal object RustStorePacker {
             // Determine install button state for mods (and also allow 1-tap download for resources!)
             val dlTarget = params("appId" to store.wsAppId, "id" to id)
             val activeTask = queue?.matching("workshop.download", dlTarget)
-            val live = activeTask?.let { queue.liveTask(it.id) }
-            val livePct = live?.optInt("progress", -1)?.takeIf { it >= 0 } ?: activeTask?.savedProgress ?: -1
+            // Live install percentage is streamed via nativeSetDownloadProgress over the cached screen payload.
+            val livePct = activeTask?.savedProgress ?: -1
             val (instLabel, instAct, instState, instEnabled) = when {
                 activeTask != null && activeTask.status == "running" ->
                     Quad(if (livePct >= 0) "$livePct%" else ui.t("Downloading"), "nav:downloads", 1, true)
@@ -155,6 +144,7 @@ internal object RustStorePacker {
             }
 
             w.str(id)
+            w.str(item.wsTag("name"))
             w.str(name)
             w.str(subtitle)
             w.str(votesBadge)
@@ -167,6 +157,10 @@ internal object RustStorePacker {
             w.bool(instEnabled)
             w.u64(store.wsThumbIds[bannerUrl] ?: 0L)
             w.u64(store.wsThumbIds[iconUrl] ?: 0L)
+            w.str(item.optString("title"))
+            w.str(item.tag("name"))
+            w.i64(item.optLong("subscriptions"))
+            w.i64(item.optLong("votesUp"))
         }
     }
 
@@ -199,8 +193,10 @@ internal object RustStorePacker {
         store.gogInstallers.forEach { ins ->
             val id = ins.optString("id")
             w.str(id)
-            w.str(listOf(ins.optString("version").ifBlank { ins.optString("name") }, ins.optString("language", "en"),
-                "${(ins.optLong("size") + 1048575L) / 1048576L} MB").joinToString(" · "))
+            w.str(ins.optString("version"))
+            w.str(ins.optString("name"))
+            w.str(ins.optString("language", "en"))
+            w.i64(ins.optLong("size"))
             w.bool(id.isNotBlank() && id == store.gogSelectedInstallerId)
         }
     }
@@ -218,17 +214,11 @@ internal object RustStorePacker {
         "cancelled" to "Download cancelled",
     )
 
-    internal fun orderedDownloads(ui: LauncherUi) = ui.storeDownloads?.tasks.orEmpty().let { all ->
-        all.filter { it.status == "running" } + all.filter { it.status == "queued" } +
-            all.asReversed().filter { !it.active }
-    }
-
     fun packDownloads(w: LauncherStateWriter, ui: LauncherUi, translations: TranslationResult) {
         val queue = ui.storeDownloads
-        val ordered = orderedDownloads(ui)
+        val tasks = queue?.tasks.orEmpty()
 
         w.u8(queue?.simultaneousDownloads ?: 3)
-        w.bool(ordered.any { !it.active })
         w.str(ui.t("Download tasks"))
         w.str(ui.t("Simultaneous downloads"))
         w.str(ui.t("Delete all records"))
@@ -236,13 +226,13 @@ internal object RustStorePacker {
         w.str(ui.t("No download tasks yet"))
         w.str("${ui.t("Browse available downloads")}  →")
 
-        w.i32(ordered.size)
-        for (task in ordered) {
+        w.i32(tasks.size)
+        for (task in tasks) {
             val running = task.status == "running"
             val current = if (running) queue?.liveTask(task.id) else null
-            val pct = current?.optInt("progress", -1)?.takeIf { it >= 0 }
-                ?: if (task.status in setOf("paused", "failed", "running", "queued")) task.savedProgress else -1
-            val msg = current?.optString("message").takeIf { !it.isNullOrBlank() } ?: task.message
+            // Live progress and message are streamed via nativeSetDownloadProgress; pack stable baselines here.
+            val pct = if (task.status in setOf("paused", "failed", "running", "queued")) task.savedProgress else -1
+            val msg = task.message
             val ico = when {
                 task.method == "workshop.download" && task.args.optInt("appId") == 105600 -> 17
                 task.method == "workshop.download" -> 2
@@ -291,6 +281,7 @@ internal object RustStorePacker {
             w.str(if (msg.isNotBlank()) ui.t(msg) else "")
             w.i32(pct)
             w.bool(running)
+            w.bool(task.active)
             w.bool(task.status == "failed")
             w.bool(task.status == "completed")
             w.i32(btns.size)
@@ -306,7 +297,7 @@ internal object RustStorePacker {
 
     fun packModProjects(w: LauncherStateWriter, context: Context, ui: LauncherUi, store: RustStoreState) {
         w.bool(store.modProjectsBusy)
-        w.bool(File(context.filesDir, "editor-session.json").isFile)
+        w.bool(store.hasLegacyEditorSession)
         w.str(if (store.modProjectsError.isNotEmpty()) ui.t(store.modProjectsError) else "")
         w.str(ui.t("Source projects"))
         w.str(ui.t("Current instance · ModSources"))

@@ -10,12 +10,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.com.tmlpocket.feature.installation.conversion.ConversionNative
 import app.com.tmlpocket.feature.mods.WorkshopContentInstaller
 import dev.tmod.studio.SourceProjects
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -23,7 +25,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
-import java.util.Locale
 
 /**
  * Reactive async state holder for all Phase 4 Rust OpenGL ES 3.0 screens:
@@ -33,7 +34,7 @@ import java.util.Locale
 internal class RustStoreState(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val uploadThumb: (thumbId: Long, w: Int, h: Int, rgba: ByteArray) -> Unit,
+    private val uploadThumb: (thumbId: Long, w: Int, h: Int, argb: IntArray) -> Unit,
 ) {
     private val appContext = context.applicationContext
     private val uploadedThumbs = HashSet<Long>()
@@ -80,6 +81,8 @@ internal class RustStoreState(
     var modProjectsBusy by mutableStateOf(false)
     var modProjectsError by mutableStateOf("")
     var modProjectThumbIds by mutableStateOf<Map<String, Long>>(emptyMap())
+    var hasLegacyEditorSession by mutableStateOf(false)
+        private set
     private var modProjectsLoadedInstance = ""
 
     // ---- First-Run Notice ----
@@ -87,8 +90,27 @@ internal class RustStoreState(
     var noticeFailed by mutableStateOf(false)
 
     var thumbRevision by mutableIntStateOf(0)
+    private val pendingWsThumbIds = LinkedHashMap<String, Long>()
+    private var thumbFlushJob: Job? = null
+
+    private fun queueWsThumb(url: String, thumbId: Long) {
+        pendingWsThumbIds[url] = thumbId
+        if (thumbFlushJob?.isActive == true) return
+        thumbFlushJob = scope.launch {
+            delay(32L)
+            val batch = LinkedHashMap(pendingWsThumbIds)
+            pendingWsThumbIds.clear()
+            if (batch.isNotEmpty()) {
+                wsThumbIds = wsThumbIds + batch
+                thumbRevision++
+            }
+        }
+    }
 
     fun resetThumbCache() {
+        thumbFlushJob?.cancel()
+        thumbFlushJob = null
+        pendingWsThumbIds.clear()
         uploadedThumbs.clear()
         inflightThumbs.clear()
         wsThumbIds = emptyMap()
@@ -125,6 +147,7 @@ internal class RustStoreState(
                 }
             }
             "mod-projects" -> {
+                hasLegacyEditorSession = File(context.filesDir, "editor-session.json").isFile
                 val inst = ui.state.optString("activeInstance")
                 if (modProjectsLoadedInstance != inst && !modProjectsBusy) {
                     reloadModProjects(ui)
@@ -197,7 +220,7 @@ internal class RustStoreState(
                 val base = if (reqPage == 1) emptyList() else wsResults
                 val seen = base.mapTo(HashSet()) { it.optString("id") }
                 val combined = base + batch.filter { seen.add(it.optString("id")) }
-                wsResults = rankWorkshop(combined, wsSearch, keepServerSort = wsSort != "popular")
+                wsResults = combined
                 val total = result.optInt("total")
                 wsHasMore = batch.isNotEmpty() && wsResults.size < total && reqPage * PAGE_SIZE < total
                 prefetchWorkshopThumbs(batch)
@@ -241,9 +264,7 @@ internal class RustStoreState(
             for (url in urls) {
                 val tid = RustLibraryState.thumbHash("ws:$url")
                 if (tid in uploadedThumbs) {
-                    if (wsThumbIds[url] != tid) {
-                        wsThumbIds = wsThumbIds + (url to tid)
-                    }
+                    if (wsThumbIds[url] != tid) queueWsThumb(url, tid)
                     continue
                 }
                 if (!inflightThumbs.add(tid)) continue
@@ -253,8 +274,7 @@ internal class RustStoreState(
                         if (payload != null) {
                             uploadedThumbs.add(tid)
                             uploadThumb(tid, payload.first, payload.second, payload.third)
-                            wsThumbIds = wsThumbIds + (url to tid)
-                            thumbRevision++
+                            queueWsThumb(url, tid)
                         }
                     } finally {
                         inflightThumbs.remove(tid)
@@ -394,6 +414,7 @@ internal class RustStoreState(
     // ---- Mod Source Projects (ModSources) ----
 
     fun reloadModProjects(ui: LauncherUi, mutate: ((SourceProjects) -> Unit)? = null) {
+        hasLegacyEditorSession = File(context.filesDir, "editor-session.json").isFile
         if (modProjectsBusy) return
         modProjectsBusy = true
         modProjectsLoadedInstance = ui.state.optString("activeInstance")
@@ -453,13 +474,26 @@ internal class RustStoreState(
         return if (missing.isEmpty()) null else first to missing
     }
 
-    private suspend fun loadRemoteThumb(url: String, maxDim: Int): Triple<Int, Int, ByteArray>? =
+    private suspend fun loadRemoteThumb(url: String, maxDim: Int): Triple<Int, Int, IntArray>? =
         withContext(Dispatchers.IO) {
             runCatching {
                 val bytes = if (url.startsWith("data:image/jpeg;base64,") && url.length <= 200_000) {
                     Base64.decode(url.substringAfter(','), Base64.DEFAULT)
                 } else {
                     SteamWorkshopPreview.load(url) ?: return@runCatching null
+                }
+                val native = runCatching {
+                    ConversionNative.decodeImage(
+                        bytes = bytes,
+                        maxWidth = maxDim,
+                        maxHeight = maxDim,
+                        maxPixels = maxDim * maxDim,
+                        maxBytes = 16 * 1024 * 1024,
+                        downsample = true,
+                    )
+                }.getOrNull()
+                if (native != null && native.width <= maxDim && native.height <= maxDim) {
+                    return@runCatching Triple(native.width, native.height, native.argb)
                 }
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -477,7 +511,7 @@ internal class RustStoreState(
                         Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true)
                     } else bmp
                     try {
-                        Triple(outBmp.width, outBmp.height, RustUiBridge.bitmapToStraightRgba(outBmp, pureWhiteAlpha = false))
+                        Triple(outBmp.width, outBmp.height, RustUiBridge.bitmapToArgb(outBmp))
                     } finally {
                         if (outBmp !== bmp) outBmp.recycle()
                     }
@@ -487,11 +521,24 @@ internal class RustStoreState(
             }.getOrNull()
         }
 
-    private fun loadSourceIcon(dir: File): Triple<Int, Int, ByteArray>? {
+    private fun loadSourceIcon(dir: File): Triple<Int, Int, IntArray>? {
         for (name in listOf("icon.png", "icon_small.png", "icon_workshop.png")) {
             val file = File(dir, name)
             if (!file.isFile || Files.isSymbolicLink(file.toPath())) continue
             val res = runCatching {
+                val native = runCatching {
+                    ConversionNative.decodeImage(
+                        file = file,
+                        maxWidth = 128,
+                        maxHeight = 128,
+                        maxPixels = 128 * 128,
+                        maxBytes = 16 * 1024 * 1024,
+                        downsample = true,
+                    )
+                }.getOrNull()
+                if (native != null && native.width in 1..128 && native.height in 1..128) {
+                    return@runCatching Triple(native.width, native.height, native.argb)
+                }
                 val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(file.path, opts)
                 if (opts.outWidth <= 0 || opts.outHeight <= 0) return@runCatching null
@@ -501,7 +548,7 @@ internal class RustStoreState(
                 while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > 128) opts.inSampleSize *= 2
                 val bmp = BitmapFactory.decodeFile(file.path, opts) ?: return@runCatching null
                 try {
-                    Triple(bmp.width, bmp.height, RustUiBridge.bitmapToStraightRgba(bmp, pureWhiteAlpha = false))
+                    Triple(bmp.width, bmp.height, RustUiBridge.bitmapToArgb(bmp))
                 } finally {
                     bmp.recycle()
                 }

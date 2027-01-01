@@ -19,74 +19,14 @@ import app.com.tmlpocket.feature.mods.TranslationTitle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import java.text.Normalizer
-import java.util.Locale
 
 private const val MODS = 1281930
 private val workshopId = Regex("[0-9]{1,20}")
-private val workshopWhitespace = Regex("\\s+")
-private val workshopSeparators = Regex("[\\p{P}\\p{Z}\\s]+")
-
-private fun normalize(text: String) =
-    Normalizer.normalize(text, Normalizer.Form.NFKC)
-        .lowercase(Locale.ROOT)
-        .trim()
-        .replace(workshopWhitespace, " ")
-
-private fun compact(text: String) = text.replace(workshopSeparators, "")
 
 internal fun JSONObject.tag(tag: String): String {
     val values = optJSONObject("keyValues") ?: return ""
     val name = values.keys().asSequence().firstOrNull { it.equals(tag, ignoreCase = true) } ?: return ""
     return values.optString(name)
-}
-
-internal fun scoreWorkshopMatch(
-    rawTitle: String,
-    rawInternalName: String,
-    subs: Long,
-    votes: Long,
-    query: String,
-): Double {
-    val term = normalize(stripTerrariaAndBbCode(query))
-    if (term.isEmpty()) return 0.0
-    val key = compact(term)
-    val terms = term.split(' ').filter(String::isNotBlank)
-    val title = normalize(stripTerrariaAndBbCode(rawTitle))
-    val name = compact(title)
-    val internal = normalize(rawInternalName)
-    val internalCompact = compact(internal)
-    val safeSubs = subs.coerceAtLeast(0L)
-    val safeVotes = votes.coerceAtLeast(0L)
-    val titleScore =
-        when {
-            title == term || (key.isNotEmpty() && (name == key || internalCompact == key)) -> 50.0
-            key.isNotEmpty() && (name.startsWith(key) || title.startsWith(term) || internalCompact.startsWith(key)) -> 40.0
-            terms.isNotEmpty() && terms.all { title.contains(it) } -> 30.0
-            key.isNotEmpty() && (name.contains(key) || internalCompact.contains(key)) -> 20.0
-            else -> 0.0
-        }
-    return titleScore + kotlin.math.ln(1.0 + safeSubs) * 3.5 + kotlin.math.ln(1.0 + safeVotes) * 1.5
-}
-
-internal fun rankWorkshop(items: List<JSONObject>, query: String, keepServerSort: Boolean): List<JSONObject> {
-    if (query.isBlank() || keepServerSort) return items
-    return items
-        .map { item ->
-            val subs = item.optLong("subscriptions").coerceAtLeast(0L)
-            val score = scoreWorkshopMatch(
-                rawTitle = item.optString("title"),
-                rawInternalName = item.tag("name"),
-                subs = subs,
-                votes = item.optLong("votesUp"),
-                query = query,
-            )
-            Triple(item, score, subs)
-        }
-        .sortedWith(
-            compareByDescending<Triple<JSONObject, Double, Long>> { it.second }.thenByDescending { it.third },
-        )
-        .map { it.first }
 }
 
 private suspend fun readWorkshopItem(ui: LauncherUi, app: Int, id: String): JSONObject {

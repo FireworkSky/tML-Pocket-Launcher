@@ -76,7 +76,8 @@ internal fun TranslationPackageHost(ui: LauncherUi, cfg: RustSettingsState) {
         }
     }
     val startExport = rememberTranslationExport(ui, service, cfg, overlay == null && preview == null, ::runOperation)
-    val playing = ui.launching || ui.state.optBoolean("gameRunning")
+    val gameRunning by remember { derivedStateOf { ui.state.optBoolean("gameRunning") } }
+    val playing = ui.launching || gameRunning
     SideEffect { service.setPlaying(playing) }
     // setLauncherLanguage initializes the service under its startup mutex. Do not race two recoveries.
     LaunchedEffect(service, ui.language) {
@@ -435,7 +436,8 @@ internal fun rememberTranslationResult(
     val service = InstalledModTranslator.get(LocalContext.current)
     val state by service.state.collectAsState()
     val foreground by service.foreground.collectAsState()
-    if (texts.isEmpty() || ui.launching || ui.state.optBoolean("gameRunning")) return TranslationResult()
+    val gameRunning by remember { derivedStateOf { ui.state.optBoolean("gameRunning") } }
+    if (texts.isEmpty() || ui.launching || gameRunning) return TranslationResult()
     if (!foreground || !state.activeFor(ui.language)) return TranslationResult()
     val source = remember(texts, context) { context.translationSources(texts) }
     if (source.isEmpty()) return TranslationResult()

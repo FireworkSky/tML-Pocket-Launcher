@@ -10,20 +10,12 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.junit.runners.Parameterized
 
-@RunWith(Parameterized::class)
-internal class GamePackageInstallerTest(private val reader: PackageZipReader) {
-    companion object {
-        @JvmStatic
-        @Parameterized.Parameters(name = "{0}")
-        fun readers() = PackageZipReader.entries.toList()
-    }
+internal class GamePackageInstallerTest {
 
     @get:Rule val temporary = TemporaryFolder()
     private val root get() = temporary.root
-    private val installer get() = GamePackageInstaller(root, reader)
+    private val installer get() = GamePackageInstaller(root)
     private val journal get() = File(root, ".package-install-transaction.json")
     private val games get() = File(root, "games")
     private val installedImage get() = File(games, "terraria-gog/Content/Images/Player.xnb")
@@ -55,6 +47,20 @@ internal class GamePackageInstallerTest(private val reader: PackageZipReader) {
         assertEquals("original", installedImage.readText())
         assertEquals(listOf("terraria-gog"), games.list()!!.toList())
         assertFalse(journal.exists())
+    }
+
+    @Test fun verifiedSteamDownloadInstallsWithoutLaunchVerification() {
+        val archive = desktop("steam")
+        installer.importSteamDownload(archive)
+        assertEquals("1.4.4.9", installer.packageStatus(PackageKind.TERRARIA_STEAM))
+        assertEquals(TerrariaSource.STEAM, installer.terrariaSource())
+        val state = JSONObject(File(root, "installed-packages.json").readText())
+        val record = state.getJSONObject(PackageKind.TERRARIA_STEAM.name)
+        assertEquals("steam", record.getString("source"))
+        assertEquals("download", record.getString("steamAcquisition"))
+        assertThrows(IllegalArgumentException::class.java) {
+            installer.importPackage(PackageKind.TERRARIA_STEAM, archive)
+        }
     }
 
     @Test fun gogInstallationLeavesUnmarkedLegacySteamFilesAlone() {

@@ -18,11 +18,14 @@ internal class LauncherStateWriter(initialCap: Int = 4096) {
     fun u64(v: Long) {
         for (shift in 0..56 step 8) out.write(((v ushr shift) and 0xFFL).toInt())
     }
+    fun i64(v: Long) = u64(v)
     fun str(s: String) {
         val b = s.toByteArray(Charsets.UTF_8)
         i32(b.size)
         out.write(b)
     }
+    fun raw(bytes: ByteArray) = out.write(bytes)
+
     fun toByteArray(): ByteArray = out.toByteArray()
 
     fun header(prefs: JSONObject, fontKey: Long, skinCode: Int, dark: Boolean, screenMode: Int, modalKind: Int) {
@@ -53,6 +56,6 @@ internal class LauncherStateWriter(initialCap: Int = 4096) {
     }
 
     private companion object {
-        const val VERSION = 8
+        const val VERSION = 15
     }
 }

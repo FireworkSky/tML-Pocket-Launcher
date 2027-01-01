@@ -37,7 +37,6 @@ internal data class HomeAccount(
     val label get() = if (platform == "steam") "Steam" else "GOG"
     val ready get() = phase == "ready"
     val status get() = when (phase) {
-        "external" -> LAUNCH_STEAM_CLIENT
         "ready" -> "Signed in"
         "signedOut", "disconnected", "error" -> "Signed out"
         "unknown" -> "Unknown"
@@ -49,7 +48,6 @@ internal fun List<HomeAccount>.primaryAccount(source: String): HomeAccount? =
     firstOrNull { it.ready && it.platform == source } ?: firstOrNull { it.ready }
 
 private fun profiles(status: JSONObject?, fallback: String) = listOf("steam", "gog").map { platform ->
-    if (platform == "steam") return@map HomeAccount(platform, "external")
     val data = status?.optJSONObject(platform)
     val phase = data?.optString("phase", fallback) ?: fallback
     if (data == null || phase != "ready") HomeAccount(platform, phase)
@@ -72,7 +70,7 @@ internal fun HomeAccounts(ui: LauncherUi, compact: Boolean) {
                     profiles(null, "unknown")
                 }
                 // Sign-ins and persona callbacks are asynchronous. Guests need no polling.
-                if (accounts.all { it.phase == "signedOut" || it.phase == "external" }) break
+                if (accounts.all { it.phase == "signedOut" }) break
                 delay(when {
                     accounts.any { it.status == "Checking" } -> 1_800L
                     expanded -> 5_000L
@@ -82,12 +80,11 @@ internal fun HomeAccounts(ui: LauncherUi, compact: Boolean) {
         }
     }
     val primary = accounts.primaryAccount(ui.state.libraryString("terrariaSource"))
-    val status = ui.t(accounts.firstOrNull { it.phase != "external" && it.status != "Signed out" }?.status ?: "Signed out")
+    val status = ui.t(accounts.firstOrNull { it.status != "Signed out" }?.status ?: "Signed out")
     val both = accounts.all { it.ready }
-    fun accountTitle(account: HomeAccount) = if (account.phase == "external") ui.t(account.status)
-        else "${account.label} · ${ui.t(account.status)}"
+    fun accountTitle(account: HomeAccount) = "${account.label} · ${ui.t(account.status)}"
     val description = ui.t("Store accounts") + ", " + accounts.joinToString(", ") {
-        "${accountTitle(it)} ${it.id}".trimEnd()
+        "${it.label} ${ui.t(it.status)} ${it.id}"
     }
     Row(
         Modifier.height(40.dp).clip(CircleShape).clickable(role = Role.Button) { expanded = true }

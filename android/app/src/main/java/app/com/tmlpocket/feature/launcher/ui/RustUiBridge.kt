@@ -20,10 +20,10 @@ import app.com.tmlpocket.R
 import app.com.tmlpocket.core.platform.loadNativeLibrary
 import app.com.tmlpocket.feature.game.GameCrashReports
 import app.com.tmlpocket.feature.launcher.protocol.LauncherStateWriter
-import app.com.tmlpocket.feature.patches.PatchRepository
 import app.com.tmlpocket.feature.settings.LauncherAppIcon
 import app.com.tmlpocket.feature.settings.launcherThemeMode
 import app.com.tmlpocket.feature.settings.launcherThemeStyle
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.text.DateFormat
@@ -34,11 +34,41 @@ import org.json.JSONObject
 
 /**
  * Thin JNI bridge to `libtml_ui.so` (`tml-launcher-ui-rs` OpenGL ES 3.0 Liquid Glass UI engine).
- * Implements binary state protocol v8 covering 100% of Launcher screens (Home, Library, Settings,
+ * Implements binary state protocol v9 covering 100% of Launcher screens (Home, Library, Settings,
  * Controls, Logs, Activity, News, Store, Workshop, Downloads, Mod Projects, First-Run Notice, Crash Report).
  */
+internal fun steamEditionPrimary(installed: JSONObject?, activeSource: String): Pair<String, Boolean> {
+    val usingSteam = installed != null && (installed.optBoolean("active") || activeSource == "steam")
+    return (if (usingSteam) "Using Steam assets" else "Import from Steam") to !usingSteam
+}
+
 internal object RustUiBridge {
     private const val TAG = "tMLRustUI"
+
+    private class SameRef(val value: Any?) {
+        override fun equals(other: Any?) = other is SameRef && other.value === value
+        override fun hashCode() = System.identityHashCode(value)
+    }
+
+    private class ScreenPayloadCache {
+        private val entries = LinkedHashMap<String, Pair<Any, ByteArray>>(8, 0.75f, true)
+
+        @Synchronized
+        fun pack(slot: String, key: Any, build: () -> ByteArray): ByteArray {
+            entries[slot]?.let { (cachedKey, cachedBytes) ->
+                if (cachedKey == key) return cachedBytes
+            }
+            val created = build()
+            if (!entries.containsKey(slot) && entries.size >= 16) {
+                val eldest = entries.keys.firstOrNull()
+                if (eldest != null) entries.remove(eldest)
+            }
+            entries[slot] = key to created
+            return created
+        }
+    }
+
+    private val screenPayloadCache = ScreenPayloadCache()
 
     val isLoaded: Boolean = try {
         loadNativeLibrary("tml_ui")
@@ -82,27 +112,19 @@ internal object RustUiBridge {
     @JvmStatic external fun nativeSetSurface(handle: Long, surface: Surface?): Boolean
     @JvmStatic external fun nativeSetWallpaper(handle: Long, texture: Int, aspect: Float, matrix: FloatArray?): Boolean
     @JvmStatic external fun nativeResize(handle: Long, width: Int, height: Int, density: Float)
-    @JvmStatic external fun nativeUploadIcon(handle: Long, iconId: Int, width: Int, height: Int, rgba: ByteArray)
-    @JvmStatic external fun nativeUploadThumb(handle: Long, thumbId: Long, width: Int, height: Int, rgba: ByteArray)
+    @JvmStatic external fun nativeUploadIconArgb(handle: Long, iconId: Int, width: Int, height: Int, argb: IntArray, pureWhiteAlpha: Boolean)
+    @JvmStatic external fun nativeUploadThumbArgb(handle: Long, thumbId: Long, width: Int, height: Int, argb: IntArray, pureWhiteAlpha: Boolean)
     @JvmStatic external fun nativeSetState(handle: Long, stateBytes: ByteArray): Boolean
+    @JvmStatic external fun nativeSetToast(handle: Long, text: ByteArray): Boolean
+    @JvmStatic external fun nativeSetProgress(handle: Long, progress: Int, status: ByteArray?, detail: ByteArray?): Boolean
+    @JvmStatic external fun nativeSetDownloadProgress(handle: Long, packed: ByteArray): Boolean
     @JvmStatic external fun nativeTouch(handle: Long, action: Int, x: Float, y: Float)
     @JvmStatic external fun nativeBack(handle: Long): Boolean
     @JvmStatic external fun nativePrepareFrame(handle: Long, dtSecs: Float): Boolean
     @JvmStatic external fun nativeNeedsRedraw(handle: Long): Boolean
     @JvmStatic external fun nativeRenderFrame(handle: Long, rebuildLayout: Boolean)
-    @JvmStatic external fun nativePollTextRequest(handle: Long): ByteArray?
-    @JvmStatic external fun nativeUploadTextGlyph(
-        handle: Long,
-        hash: Long,
-        fontPxQ: Int,
-        bold: Boolean,
-        maxWidthQ: Int,
-        maxLines: Int,
-        align: Int,
-        width: Int,
-        height: Int,
-        alpha: ByteArray?,
-    )
+    @JvmStatic external fun nativePollTextRequests(handle: Long): ByteArray?
+    @JvmStatic external fun nativeUploadTextGlyphs(handle: Long, packed: ByteArray)
     @JvmStatic external fun nativePollAction(handle: Long): ByteArray?
 
     private data class IconResource(val id: Int, val resId: Int, val monochrome: Boolean, val sizePx: Int)
@@ -181,8 +203,8 @@ internal object RustUiBridge {
                     }
                 }
                 try {
-                    val rgba = bitmapToStraightRgba(bmp, item.monochrome)
-                    nativeUploadIcon(handle, item.id, bmp.width, bmp.height, rgba)
+                    val argb = bitmapToArgb(bmp)
+                    nativeUploadIconArgb(handle, item.id, bmp.width, bmp.height, argb, item.monochrome)
                 } finally {
                     bmp.recycle()
                 }
@@ -190,116 +212,116 @@ internal object RustUiBridge {
         }
     }
 
-    internal fun bitmapToStraightRgba(bmp: Bitmap, pureWhiteAlpha: Boolean): ByteArray {
-        val w = bmp.width
-        val h = bmp.height
-        val buf = ByteBuffer.allocate(w * h * 4)
-        bmp.copyPixelsToBuffer(buf)
-        val out = buf.array()
-        var i = 0
-        val n = out.size
-        if (pureWhiteAlpha) {
-            while (i + 3 < n) {
-                val a = out[i + 3].toInt() and 0xFF
-                if (a == 0) {
-                    out[i] = 0
-                    out[i + 1] = 0
-                    out[i + 2] = 0
-                } else {
-                    out[i] = 0xFF.toByte()
-                    out[i + 1] = 0xFF.toByte()
-                    out[i + 2] = 0xFF.toByte()
-                }
-                i += 4
-            }
-        } else {
-            while (i + 3 < n) {
-                val a = out[i + 3].toInt() and 0xFF
-                if (a in 1..254) {
-                    out[i] = (((out[i].toInt() and 0xFF) * 255) / a).coerceAtMost(255).toByte()
-                    out[i + 1] = (((out[i + 1].toInt() and 0xFF) * 255) / a).coerceAtMost(255).toByte()
-                    out[i + 2] = (((out[i + 2].toInt() and 0xFF) * 255) / a).coerceAtMost(255).toByte()
-                }
-                i += 4
-            }
-        }
-        return out
+    internal fun bitmapToArgb(bmp: Bitmap): IntArray {
+        val pixels = IntArray(bmp.width * bmp.height)
+        bmp.getPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+        return pixels
     }
+
+    private val textHeader = ByteBuffer.allocate(27).order(ByteOrder.LITTLE_ENDIAN)
+    private val textUpload = ByteArrayOutputStream(8192)
+    private var textPixels = IntArray(0)
+    private var textAlpha = ByteArray(0)
 
     fun servicePendingTextRequests(handle: Long, paint: TextPaint, font: Typeface): Boolean {
         if (!isLoaded || handle == 0L) return false
         var uploadedAny = false
         while (true) {
-            val req = nativePollTextRequest(handle) ?: break
-            if (req.size < 23) break
-            val bb = ByteBuffer.wrap(req).order(ByteOrder.LITTLE_ENDIAN)
-            val hash = bb.long
-            val fontPxQ = bb.short.toInt() and 0xFFFF
-            val bold = bb.get().toInt() != 0
-            val maxWidthQ = bb.short.toInt() and 0xFFFF
-            val maxLines = bb.get().toInt() and 0xFF
-            val align = bb.get().toInt() and 0xFF
-            val fontPx = bb.float
-            val textLen = bb.int
-            if (textLen < 0 || 23 + textLen > req.size) continue
-            val text = String(req, 23, textLen, Charsets.UTF_8)
+            val requests = nativePollTextRequests(handle) ?: break
+            if (requests.size < 23) break
+            textUpload.reset()
+            var offset = 0
+            var processed = false
+            while (offset + 23 <= requests.size) {
+                val recordStart = offset
+                val bb = ByteBuffer.wrap(requests, offset, requests.size - offset).order(ByteOrder.LITTLE_ENDIAN)
+                val hash = bb.long
+                val fontPxQ = bb.short.toInt() and 0xFFFF
+                val bold = bb.get().toInt() != 0
+                val maxWidthQ = bb.short.toInt() and 0xFFFF
+                val maxLines = bb.get().toInt() and 0xFF
+                val align = bb.get().toInt() and 0xFF
+                val fontPx = bb.float
+                val textLen = bb.int
+                if (textLen < 0 || 23 + textLen > requests.size - offset) break
+                offset = recordStart + 23 + textLen
+                processed = true
+                val text = String(requests, recordStart + 23, textLen, Charsets.UTF_8)
 
-            paint.reset()
-            paint.flags = Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG
-            paint.color = Color.WHITE
-            paint.textSize = fontPx.coerceIn(8f, 220f)
-            paint.typeface = if (bold) Typeface.create(font, Typeface.BOLD) else font
+                paint.reset()
+                paint.flags = Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG
+                paint.color = Color.WHITE
+                paint.textSize = fontPx.coerceIn(8f, 220f)
+                paint.typeface = if (bold) Typeface.create(font, Typeface.BOLD) else font
 
-            val maxW = maxWidthQ.coerceIn(1, 4092)
-            val layoutAlign = when (align) {
-                1 -> Layout.Alignment.ALIGN_CENTER
-                2 -> Layout.Alignment.ALIGN_OPPOSITE
-                else -> Layout.Alignment.ALIGN_NORMAL
-            }
-            val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, maxW)
-                .setAlignment(layoutAlign)
-                .setMaxLines(maxLines.coerceIn(1, 32))
-                .setEllipsize(TextUtils.TruncateAt.END)
-                .setIncludePad(false)
-                .build()
-
-            var maxLineW = 0f
-            for (line in 0 until layout.lineCount) {
-                val lw = layout.getLineWidth(line)
-                if (lw > maxLineW) maxLineW = lw
-            }
-            val bmpW = if (layout.lineCount <= 1 || (align == 0 && layout.getParagraphDirection(0) >= 0)) {
-                ceil(maxLineW.toDouble()).toInt().coerceIn(1, maxW)
-            } else {
-                maxW.coerceAtLeast(1)
-            }
-            val bmpH = layout.height.coerceIn(1, 2048)
-
-            val drawLayout = if (layout.lineCount <= 1 && align != 0 && bmpW < maxW) {
-                StaticLayout.Builder.obtain(text, 0, text.length, paint, bmpW)
-                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                    .setMaxLines(1)
+                val maxW = maxWidthQ.coerceIn(1, 4092)
+                val layoutAlign = when (align) {
+                    1 -> Layout.Alignment.ALIGN_CENTER
+                    2 -> Layout.Alignment.ALIGN_OPPOSITE
+                    else -> Layout.Alignment.ALIGN_NORMAL
+                }
+                val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, maxW)
+                    .setAlignment(layoutAlign)
+                    .setMaxLines(maxLines.coerceIn(1, 32))
                     .setEllipsize(TextUtils.TruncateAt.END)
                     .setIncludePad(false)
                     .build()
-            } else {
-                layout
-            }
 
-            val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
-            try {
-                val canvas = Canvas(bmp)
-                drawLayout.draw(canvas)
-                val pixels = IntArray(bmpW * bmpH)
-                bmp.getPixels(pixels, 0, bmpW, 0, 0, bmpW, bmpH)
-                val alpha = ByteArray(pixels.size)
-                for (i in pixels.indices) {
-                    alpha[i] = (pixels[i] ushr 24).toByte()
+                var maxLineW = 0f
+                for (line in 0 until layout.lineCount) {
+                    val lw = layout.getLineWidth(line)
+                    if (lw > maxLineW) maxLineW = lw
                 }
-                nativeUploadTextGlyph(handle, hash, fontPxQ, bold, maxWidthQ, maxLines, align, bmpW, bmpH, alpha)
+                val bmpW = if (layout.lineCount <= 1 || (align == 0 && layout.getParagraphDirection(0) >= 0)) {
+                    ceil(maxLineW.toDouble()).toInt().coerceIn(1, maxW)
+                } else {
+                    maxW.coerceAtLeast(1)
+                }
+                val bmpH = layout.height.coerceIn(1, 2048)
+
+                val drawLayout = if (layout.lineCount <= 1 && align != 0 && bmpW < maxW) {
+                    StaticLayout.Builder.obtain(text, 0, text.length, paint, bmpW)
+                        .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                        .setMaxLines(1)
+                        .setEllipsize(TextUtils.TruncateAt.END)
+                        .setIncludePad(false)
+                        .build()
+                } else {
+                    layout
+                }
+
+                val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                try {
+                    val canvas = Canvas(bmp)
+                    drawLayout.draw(canvas)
+                    val pixelCount = bmpW * bmpH
+                    if (textPixels.size < pixelCount) textPixels = IntArray(pixelCount)
+                    if (textAlpha.size < pixelCount) textAlpha = ByteArray(pixelCount)
+                    bmp.getPixels(textPixels, 0, bmpW, 0, 0, bmpW, bmpH)
+                    for (i in 0 until pixelCount) {
+                        textAlpha[i] = (textPixels[i] ushr 24).toByte()
+                    }
+                    textHeader.clear()
+                    textHeader.putLong(hash)
+                        .putShort(fontPxQ.toShort())
+                        .put(if (bold) 1 else 0)
+                        .putShort(maxWidthQ.toShort())
+                        .put(maxLines.toByte())
+                        .put(align.toByte())
+                        .putInt(bmpW)
+                        .putInt(bmpH)
+                        .putInt(pixelCount)
+                    textUpload.write(textHeader.array(), 0, 27)
+                    textUpload.write(textAlpha, 0, pixelCount)
+                } finally {
+                    bmp.recycle()
+                }
+            }
+            if (!processed) break
+            val packed = textUpload.toByteArray()
+            if (packed.isNotEmpty()) {
+                nativeUploadTextGlyphs(handle, packed)
                 uploadedAny = true
-            } finally {
-                bmp.recycle()
             }
         }
         return uploadedAny
@@ -347,7 +369,7 @@ internal object RustUiBridge {
     }
 
     /**
-     * Packs the complete launcher snapshot into binary protocol v8.
+     * Packs the complete launcher snapshot into binary protocol v9.
      */
     fun packState(
         context: Context,
@@ -611,7 +633,8 @@ internal object RustUiBridge {
         }
         w.str(topImportLabel)
         w.str(returnToGameLabel)
-        w.str(ui.toast)
+        // Toast is delivered through the scalar JNI path so expiry does not repack the screen.
+        w.str("")
         w.str(ui.t("Cancel"))
         w.str(ui.t("Close"))
         w.str(activeSearchKey)
@@ -627,7 +650,8 @@ internal object RustUiBridge {
         w.bool(state.optBoolean("net11Installed"))
         w.u8(prefDotnet)
         w.u8(if (dlMajor == "11") 11 else 10)
-        w.i32(if (cfg.updateDownloadActive) cfg.updateDownloadProgress else state.optInt("progress", -1))
+        // Progress is updated with nativeSetProgress without rebuilding the full screen snapshot.
+        w.i32(-1)
 
         if (modalKind == 1) {
             w.str(ui.t("Download .NET Runtime"))
@@ -651,45 +675,167 @@ internal object RustUiBridge {
         // Screen-specific payload
         when (screenMode) {
             1 -> if (cfg.updateDownloadActive) {
-                w.str(cfg.updateDownloadStatus)
-                w.str(cfg.updateDownloadDetail)
+                // Status/detail/progress are delivered through nativeSetProgress.
+                w.str("")
+                w.str("")
                 w.str(ui.t("Cancel download"))
             } else {
                 packDotnetDownload(w, ui, dlMajor)
             }
             0 -> packHome(w, ui, activeDownloadsCount)
             2 -> packGames(w, ui, lib)
-            3 -> packCatalog(w, ui, lib, canCollapse = false)
+            3 -> w.raw(screenPayloadCache.pack("catalog:full", catalogCacheKey(ui, lib, canCollapse = false)) {
+                val payload = LauncherStateWriter()
+                packCatalog(payload, ui, lib, canCollapse = false)
+                payload.toByteArray()
+            })
             4 -> packInstalledVersions(w, ui, lib)
             5 -> packInstances(w, ui)
             6 -> packMods(w, ui, lib, translations)
             7 -> packPacks(w, ui, lib)
             8, 9 -> packSaves(w, ui, lib, context, isPlayer = screenMode == 8)
-            10 -> packTextures(w, ui, lib, translations)
-            11 -> packBackups(w, ui, lib)
+            10 -> w.raw(screenPayloadCache.pack("textures", listOf(
+                SameRef(lib.texturesEntries), SameRef(lib.texturesThumbIds), lib.texturesLoading,
+                lib.texturesError, lib.texturesQuery, ui.language, SameRef(translations),
+            )) {
+                val payload = LauncherStateWriter()
+                packTextures(payload, ui, lib, translations)
+                payload.toByteArray()
+            })
+            11 -> w.raw(screenPayloadCache.pack("backups", listOf(
+                SameRef(lib.backupsEntries), lib.backupsLoading, lib.backupsError, ui.language,
+            )) {
+                val payload = LauncherStateWriter()
+                packBackups(payload, ui, lib)
+                payload.toByteArray()
+            })
             12 -> packFiles(w, ui)
             13 -> packPatches(w, ui, lib)
-            14 -> RustSettingsPacker.packSettings(w, context, ui, lib, cfg)
-            24 -> RustStorePacker.packGog(w, ui, store, context.resources.configuration.screenWidthDp)
+            14 -> w.raw(screenPayloadCache.pack("settings", settingsCacheKey(context, ui, cfg)) {
+                val payload = LauncherStateWriter()
+                RustSettingsPacker.packSettings(payload, context, ui, lib, cfg)
+                payload.toByteArray()
+            })
+            24 -> w.raw(screenPayloadCache.pack("gog", listOf(
+                SameRef(store.gogAccount), store.gogPending, store.gogLoading, store.gogError,
+                SameRef(store.gogInstallers), store.gogSelectedInstallerId, store.gogWebLoading,
+                store.gogDomain, ui.language, context.resources.configuration.screenWidthDp,
+            )) {
+                val payload = LauncherStateWriter()
+                RustStorePacker.packGog(payload, ui, store, context.resources.configuration.screenWidthDp)
+                payload.toByteArray()
+            })
             15 -> RustSettingsPacker.packControls(w, ui, cfg)
-            16 -> RustSettingsPacker.packLogs(w, ui, cfg)
-            17 -> RustSettingsPacker.packActivity(w, ui, cfg)
-            18 -> RustSettingsPacker.packNews(w, ui, cfg)
-            19 -> RustStorePacker.packWorkshop(w, ui, store, translations)
-            20 -> RustStorePacker.packDownloads(w, ui, translations)
-            21 -> RustStorePacker.packModProjects(w, context, ui, store)
+            16 -> w.raw(screenPayloadCache.pack("logs", listOf(
+                cfg.logsLoading, cfg.logsFilter, SameRef(cfg.logsLines), ui.language,
+            )) {
+                val payload = LauncherStateWriter()
+                RustSettingsPacker.packLogs(payload, ui, cfg)
+                payload.toByteArray()
+            })
+            17 -> w.raw(screenPayloadCache.pack("activity", listOf(
+                cfg.activityFilter, ui.history.size, ui.history.lastOrNull(), ui.language,
+            )) {
+                val payload = LauncherStateWriter()
+                RustSettingsPacker.packActivity(payload, ui, cfg)
+                payload.toByteArray()
+            })
+            18 -> w.raw(screenPayloadCache.pack("news", listOf(
+                SameRef(cfg.newsEntries), cfg.newsFailed, cfg.newsLoading, ui.language,
+            )) {
+                val payload = LauncherStateWriter()
+                RustSettingsPacker.packNews(payload, ui, cfg)
+                payload.toByteArray()
+            })
+            19 -> w.raw(screenPayloadCache.pack("workshop", listOf(
+                store.wsAppId, SameRef(store.wsResults), SameRef(store.wsThumbIds), store.wsSearch,
+                store.wsCategory, store.wsVersion, store.wsLanguage, store.wsSort, store.wsDays,
+                store.wsResourceType, store.wsLoading, store.wsHasMore, store.wsFiltersOpen,
+                store.wsError, SameRef(store.wsInstalledResourceIds), ui.language, SameRef(translations),
+                ui.state.optString("activeInstance"), SameRef(ui.state.optJSONArray("mods")),
+                workshopStaticTaskKey(ui.storeDownloads), ui.storeDownloads != null,
+            )) {
+                val payload = LauncherStateWriter()
+                RustStorePacker.packWorkshop(payload, ui, store, translations)
+                payload.toByteArray()
+            })
+            20 -> w.raw(screenPayloadCache.pack("downloads", listOf(
+                ui.storeDownloads?.simultaneousDownloads ?: 3,
+                ui.storeDownloads?.tasks?.toList(),
+                ui.storeDownloads?.cancelling?.toMap(),
+                ui.storeDownloads?.let { q -> q.tasks.map { t -> q.liveTask(t.id)?.optBoolean("canCancel") == true } },
+                ui.language, SameRef(translations), SameRef(ui.state.optJSONArray("mods")),
+                ui.state.optString("activeInstance"), ui.storeDownloads != null,
+            )) {
+                val payload = LauncherStateWriter()
+                RustStorePacker.packDownloads(payload, ui, translations)
+                payload.toByteArray()
+            })
+            21 -> w.raw(screenPayloadCache.pack("mod-projects", listOf(
+                store.modProjectsBusy, store.hasLegacyEditorSession, store.modProjectsError,
+                SameRef(store.modProjects), SameRef(store.modProjectThumbIds), ui.language,
+            )) {
+                val payload = LauncherStateWriter()
+                RustStorePacker.packModProjects(payload, context, ui, store)
+                payload.toByteArray()
+            })
             22 -> RustStorePacker.packNotice(w, ui, store)
         }
 
         return w.toByteArray()
     }
 
+    private fun catalogTaskStaticKey(queue: StoreDownloads?): Any? =
+        queue?.tasks?.filter { it.method == "download" }?.map {
+            listOf(it.args.optString("id"), it.status, it.savedProgress)
+        }
+
+    private fun workshopStaticTaskKey(queue: StoreDownloads?): Any? =
+        queue?.tasks?.filter { it.method == "workshop.download" }?.map {
+            listOf(
+                it.instance, it.status, it.args.optInt("appId"), it.modId, it.args.optString("id"),
+                it.args.optString("expectedMod"), it.args.optString("minimumVersion"),
+                it.args.optString("expectedVersion"), it.args.has("id"),
+            )
+        }
+
+    private fun catalogCacheKey(ui: LauncherUi, lib: RustLibraryState, canCollapse: Boolean): Any = listOf(
+        SameRef(lib.releaseInfo), lib.catalogSource, lib.catalogChannel, lib.catalogSort, lib.catalogQuery,
+        lib.catalogPinned, SameRef(lib.catalogEntries), lib.catalogHasMore, lib.catalogLoading, lib.catalogError,
+        ui.language, ui.state.libraryString("tml"), ui.state.optString("activeInstance"),
+        ui.state.optBoolean("busy"), catalogTaskStaticKey(ui.storeDownloads), canCollapse,
+    )
+
+    private fun settingsCacheKey(context: Context, ui: LauncherUi, cfg: RustSettingsState): Any {
+        val dm = context.resources.displayMetrics
+        val st = ui.state
+        return listOf(
+            ui.page, ui.settingSection, cfg.settingsQuery, ui.language,
+            SameRef(st.optJSONObject("preferences")),
+            dm.widthPixels, dm.heightPixels, dm.densityDpi, context.resources.configuration.screenWidthDp,
+            context.resources.configuration.fontScale,
+            ui.loadingArtworkVersion, ui.loadingBackgroundVersion, ui.launcherIconVersion, ui.launcherFontVersion,
+            st.optBoolean("busy"), st.optInt("deviceTotalRamMiB", 0), st.optBoolean("discordPresenceAvailable"),
+            st.optBoolean("modDevelopmentInstalled"), st.optString("operation"),
+            st.optBoolean("customVulkanSupported"), st.optBoolean("bundledTurnipSupported"),
+            st.optBoolean("renderDiagnosticsArmed"), st.optBoolean("hasRenderReport"),
+            st.optString("activeInstance"), st.optBoolean("gameRunning"), st.optBoolean("storageGranted"),
+            st.optJSONArray("dotnetRuntimes")?.toString(), st.optJSONArray("renderers")?.toString(),
+            st.optJSONArray("rendererPlugins")?.toString(), st.optJSONArray("customVulkanDrivers")?.toString(),
+            st.optJSONObject("deviceInfo")?.toString(), SameRef(st.optJSONArray("mods")),
+            SameRef(st.optJSONArray("patches")), SameRef(st.optJSONObject("engineEffects")),
+            cfg.advancedSettingsExpanded, cfg.childProcessStatus, cfg.liveAvailRamMiB, cfg.liveTotalRamMiB,
+            cfg.perfCustomExpanded, cfg.perfDetailsExpanded, cfg.engineEffectsCustomOpen, cfg.engineEffectsExpanded,
+            cfg.translationBusy, cfg.translationPackage, SameRef(cfg.controlsProfile), cfg.controlsSaving,
+            cfg.patchesExpanded, cfg.liquidControlsExpanded, cfg.loadingArtworkBusy, cfg.wallpaperVideoBusy,
+            SameRef(cfg.storageInfo), cfg.storagePathsExpanded,
+        )
+    }
+
     private fun packDotnetDownload(w: LauncherStateWriter, ui: LauncherUi, dlMajor: String) {
-        val rawDlMsg = ui.state.optString("message")
         val defaultDlStatus = if (dlMajor == "11") "Downloading .NET 11 runtime" else "Downloading .NET 10 runtime"
-        val dlStatus = ui.t(if (rawDlMsg.isBlank() || rawDlMsg == "Processing…") defaultDlStatus else rawDlMsg)
         val dlSub = if (dlMajor == "11") ".NET 11 (11.0.0) · ~38 MB" else ".NET 10 (10.0.4) · ~21 MB"
-        w.download(dlStatus, dlSub, ui.t("Cancel download"))
+        w.download(ui.t(defaultDlStatus), dlSub, ui.t("Cancel download"))
     }
 
     private fun packHome(w: LauncherStateWriter, ui: LauncherUi, activeDownloadsCount: Int) {
@@ -832,11 +978,14 @@ internal object RustUiBridge {
             }
             val priLabel: String
             val priEnabled: Boolean
+            var priCompleted = false
             val secLabel: String
             val secEnabled: Boolean
             if (id == "steam") {
-                priLabel = ui.t(LAUNCH_STEAM_CLIENT)
-                priEnabled = ready
+                val (labelKey, actionEnabled) = steamEditionPrimary(local, state.libraryString("terrariaSource"))
+                priLabel = ui.t(labelKey)
+                priEnabled = ready && actionEnabled
+                priCompleted = !actionEnabled
                 secLabel = ""
                 secEnabled = false
             } else if (!isAndroid) {
@@ -853,6 +1002,7 @@ internal object RustUiBridge {
                     else -> "Use Android edition"
                 })
                 priEnabled = resourceReady && available && (multiple || !active)
+                priCompleted = active && !multiple
                 secLabel = ui.t(when {
                     lib.peInspectFailed -> "Could not check the installed package. Scan again."
                     inspection == null -> "Checking the installed app…"
@@ -869,6 +1019,7 @@ internal object RustUiBridge {
             w.bool(manageLabel.isNotEmpty() && (ready || resourceReady))
             w.str(priLabel)
             w.bool(priEnabled)
+            w.bool(priCompleted)
             w.str(secLabel)
             w.bool(secEnabled)
             w.bool(isAndroid)
@@ -891,7 +1042,11 @@ internal object RustUiBridge {
         w.str(ui.t("Show downloads"))
 
         if (lib.gamesCatalogExpanded) {
-            packCatalog(w, ui, lib, canCollapse = true)
+            w.raw(screenPayloadCache.pack("catalog:in-games", catalogCacheKey(ui, lib, canCollapse = true)) {
+                val payload = LauncherStateWriter()
+                packCatalog(payload, ui, lib, canCollapse = true)
+                payload.toByteArray()
+            })
         }
     }
 
@@ -974,8 +1129,8 @@ internal object RustUiBridge {
             w.str(confirmMsg)
             val queue = ui.storeDownloads
             val task = queue?.matching("download", params("id" to id))
-            val live = task?.let { queue.liveTask(it.id) }
-            val percent = live?.optInt("progress", -1)?.takeIf { it >= 0 } ?: task?.savedProgress ?: -1
+            // Live progress arrives through nativeSetDownloadProgress; static payload uses savedProgress baseline.
+            val percent = task?.savedProgress ?: -1
             w.str(when (task?.status) {
                 "queued" -> ui.t("Queued")
                 "paused" -> ui.t("Paused")
@@ -1052,39 +1207,6 @@ internal object RustUiBridge {
         }
     }
 
-    internal fun visibleMods(ui: LauncherUi, lib: RustLibraryState): List<JSONObject> {
-        val mods = ui.state.optJSONArray("mods").objects()
-        val matches = lib.modsMatches
-        val terms = lib.modsQuery.trim().lowercase().split(Regex("\\s+")).filter(String::isNotBlank)
-
-        return mods.filter { mod ->
-            val id = mod.optString("id")
-            val fOk = when (lib.modsFilter) {
-                "on" -> mod.optBoolean("enabled")
-                "off" -> !mod.optBoolean("enabled")
-                "updates" -> matches[id]?.optBoolean("update") == true
-                else -> true
-            }
-            if (!fOk) return@filter false
-            if (terms.isEmpty()) return@filter true
-            val hay = listOf(stripTerrariaAndBbCode(mod.optString("title")), mod.optString("author"), id, modSideLabel(mod))
-                .joinToString(" ").lowercase()
-            terms.all { hay.contains(it) }
-        }.sortedWith(
-            compareByDescending<JSONObject> {
-                when (lib.modsSort) {
-                    "size" -> it.optLong("size")
-                    "enabled" -> if (it.optBoolean("enabled")) 1L else 0L
-                    "updates" -> if (matches[it.optString("id")]?.optBoolean("update") == true) 1L else 0L
-                    "updated" -> it.optLong("changed")
-                    else -> 0L
-                }
-            }.thenBy(String.CASE_INSENSITIVE_ORDER) {
-                stripTerrariaAndBbCode(it.optString("title")).ifBlank { it.optString("id") }
-            },
-        )
-    }
-
     private fun packMods(w: LauncherStateWriter, ui: LauncherUi, lib: RustLibraryState, translations: TranslationResult) {
         val mods = ui.state.optJSONArray("mods").objects()
         val ready = !ui.state.optBoolean("busy")
@@ -1092,7 +1214,6 @@ internal object RustUiBridge {
         val matches = lib.modsMatches
         val updateCount = mods.count { matches[it.optString("id")]?.optBoolean("update") == true }
         val installCount = lib.pendingModUpdates(ui).size
-        val sorted = visibleMods(ui, lib)
 
         val sortLabel = when (lib.modsSort) {
             "enabled" -> ui.t("Enabled first")
@@ -1137,22 +1258,22 @@ internal object RustUiBridge {
         w.str(ui.t("All local mods in the current instance will be disabled."))
         w.i32(mods.size)
 
-        w.i32(sorted.size)
-        for (mod in sorted) {
+        w.i32(mods.size)
+        for (mod in mods) {
             val id = mod.optString("id")
             val title = stripTerrariaAndBbCode(mod.optString("title")).ifBlank { id }
             val author = mod.libraryString("author").ifEmpty { id }
             val ver = mod.libraryString("version").let { if (it.isNotBlank() && !it.startsWith("v", true)) "v$it" else it }
             val builtin = mod.optBoolean("builtin")
             val side = if (builtin) ui.t("Built-in") else modSideLabel(mod)
-            val status = when (matches[id]?.optString("status")) {
+            val match = matches[id]
+            val status = when (match?.optString("status")) {
                 "failed" -> ui.t("Workshop query failed")
                 "unmatched" -> ui.t("No unique Workshop match")
                 "incompatible" -> ui.t("No compatible version")
                 else -> ""
             }
             val meta = listOf(status, author, ver, side).filter(String::isNotBlank).joinToString(" · ")
-            val match = matches[id]
             val updBadge = if (match?.optBoolean("update") == true && modUpdateTarget(mod, match, title) != null) "↑ ${match.optString("version")}" else ""
 
             w.str(id)
@@ -1164,6 +1285,9 @@ internal object RustUiBridge {
             w.bool(builtin)
             w.bool(mod.optBoolean("enabled"))
             w.u64(lib.modsThumbIds[id] ?: 0L)
+            w.u64(mod.optLong("size"))
+            w.u64(mod.optLong("changed"))
+            w.bool(match?.optBoolean("update") == true)
         }
     }
 
@@ -1173,23 +1297,13 @@ internal object RustUiBridge {
         val modsOnDevice = state.optJSONArray("mods").objects().filter { it.isNull("error") || it.optString("error").isBlank() }
         val enabledMods = modsOnDevice.filter { it.optBoolean("enabled") && !it.optBoolean("builtin") }
         val ready = !state.optBoolean("busy")
-        val q = lib.packsQuery.trim()
-        val visible = packs.filter { q.isEmpty() || it.optString("name").contains(q, true) }
-            .sortedWith(
-                compareByDescending<JSONObject> { if (lib.packsSort == "size") it.optJSONArray("mods")?.length() ?: 0 else 0 }
-                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.optString("name") },
-            )
 
         w.bool(ready)
         w.bool(enabledMods.isNotEmpty())
         w.str(lib.packsQuery)
         w.u8(if (lib.packsSort == "size") 1 else 0)
         w.str(ui.t("Mod packs"))
-        w.str(
-            ui.t("Matches: {visible} · Local presets: {total}")
-                .replace("{visible}", visible.size.toString())
-                .replace("{total}", packs.size.toString()),
-        )
+        w.str(ui.t("Matches: {visible} · Local presets: {total}"))
         w.str(ui.t("Search mod packs"))
         w.str("${ui.t("Sort")}: ${ui.t(if (lib.packsSort == "size") "Mod count" else "Name")}")
         w.str(ui.t("Save mod pack"))
@@ -1206,8 +1320,8 @@ internal object RustUiBridge {
         w.str(ui.t("Applying this preset checks dependencies before replacing the enabled list. If any mods are missing, the current list stays in place."))
         w.str(ui.t("Deleting this preset keeps your installed mods and saves."))
 
-        w.i32(visible.size)
-        for (pack in visible) {
+        w.i32(packs.size)
+        for (pack in packs) {
             val name = pack.optString("name")
             val modIds = pack.optJSONArray("mods").libraryStrings()
             w.str(name)
@@ -1251,7 +1365,9 @@ internal object RustUiBridge {
             "Import", "Choose the type of file to import.", "Import mods", "Select one or more local .tmod files", "Import a resource pack", "Terraria resource pack ZIP",
             "Import a mod pack", "Launcher mod pack manifest (JSON)", "Import saves", "Characters, worlds, ZIP files or folders",
             "Choose files", if (isPlayer) ".plr · .tplr · ZIP" else ".wld · .twld · ZIP", "Choose a folder",
-            if (isPlayer) "Characters" else "Manage maps")
+            if (isPlayer) "Characters" else "Manage maps",
+            "Classic", "Mediumcore", "Hardcore", "Journey", "Expert", "Master", "Revengeance", "Death",
+            "Small", "Medium", "Large", "Custom", "Couldn’t read character save", "World save is damaged or unsupported.", "—")
         w.i32(labels.size)
         labels.forEachIndexed { i, text ->
             w.str(if (i in 1..4) saves.containerNames.getOrNull(i - 1).orEmpty().ifBlank { ui.t(text) } else ui.t(text))
@@ -1269,69 +1385,59 @@ internal object RustUiBridge {
         w.bool(detail?.optBoolean("horizontal") == true)
         w.bool(detail?.optBoolean("partial") == true)
         val groups = detail?.optJSONArray("groups")
-        val banks = if (saves.group == 1) listOf(1, 2, 3, 4, 9, 10, 11) else listOf(saves.group)
-        val contents = banks.flatMap { bank ->
-            groups?.optJSONArray(bank).objects().sortedBy { it.optInt("slot") }
+        val groupCount = groups?.length() ?: 0
+        w.i32(groupCount)
+        for (bank in 0 until groupCount) {
+            val items = groups?.optJSONArray(bank).objects()
+            w.i32(bank)
+            w.i32(items.size)
+            for (item in items) {
+                w.i32(item.optInt("slot"))
+                w.u64(item.optLong("sprite"))
+                w.i32(item.optInt("stack"))
+                w.bool(item.optBoolean("favorite"))
+                w.str(item.optString("name"))
+                w.str(ui.t(item.libraryString("section")))
+                w.str(ui.t(item.libraryString("location")))
+                w.str(item.libraryString("tip"))
+                w.str(item.libraryString("mod").takeUnless { it == "Terraria" }.orEmpty())
+                w.str(item.libraryString("prefixName").ifBlank { item.optInt("prefix").takeIf { it > 0 }?.let { "#$it" }.orEmpty() })
+                w.str(item.libraryString("bonus"))
+                w.i32(item.optInt("id"))
+                w.i32(item.optInt("defense"))
+                w.bool(item.optBoolean("wing"))
+                w.bool(item.optBoolean("hidden"))
+                w.bool(item.optBoolean("pending"))
+                w.i32(item.optInt("frames", 1))
+            }
         }
-        w.i32(contents.size)
-        for (item in contents) {
-            w.i32(item.optInt("slot"))
-            w.u64(item.optLong("sprite"))
-            w.i32(item.optInt("stack"))
-            w.bool(item.optBoolean("favorite"))
-            w.str(item.optString("name"))
-            w.str(ui.t(item.libraryString("section")))
-            w.str(ui.t(item.libraryString("location")))
-            w.str(item.libraryString("tip"))
-            w.str(item.libraryString("mod").takeUnless { it == "Terraria" }.orEmpty())
-            w.str(item.libraryString("prefixName").ifBlank { item.optInt("prefix").takeIf { it > 0 }?.let { "#$it" }.orEmpty() })
-            w.str(item.libraryString("bonus"))
-            w.i32(item.optInt("id"))
-            w.i32(item.optInt("defense"))
-            w.bool(item.optBoolean("wing"))
-            w.bool(item.optBoolean("hidden"))
-            w.bool(item.optBoolean("pending"))
-            w.i32(item.optInt("frames", 1))
-        }
+        w.str(saves.selected)
         w.i32(entries.size)
         for (entry in entries) {
-            val mode = entry.optInt("mode", -1)
-            val seconds = entry.optLong("seconds")
-            val modes = if (isPlayer) listOf("Classic", "Mediumcore", "Hardcore", "Journey") else listOf("Classic", "Expert", "Master", "Journey")
             w.str(entry.getString("file"))
             w.str(entry.optString("name"))
-            w.bool(saves.selected == entry.optString("file"))
             w.bool(entry.optBoolean("favorite"))
             w.bool(!entry.optBoolean("unreadable"))
             for (key in listOf("canRename", "partial", "snapshot", "drawnWing", "female")) w.bool(entry.optBoolean(key))
-            w.bool(entry.libraryString("difficulty") in setOf("Revengeance", "Death"))
+            w.i32(entry.optInt("mode", -1))
+            w.i64(entry.optLong("seconds"))
+            w.i32(entry.optInt("width"))
+            w.i32(entry.optInt("height"))
+            w.str(entry.libraryString("difficulty"))
+            w.str(entry.libraryString(if (isPlayer) "hp" else "created"))
+            w.str(entry.libraryString(if (isPlayer) "mp" else "seed"))
             for (key in listOf("wings", "trialWings")) {
                 w.i32(entry.optInt(key))
                 w.u64(entry.optLong(key + "Sprite"))
             }
-            w.str(ui.t(entry.libraryString("difficulty").ifBlank { modes.getOrNull(mode) ?: "—" }))
-            w.str(if (entry.optBoolean("unreadable")) "—" else if (isPlayer) String.format(java.util.Locale.ROOT, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
-                else ui.t(when (entry.optInt("width")) { 4200 -> "Small"; 6400 -> "Medium"; 8400 -> "Large"; else -> "Custom" }))
-            w.str(entry.libraryString(if (isPlayer) "hp" else "created").ifBlank { "—" })
-            w.str(if (isPlayer) entry.libraryString("mp").ifBlank { "—" } else entry.libraryString("seed"))
-            w.str(if (entry.optBoolean("unreadable")) ui.t(if (isPlayer) "Couldn’t read character save" else "World save is damaged or unsupported.")
-                else "${entry.optInt("width")} × ${entry.optInt("height")}")
             w.u64(entry.optLong("sprite"))
             for (layer in 0..25) w.u64(entry.optLong("layer$layer"))
             for (color in listOf("skinColor", "eyeColor", "hairColor", "shirt", "under", "pants", "shoes")) w.i32(entry.optInt(color))
         }
     }
 
-    internal fun visibleTextures(lib: RustLibraryState): List<JSONObject> {
-        val q = lib.texturesQuery.trim()
-        return lib.texturesEntries.filter { entry ->
-            q.isEmpty() || listOf("title", "author", "file").any { entry.optString(it).contains(q, true) }
-        }
-    }
-
     private fun packTextures(w: LauncherStateWriter, ui: LauncherUi, lib: RustLibraryState, translations: TranslationResult) {
         val ready = !lib.texturesLoading && !ui.state.optBoolean("busy")
-        val visible = visibleTextures(lib)
         w.bool(ready)
         w.bool(lib.texturesLoading)
         w.str(lib.texturesQuery)
@@ -1348,8 +1454,8 @@ internal object RustUiBridge {
         w.str(ui.t("This resource pack’s local files will be permanently deleted."))
         w.str(ui.t("Could not read the resource pack manifest"))
 
-        w.i32(visible.size)
-        for (entry in visible) {
+        w.i32(lib.texturesEntries.size)
+        for (entry in lib.texturesEntries) {
             val file = entry.optString("file")
             val summary = listOf(entry.libraryString("author"), entry.libraryString("version"), librarySize(entry.optLong("size", -1)))
                 .filter(String::isNotBlank).joinToString(" · ")
@@ -1401,22 +1507,33 @@ internal object RustUiBridge {
 
     internal fun packPatches(w: LauncherStateWriter, ui: LauncherUi, lib: RustLibraryState) {
         val patches = ui.state.optJSONArray("patches").objects()
-        val mods = ui.state.optJSONArray("mods") ?: JSONArray()
-        val modCount = patches.count { it.optString("scope") == "mod" }
-        val visible = patches.filter { it.optString("scope", "game") == ui.patchScope }
-            .sortedWith(compareBy({ it.optString("scope") == "mod" && !PatchRepository.matchesMod(it, mods) }, { it.optString("targetMod") }))
+        val mods = ui.state.optJSONArray("mods").objects()
 
         w.u8(if (ui.patchScope == "mod") 1 else 0)
-        w.str("${ui.t("Base game")}  ${patches.size - modCount}")
-        w.str("${ui.t("Mod support")}  $modCount")
+        w.str(ui.t("Base game"))
+        w.str(ui.t("Mod support"))
         w.str(ui.t("Import patch"))
         w.str(ui.t("Settings"))
         w.str(ui.t("Changes take effect on the next launch."))
         w.str(ui.t(if (patches.isEmpty()) "Loading patches" else "No patches in this category"))
         w.str(ui.t("Built-in patches are updated with the launcher."))
+        w.str(ui.t("Enabled mod matches"))
+        w.str(ui.t("Waiting for a compatible mod to be enabled"))
+        w.str(ui.t("Compatible with tML {version}"))
+        w.str(ui.t("Required"))
+        w.str(ui.t("Fit automatically"))
+        w.str(ui.t("Enabled"))
+        w.str(ui.t("Inactive"))
 
-        w.i32(visible.size)
-        for (p in visible) {
+        w.i32(mods.size)
+        for (mod in mods) {
+            w.str(mod.optString("id"))
+            w.str(mod.optString("version"))
+            w.bool(mod.optBoolean("enabled"))
+        }
+
+        w.i32(patches.size)
+        for (p in patches) {
             val id = p.optString("id")
             val builtin = p.optBoolean("builtin")
             val name = p.optString("name").let { if (builtin) ui.t(it) else it }
@@ -1424,28 +1541,13 @@ internal object RustUiBridge {
             val title = if (ver.isNotEmpty()) "$name  $ver" else name
             val desc = p.libraryString("description").let { if (builtin) ui.t(it) else it }
             val modId = p.optString("targetMod")
-            val metaParts = mutableListOf<String>()
-            if (p.optString("scope") == "mod") {
-                val tm = listOf(modId, p.optString("targetModVersion")).filter(String::isNotEmpty).joinToString(" ")
-                val matched = PatchRepository.matchesMod(p, mods)
-                metaParts.add("$tm · ${ui.t(if (matched) "Enabled mod matches" else "Waiting for a compatible mod to be enabled")}")
-            }
-            val targetVer = p.libraryString("targetVersion")
-            if (targetVer.isNotEmpty()) metaParts.add(ui.t("Compatible with tML {version}").replace("{version}", targetVer))
-            val statusBadge = ui.t(
-                if (p.optBoolean("required")) {
-                    if (modId.isEmpty()) "Required" else "Fit automatically"
-                } else if (p.optBoolean("enabled")) {
-                    "Enabled"
-                } else {
-                    "Inactive"
-                },
-            )
             w.str(id)
             w.str(title)
             w.str(desc)
-            w.str(metaParts.joinToString(" · "))
-            w.str(statusBadge)
+            w.bool(p.optString("scope", "game") == "mod")
+            w.str(modId)
+            w.str(p.optString("targetModVersion"))
+            w.str(p.libraryString("targetVersion"))
             w.bool(p.optBoolean("enabled"))
             w.bool(p.optBoolean("required"))
             w.u64(if (modId.isNotEmpty()) lib.patchesThumbIds[modId] ?: 0L else 0L)

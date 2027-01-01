@@ -5,6 +5,7 @@ import android.system.Os
 import android.system.OsConstants
 import app.com.tmlpocket.R
 import app.com.tmlpocket.core.config.DotnetRuntime
+import app.com.tmlpocket.core.platform.NativeLaunchVerify
 import app.com.tmlpocket.feature.installation.conversion.MobileTerrariaConversion
 import app.com.tmlpocket.feature.installation.platform.GameStorage
 import app.com.tmlpocket.feature.installation.platform.MobileTerrariaPackage
@@ -52,10 +53,21 @@ object AssetBootstrap {
         val directory = AssetDirectory(root)
         // Discovery runs before prepareLauncher and must see an interrupted install after restart.
         if (directory.hasPrevious()) withLauncherLock(context) { directory.recover() }
-        val manifest = runCatching {
-            JSONObject(context.assets.open("${runtime.assets}/file-sha256.json").bufferedReader().use { it.readText() })
-        }.getOrNull()
+        val manifestText = runCatching {
+            context.assets.open("${runtime.assets}/file-sha256.json").bufferedReader().use { it.readText() }
+        }.getOrNull() ?: return false
+        val manifest = runCatching { JSONObject(manifestText) }.getOrNull()
         if (manifest == null || manifest.length() == 0) return false
+        val apkStamp = currentApkStamp(context)
+        val manifestDigest = sha256(manifestText.toByteArray(Charsets.UTF_8))
+        val stamp = readVerifiedStamp(root)
+        if (stamp != null &&
+            stamp.optString("apkStamp") == apkStamp &&
+            stamp.optString("manifestSha256") == manifestDigest
+        ) {
+            val sizes = stamp.optJSONObject("sizes")
+            if (sizes != null && filesMatchSizes(root, manifest, sizes)) return true
+        }
         return runtimeIsReady(root, manifest, packagedCryptoDigest(runtime, context.assets::open))
     }
 
@@ -342,10 +354,57 @@ object AssetBootstrap {
         requirePatchedCrypto: Boolean = false,
     ): Boolean {
         if (!root.isDirectory || manifest.length() == 0) return false
+        val native = verifyManifestEntries(
+            root,
+            manifest,
+            cryptoRelative = if (packagedCryptoDigest != null) net10CryptoPath else null,
+            packagedDigest = packagedCryptoDigest,
+            requirePatchedCrypto = requirePatchedCrypto,
+        )
+        if (native != null) {
+            if (!native) {
+                android.util.Log.w(TAG, "Runtime file missing or changed: ${lastVerifyFailure}")
+            }
+            return native
+        }
         return manifest.keys().asSequence().all { relative ->
             val valid = runtimeFileMatches(root, relative, manifest.getString(relative), packagedCryptoDigest, requirePatchedCrypto)
             if (!valid) android.util.Log.w(TAG, "Runtime file missing or changed: $relative")
             valid
+        }
+    }
+
+    @Volatile private var lastVerifyFailure: String = ""
+
+    private fun verifyManifestEntries(
+        root: File,
+        manifest: JSONObject,
+        cryptoRelative: String? = null,
+        packagedDigest: String? = null,
+        requirePatchedCrypto: Boolean = false,
+    ): Boolean? {
+        if (!NativeLaunchVerify.isLoaded || manifest.length() == 0) return null
+        val payload = buildString(manifest.length() * 96) {
+            val keys = manifest.keys()
+            while (keys.hasNext()) {
+                val relative = keys.next()
+                append(manifest.getString(relative)).append('\t').append(relative).append('\n')
+            }
+        }
+        val status = NativeLaunchVerify.verifyManifest(
+            root,
+            payload,
+            cryptoRelative,
+            packagedDigest,
+            requirePatchedCrypto,
+        ) ?: return null
+        return when {
+            status == "ok" -> true
+            status.startsWith("missing:") || status.startsWith("mismatch:") -> {
+                lastVerifyFailure = status.substringAfter(':')
+                false
+            }
+            else -> null
         }
     }
 
@@ -381,17 +440,20 @@ object AssetBootstrap {
         }
     }
 
-    private fun currentApkStamp(context: Context): String = runCatching {
-        @Suppress("DEPRECATION")
-        val info = context.packageManager.getPackageInfo(context.packageName, 0)
-        val versionCode = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-            info.longVersionCode
-        } else {
+    @Volatile private var cachedApkStamp: String? = null
+
+    private fun currentApkStamp(context: Context): String =
+        cachedApkStamp ?: runCatching {
             @Suppress("DEPRECATION")
-            info.versionCode.toLong()
-        }
-        "$versionCode:${info.lastUpdateTime}"
-    }.getOrDefault("unknown")
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            val versionCode = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                info.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                info.versionCode.toLong()
+            }
+            "$versionCode:${info.lastUpdateTime}"
+        }.getOrDefault("unknown").also { cachedApkStamp = it }
 
     private fun runtimeMatchesStamp(
         root: File,
@@ -418,6 +480,7 @@ object AssetBootstrap {
         if (manifest.optInt("formatVersion") != 3 || !root.isDirectory || files.length() == 0) return false
         val stamp = readVerifiedStamp(root) ?: return false
         if (stamp.optString("apkStamp") != apkStamp || stamp.optString("manifestSha256") != manifestDigest) return false
+        verifyManifestEntries(root, files)?.let { return it }
         return files.keys().asSequence().all { relative ->
             val file = File(root, relative)
             file.isFile && sha256(file).equals(files.getString(relative), ignoreCase = true)
@@ -469,20 +532,26 @@ object AssetBootstrap {
     private fun launcherAssetsAreReady(root: File, manifest: JSONObject): Boolean {
         if (manifest.optInt("formatVersion") != 3) return false
         val files = manifest.optJSONObject("files") ?: return false
+        if (files.length() == 0) return false
         val rootPrefix = root.canonicalPath + File.separator
-        return files.length() > 0 &&
-            files.keys().asSequence().all { relative ->
+        if (!files.keys().asSequence().all { relative ->
                 val file = File(root, relative)
-                file.canonicalPath.startsWith(rootPrefix) &&
-                    file.isFile &&
-                    sha256(file).equals(files.getString(relative), ignoreCase = true)
-            }
+                file.canonicalPath.startsWith(rootPrefix)
+            }) return false
+        verifyManifestEntries(root, files)?.let { return it }
+        return files.keys().asSequence().all { relative ->
+            val file = File(root, relative)
+            file.isFile && sha256(file).equals(files.getString(relative), ignoreCase = true)
+        }
     }
 
     private fun sha256(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        NativeLaunchVerify.sha256Bytes(bytes)
+            ?: MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
-    private fun sha256(file: File): String = file.inputStream().use(::sha256)
+    private fun sha256(file: File): String =
+        NativeLaunchVerify.sha256File(file)
+            ?: file.inputStream().use(::sha256)
 
     private fun sha256(input: InputStream): String {
         val digest = MessageDigest.getInstance("SHA-256")

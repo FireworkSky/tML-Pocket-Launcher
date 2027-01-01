@@ -90,6 +90,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -122,6 +123,8 @@ internal fun applyLauncherImmersiveMode(window: android.view.Window) {
 
 private const val WORKSHOP_ACTION = "app.com.tmlpocket.WORKSHOP"
 
+private const val SNAPSHOT_COALESCE_MS = 16L
+
 class MainActivity : ComponentActivity() {
     private lateinit var session: LauncherSession
     private lateinit var controller: LauncherController
@@ -141,6 +144,7 @@ class MainActivity : ComponentActivity() {
     private var launchMusicPlayer: LoadingMusicPlayer? = null
     private val crashWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val updateWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val dispatchWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var crashCheckPending = false
     private var pendingCrash by mutableStateOf<GameCrashReports.Report?>(null)
     private var noticeAccepted by mutableStateOf(false)
@@ -151,6 +155,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var rustLib: RustLibraryState
     private lateinit var rustCfg: RustSettingsState
     private lateinit var rustStore: RustStoreState
+    private lateinit var steamImport: SteamImportState
     private var gogBrowser: android.webkit.WebView? = null
     private var gogTimeout: kotlinx.coroutines.Job? = null
     private var gogKeyboardTop by androidx.compose.runtime.mutableIntStateOf(0)
@@ -272,7 +277,8 @@ class MainActivity : ComponentActivity() {
         applyOrientation()
         noticeAccepted = controller.settings.hasAcceptedNotice()
         ui = LauncherUi(this, session, ::request)
-        ui.openSteam = { deck.open(ui) }
+        steamImport = SteamImportState(lifecycleScope)
+        ui.openSteam = { steamImport.open(ui) }
         ui.manageSteam = { deck.manage(ui) }
         rustLib = RustLibraryState(this, lifecycleScope) { tid, w, h, rgba ->
             rustView?.uploadThumb(tid, w, h, rgba)
@@ -290,14 +296,7 @@ class MainActivity : ComponentActivity() {
         val root = FrameLayout(this)
         val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         if (RustUiBridge.isLoaded) {
-            val rv = RustLauncherView(this, ::handleRustUiAction, ::onWallpaperFailure) {
-                if (::rustLib.isInitialized) rustLib.resetThumbCache()
-                if (::rustCfg.isInitialized) {
-                    rustCfg.resetThumbCache()
-                    if (ui.page == "controls") rustCfg.onPageVisible("controls", ui)
-                }
-                if (::rustStore.isInitialized) rustStore.resetThumbCache()
-            }
+            val rv = RustLauncherView(this, ::handleRustUiAction, ::onWallpaperFailure)
             rustView = rv
             root.addView(rv, lp)
         }
@@ -315,7 +314,7 @@ class MainActivity : ComponentActivity() {
                     rustCfg.translationLabel = translations.label(original)
                     modTranslations = if (original) TranslationResult() else translations
                 }
-                LauncherApp(ui, noticeAccepted, pendingCrash, rustOwnsScreen, rustLib, rustCfg)
+                LauncherApp(ui, noticeAccepted, pendingCrash, rustOwnsScreen, rustLib, rustCfg, steamImport)
             }
         }
         composeView = cv
@@ -508,11 +507,245 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         InstalledModTranslator.get(this).setForeground(false)
         rustView?.renderState?.resumed = false
+        if (::steamImport.isInitialized) steamImport.clearSensitive()
         super.onPause()
+    }
+
+    @Suppress("UNUSED_VARIABLE")
+    private fun observeSnapshotInputs() {
+        val reads = ArrayList<Any?>(192)
+        reads.add(noticeAccepted)
+        reads.add(pendingCrash)
+        reads.add(modTranslations)
+        reads.add(activeSearchKey)
+        reads.add(steamImport.open)
+        reads.add(ui.state)
+        reads.add(ui.preferences)
+        reads.add(ui.page)
+        reads.add(ui.language)
+        reads.add(ui.gameTab)
+        reads.add(ui.guidedSetupStage)
+        reads.add(ui.launching)
+        reads.add(ui.showingGameLoading)
+        reads.add(ui.runtimeDownloadingMajor)
+        reads.add(ui.runtimeDownloadError)
+        reads.add(ui.runtimeDownloadScreenVisible)
+        reads.add(ui.runtimeSetupPromptDismissed)
+        reads.add(ui.runtimeSetupPromptForced)
+        reads.add(ui.rustOverlayCustomize)
+        reads.add(ui.rustLocalModal)
+        reads.add(ui.activeStoreDownloadCount)
+        reads.add(ui.patchScope)
+        reads.add(ui.settingSection)
+        reads.add(ui.launchStage)
+        reads.add(ui.launchProgressPercent)
+        reads.add(ui.modLoad)
+        reads.add(ui.launchModsDir)
+        reads.add(ui.handoff)
+        reads.add(ui.launchError)
+        reads.add(ui.launchDetail)
+        reads.add(ui.missingPe)
+        reads.add(ui.returnToGame)
+        reads.add(ui.lowRamWarning)
+        reads.add(ui.perfFixesConflict)
+        reads.add(ui.launcherIconVersion)
+        reads.add(ui.launcherFontVersion)
+        reads.add(ui.loadingArtworkVersion)
+        reads.add(ui.loadingBackgroundVersion)
+        reads.add(ui.wallpaperVersion)
+        reads.add(ui.history.size)
+        reads.add(ui.history.lastOrNull())
+        reads.add(ui.storeDownloads?.tasks?.toList())
+        reads.add(ui.storeDownloads?.simultaneousDownloads)
+        reads.add(ui.storeDownloads?.installed?.toList())
+        reads.add(ui.storeDownloads?.cancelling?.toMap())
+        reads.add(rustLib.peInspection)
+        reads.add(rustLib.peInspectFailed)
+        reads.add(rustLib.peInspectLoading)
+        reads.add(rustLib.gamesCatalogExpanded)
+        reads.add(rustLib.catalogSource)
+        reads.add(rustLib.catalogResolved)
+        reads.add(rustLib.catalogChannel)
+        reads.add(rustLib.catalogSort)
+        reads.add(rustLib.catalogQuery)
+        reads.add(rustLib.catalogPage)
+        reads.add(rustLib.catalogEntries)
+        reads.add(rustLib.catalogHasMore)
+        reads.add(rustLib.catalogPinned)
+        reads.add(rustLib.catalogLoading)
+        reads.add(rustLib.catalogError)
+        reads.add(rustLib.modsQuery)
+        reads.add(rustLib.modsFilter)
+        reads.add(rustLib.modsSort)
+        reads.add(rustLib.modsCompact)
+        reads.add(rustLib.modsMatches)
+        reads.add(rustLib.modsCheckingUpdates)
+        reads.add(rustLib.modsThumbIds)
+        reads.add(rustLib.packsQuery)
+        reads.add(rustLib.packsSort)
+        reads.add(rustLib.texturesQuery)
+        reads.add(rustLib.texturesEntries)
+        reads.add(rustLib.texturesThumbIds)
+        reads.add(rustLib.texturesLoading)
+        reads.add(rustLib.texturesError)
+        reads.add(rustLib.backupsEntries)
+        reads.add(rustLib.backupsLoading)
+        reads.add(rustLib.backupsError)
+        reads.add(rustLib.patchesThumbIds)
+        reads.add(rustLib.thumbRevision)
+        reads.add(rustLib.hasComposeOverlay)
+        val saves = rustLib.saves
+        reads.add(saves.target)
+        reads.add(saves.entries)
+        reads.add(saves.favoritesUnavailable)
+        reads.add(saves.selected)
+        reads.add(saves.art)
+        reads.add(saves.loading)
+        reads.add(saves.error)
+        reads.add(saves.detail)
+        reads.add(saves.group)
+        reads.add(saves.draft)
+        reads.add(saves.containerNames)
+        reads.add(rustCfg.settingsQuery)
+        reads.add(rustCfg.translationPackage)
+        reads.add(rustCfg.translationBusy)
+        reads.add(rustCfg.translationAction)
+        reads.add(rustCfg.translationWindow)
+        reads.add(rustCfg.translationPage)
+        reads.add(rustCfg.translationLabel)
+        reads.add(rustCfg.translationOriginal)
+        reads.add(rustCfg.perfDetailsExpanded)
+        reads.add(rustCfg.perfCustomExpanded)
+        reads.add(rustCfg.engineEffectsExpanded)
+        reads.add(rustCfg.engineEffectsCustomOpen)
+        reads.add(rustCfg.liquidControlsExpanded)
+        reads.add(rustCfg.advancedSettingsExpanded)
+        reads.add(rustCfg.storagePathsExpanded)
+        reads.add(rustCfg.patchesExpanded)
+        reads.add(rustCfg.childProcessStatus)
+        reads.add(rustCfg.liveTotalRamMiB)
+        reads.add(rustCfg.liveAvailRamMiB)
+        reads.add(rustCfg.controlsProfile)
+        reads.add(rustCfg.controlsSaving)
+        reads.add(rustCfg.storageInfo)
+        reads.add(rustCfg.wallpaperVideoBusy)
+        reads.add(rustCfg.loadingArtworkBusy)
+        reads.add(rustCfg.controlListing)
+        reads.add(rustCfg.controlSelectedId)
+        reads.add(rustCfg.controlPreview)
+        reads.add(rustCfg.controlError)
+        reads.add(rustCfg.controlBusy)
+        reads.add(rustCfg.controlLoading)
+        reads.add(rustCfg.controlShowBg)
+        reads.add(rustCfg.controlBgThumbId)
+        reads.add(rustCfg.controlThumbs)
+        reads.add(rustCfg.controlArtworkLoading)
+        reads.add(rustCfg.logsRawText)
+        reads.add(rustCfg.logsLines)
+        reads.add(rustCfg.logsLoading)
+        reads.add(rustCfg.logsFilter)
+        reads.add(rustCfg.activityFilter)
+        reads.add(rustCfg.newsEntries)
+        reads.add(rustCfg.newsFailed)
+        reads.add(rustCfg.newsLoading)
+        reads.add(rustCfg.pendingUpdate)
+        reads.add(rustCfg.updateDownloadActive)
+        reads.add(rustCfg.pendingInstallApk)
+        reads.add(rustCfg.appearanceSheet)
+        reads.add(rustCfg.overlayRendererPlugins)
+        reads.add(rustCfg.overlayCustomResolution)
+        reads.add(rustCfg.overlaySpritesheetBg)
+        reads.add(rustCfg.overlayTintDialog)
+        reads.add(rustCfg.overlayFlowSettings)
+        reads.add(rustCfg.overlayControlNew)
+        reads.add(rustCfg.overlayControlFileMode)
+        reads.add(rustCfg.overlayNotice)
+        reads.add(rustCfg.overlayTranslation)
+        reads.add(rustCfg.hasComposeOverlay)
+        reads.add(rustCfg.thumbRevision)
+        reads.add(rustStore.wsAppId)
+        reads.add(rustStore.wsSearch)
+        reads.add(rustStore.wsSort)
+        reads.add(rustStore.wsDays)
+        reads.add(rustStore.wsResourceType)
+        reads.add(rustStore.wsCategory)
+        reads.add(rustStore.wsVersion)
+        reads.add(rustStore.wsLanguage)
+        reads.add(rustStore.wsFiltersOpen)
+        reads.add(rustStore.wsPage)
+        reads.add(rustStore.wsResults)
+        reads.add(rustStore.wsHasMore)
+        reads.add(rustStore.wsLoading)
+        reads.add(rustStore.wsError)
+        reads.add(rustStore.wsInstalledResourceIds)
+        reads.add(rustStore.wsThumbIds)
+        reads.add(rustStore.gogAccount)
+        reads.add(rustStore.gogError)
+        reads.add(rustStore.gogPending)
+        reads.add(rustStore.gogLoading)
+        reads.add(rustStore.gogInstallers)
+        reads.add(rustStore.gogSelectedInstallerId)
+        reads.add(rustStore.gogAddress)
+        reads.add(rustStore.gogWebLoading)
+        reads.add(rustStore.gogDomain)
+        reads.add(rustStore.gogPanel)
+        reads.add(rustStore.modProjects)
+        reads.add(rustStore.modProjectsBusy)
+        reads.add(rustStore.modProjectsError)
+        reads.add(rustStore.hasLegacyEditorSession)
+        reads.add(rustStore.modProjectThumbIds)
+        reads.add(rustStore.noticeSaving)
+        reads.add(rustStore.noticeFailed)
+        reads.add(rustStore.thumbRevision)
+        reads.add(systemDark())
+        if (reads.size < 0) Log.w("tMLRustUI", "Unreachable snapshot state count")
     }
 
     private fun startRustUiSync() {
         if (!RustUiBridge.isLoaded) return
+        controller.progressScalarSink = { text, value, operation ->
+            if (rustOwnsScreen && !steamImport.open && !ui.showingGameLoading &&
+                (operation == "runtime.download10" || operation == "runtime.download11")
+            ) {
+                ui.record(text, "Tasks")
+                rustView?.setDownloadProgress(value, text, null)
+                true
+            } else false
+        }
+        lifecycleScope.launch {
+            snapshotFlow { ui.toast }.collect { toast -> rustView?.setToast(toast) }
+        }
+        lifecycleScope.launch {
+            snapshotFlow {
+                // Read ui.state so activeDownloads updates re-evaluate; emits only when the encoded live batch changes.
+                ui.state
+                LiveDownloadProgressPacket.build(
+                    tasks = ui.storeDownloads?.tasks?.toList().orEmpty(),
+                    activeInstance = ui.state.optString("activeInstance"),
+                    downloadingText = ui.t("Downloading"),
+                    liveTask = { id -> ui.storeDownloads?.liveTask(id) },
+                )
+            }.conflate().collect { batch ->
+                rustView?.setDownloadProgressBatch(batch)
+            }
+        }
+        lifecycleScope.launch {
+            snapshotFlow {
+                val update = rustCfg.updateDownloadActive
+                val raw = ui.state.optString("message")
+                val major = ui.runtimeDownloadingMajor
+                    ?: if (ui.state.optString("operation") == "runtime.download11") "11" else "10"
+                val defaultStatus = if (major == "11") "Downloading .NET 11 runtime" else "Downloading .NET 10 runtime"
+                val runtimeStatus = ui.t(if (raw.isBlank() || raw == "Processing…") defaultStatus else raw)
+                Triple(
+                    if (update) rustCfg.updateDownloadProgress else ui.state.optInt("progress", -1),
+                    if (update) rustCfg.updateDownloadStatus else runtimeStatus,
+                    if (update) rustCfg.updateDownloadDetail else null,
+                )
+            }.collect { (progress, status, detail) ->
+                rustView?.setDownloadProgress(progress, status, detail)
+            }
+        }
         lifecycleScope.launch {
             // Replacing the file while already in video mode must also refresh the decoder.
             snapshotFlow {
@@ -566,30 +799,16 @@ class MainActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             snapshotFlow {
-                // Observe thumbnail uploads, download queue changes & loading artwork version bumps so Rust redraws immediately.
-                rustLib.thumbRevision
-                rustCfg.thumbRevision
-                rustStore.thumbRevision
-                ui.launcherIconVersion
-                ui.launcherFontVersion
-                ui.loadingArtworkVersion
-                ui.loadingBackgroundVersion
-                ui.wallpaperVersion
-                ui.history.size
-                ui.storeDownloads?.tasks?.toList()
-                ui.storeDownloads?.simultaneousDownloads
-                ui.storeDownloads?.installed?.toList()
-                ui.returnToGame
-                activeSearchKey
-                rustCfg.updateDownloadActive
-                rustCfg.updateDownloadProgress
-                rustCfg.updateDownloadStatus
-                rustCfg.updateDownloadDetail
-                rustCfg.pendingInstallApk
+                // Observe every state used by packState, then coalesce bursts before rebuilding the snapshot.
+                observeSnapshotInputs()
+                Any()
+            }.conflate().collect {
+                delay(SNAPSHOT_COALESCE_MS)
                 val owns = !ui.showingGameLoading &&
                     !ui.rustOverlayCustomize &&
                     !rustLib.hasComposeOverlay &&
                     !rustCfg.hasComposeOverlay &&
+                    !steamImport.open &&
                     (!noticeAccepted || ui.runtimeDownloadScreenVisible || rustCfg.updateDownloadActive || ui.page in RustUiBridge.supportedPages)
                 val bytes = if (owns) {
                     RustUiBridge.packState(
@@ -609,8 +828,6 @@ class MainActivity : ComponentActivity() {
                 } else {
                     null
                 }
-                owns to bytes
-            }.collect { (owns, bytes) ->
                 if (owns && bytes != null) {
                     rustView?.updateState(bytes, ui.preferences.optString("launcherFont", "system"),
                         ui.launcherFontVersion, ui.launcherIconVersion)
@@ -1656,6 +1873,7 @@ class MainActivity : ComponentActivity() {
         InstalledModTranslator.get(this).setPlaying(false)
         if (!ui.state.has("appVersion") && !ui.state.optBoolean("busy")) ui.action("state")
         controller.launcherResumed()
+        controller.resumeStores()
         controller.refreshRendererCatalog()
         checkGameCrash()
         if (returningFromGame) {
@@ -1760,12 +1978,14 @@ class MainActivity : ComponentActivity() {
         releaseGogBrowser()
         rustView?.release()
         rustView = null
+        if (::controller.isInitialized) controller.progressScalarSink = null
         requests.values.toList().forEach { it.cancel() }
         requests.clear()
         wallpaperWorker.shutdown()
         crashWorker.shutdown()
         updateWorker.shutdownNow()
-        if (::ui.isInitialized) session.detach(ui, isChangingConfigurations)
+        dispatchWorker.shutdownNow()
+        if (::ui.isInitialized && ::session.isInitialized) session.detach(ui, isChangingConfigurations)
         super.onDestroy()
     }
 
@@ -1787,11 +2007,24 @@ class MainActivity : ComponentActivity() {
 
     private fun dispatch(id: String, method: String, params: JSONObject) {
         if (method == "notice.accept") {
-            val wasAccepted = controller.settings.hasAcceptedNotice()
-            check(controller.settings.acceptNotice()) { "Could not save your consent. Please try again." }
-            respond(id, Result.success(true))
-            noticeAccepted = true
-            if (!wasAccepted) resumeLauncher()
+            dispatchWorker.execute {
+                val result = runCatching {
+                    val wasAccepted = controller.settings.hasAcceptedNotice()
+                    check(controller.settings.acceptNotice()) { "Could not save your consent. Please try again." }
+                    wasAccepted
+                }
+                runOnUiThread {
+                    if (isDestroyed || isFinishing) return@runOnUiThread
+                    result.fold(
+                        { wasAccepted ->
+                            respond(id, Result.success(true))
+                            noticeAccepted = true
+                            if (!wasAccepted) resumeLauncher()
+                        },
+                        { respond(id, Result.failure(it)) },
+                    )
+                }
+            }
             return
         }
         if (!controller.settings.hasAcceptedNotice() && method != "finish") {
@@ -1803,10 +2036,11 @@ class MainActivity : ComponentActivity() {
                 val result = runCatching { wallpaper.remove() }
                 runOnUiThread { respond(id, result) }
             }
-            "system.memoryInfo" -> {
-                respond(id, Result.success(controller.systemMemoryJson()))
+            "system.memoryInfo" -> dispatchWorker.execute {
+                val result = runCatching { controller.systemMemoryJson() }
+                runOnUiThread { if (!isDestroyed && !isFinishing) respond(id, result) }
             }
-            "system.childProcessLimit" -> {
+            "system.childProcessLimit" -> dispatchWorker.execute {
                 val status = if (Build.VERSION.SDK_INT < 31) "unsupported" else {
                     when (runCatching { Settings.Global.getString(contentResolver, "settings_enable_monitor_phantom_procs") }.getOrNull()) {
                         "0", "false" -> "unrestricted"
@@ -1814,7 +2048,7 @@ class MainActivity : ComponentActivity() {
                         else -> "unknown"
                     }
                 }
-                respond(id, Result.success(status))
+                runOnUiThread { if (!isDestroyed && !isFinishing) respond(id, Result.success(status)) }
             }
             "system.developerOptions" -> {
                 val direct = try {
@@ -1928,10 +2162,18 @@ class MainActivity : ComponentActivity() {
                 val label = controller.settings.localizedContext().getString(R.string.game_crash_report)
                 requireNotNull(getSystemService(ClipboardManager::class.java))
                     .setPrimaryClip(ClipData.newPlainText(label, report.text))
-            } else {
-                GameCrashReports.handled(applicationContext, report.session)
-                pendingCrash = null
+                respond(id, Result.success(true))
+                return
             }
+            // Persist the handled marker off the main thread instead of AtomicFile fsync on UI.
+            crashWorker.execute {
+                val result = runCatching { GameCrashReports.handled(applicationContext, report.session) }
+                runOnUiThread {
+                    if (result.isSuccess) pendingCrash = null
+                    result.fold({ respond(id, Result.success(true)) }, { respond(id, Result.failure(it)) })
+                }
+            }
+            return
         }
         respond(id, Result.success(true))
     }

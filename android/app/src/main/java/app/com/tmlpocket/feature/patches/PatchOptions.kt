@@ -5,6 +5,8 @@ import org.json.JSONObject
 
 /** A feature owns its schema. Only declared, typed values can reach the game. */
 internal object PatchOptions {
+    private val KEY_PATTERN = Regex("[A-Za-z][A-Za-z0-9_]{0,63}")
+
     private fun integer(value: Any?): Int? =
         (value as? Number)?.takeIf { it.toDouble() == it.toInt().toDouble() }?.toInt()
 
@@ -14,7 +16,7 @@ internal object PatchOptions {
         for (i in 0 until schema.length()) {
             val field = schema.getJSONObject(i)
             val key = field.getString("key")
-            require(key.matches(Regex("[A-Za-z][A-Za-z0-9_]{0,63}")) && !result.has(key)) { "Invalid or duplicate setting key" }
+            require(KEY_PATTERN.matches(key) && !result.has(key)) { "Invalid or duplicate setting key" }
             require(field.getString("label").length in 1..120) { "Invalid setting label" }
             val default = field.get("default")
             val value = if (supplied.has(key)) supplied.get(key) else default

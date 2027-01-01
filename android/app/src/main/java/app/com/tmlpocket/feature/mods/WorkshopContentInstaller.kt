@@ -1,9 +1,11 @@
 package app.com.tmlpocket.feature.mods
 
+import app.com.tmlpocket.feature.installation.domain.ArchiveZip
+import app.com.tmlpocket.feature.installation.domain.ArchiveZipLimits
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.util.UUID
-import java.util.zip.ZipFile
 import org.json.JSONObject
 
 internal class WorkshopContentInstaller(
@@ -123,7 +125,7 @@ internal class WorkshopContentInstaller(
 
             val manifest = File(staging, "workshop.json")
             require(manifest.isFile && manifest.length() <= 64 * 1024) { "The Workshop item is missing a valid workshop.json type manifest." }
-            val contentType = JSONObject(manifest.readText(Charsets.UTF_8)).optString("ContentType")
+            val contentType = BoundedJson.parseObject(manifest, 64L * 1024).optString("ContentType")
             when (contentType) {
                 "World" -> {
                     val entries = staging.listFiles().orEmpty()
@@ -153,48 +155,21 @@ internal class WorkshopContentInstaller(
     }
 
     private fun extract(archive: File, destination: File) {
-        check(destination.mkdirs()) { "Could not create the Workshop staging directory." }
-        val canonicalRoot = destination.canonicalFile
-        var total = 0L
-        val seen = mutableSetOf<String>()
-        ZipFile(archive).use { zip ->
-            require(zip.size() in 1..MAX_ENTRIES) { "Invalid number of entries in the Workshop archive." }
-            val entries = zip.entries()
-            while (entries.hasMoreElements()) {
-                val entry = entries.nextElement()
-                val normalized = entry.name.replace('\\', '/')
-                require(!normalized.startsWith('/') && !Regex("^[A-Za-z]:").containsMatchIn(normalized)) { "The Workshop archive contains an absolute path." }
-                val pieces = normalized.split('/').filter { it.isNotEmpty() }
-                require(pieces.isNotEmpty() && pieces.none { it == "." || it == ".." || '\u0000' in it }) {
-                    "The Workshop archive contains an unsafe path."
-                }
-                val relative = pieces.joinToString("/")
-                require(seen.add(relative.lowercase())) { "The Workshop archive contains a duplicate path." }
-                val target = File(destination, relative).canonicalFile
-                require(target.toPath().startsWith(canonicalRoot.toPath())) { "A Workshop archive path is outside the destination folder." }
-                if (entry.isDirectory) {
-                    check(target.isDirectory || target.mkdirs()) { "Could not create the Workshop directory." }
-                    continue
-                }
-                val size = entry.size
-                require(size in 0..MAX_ARCHIVE_SIZE && total + size <= MAX_ARCHIVE_SIZE) { "The extracted Workshop archive exceeds the size limit." }
-                check(target.parentFile?.isDirectory == true || target.parentFile?.mkdirs() == true) { "Could not create the Workshop directory." }
-                var written = 0L
-                zip.getInputStream(entry).use { input ->
-                    target.outputStream().use { output ->
-                        val buffer = ByteArray(32 * 1024)
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            written += count
-                            total += count
-                            require(total <= MAX_ARCHIVE_SIZE && written <= MAX_ARCHIVE_SIZE) { "The extracted Workshop archive exceeds the size limit." }
-                            output.write(buffer, 0, count)
-                        }
-                    }
-                }
-                require(size < 0 || written == size) { "Workshop archive file length mismatch." }
-            }
+        if (!destination.isDirectory && !destination.mkdirs()) {
+            throw IllegalStateException("Could not create the Workshop staging directory.")
+        }
+        val limits = ArchiveZipLimits(
+            maxArchiveBytes = MAX_ARCHIVE_SIZE,
+            maxTotalBytes = MAX_ARCHIVE_SIZE,
+            maxFileBytes = MAX_ARCHIVE_SIZE,
+            maxEntries = MAX_ENTRIES,
+            maxNameBytes = 1024,
+            maxDepth = 64,
+        )
+        try {
+            ArchiveZip.extract(archive, destination, null, false, false, limits)
+        } catch (failure: IOException) {
+            throw IllegalArgumentException(failure.message ?: "The Workshop archive is invalid.", failure)
         }
         val roots = destination.listFiles().orEmpty()
         if (roots.size == 1 && roots.single().isDirectory) {

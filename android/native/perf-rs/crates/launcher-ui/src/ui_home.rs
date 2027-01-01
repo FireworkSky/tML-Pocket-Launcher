@@ -13,6 +13,10 @@ use crate::ui_library;
 use crate::ui_store;
 use crate::ui_widgets::*;
 
+fn caret_visible(ui_time: f32) -> bool {
+    ((ui_time * 1.9) % 1.0) < 0.55
+}
+
 const RAIL_ROUTES: [(&str, u8); 6] = [
     ("home", icon_id::HOME),
     ("games", icon_id::GAME),
@@ -141,6 +145,11 @@ pub struct UiController {
     pub(crate) translation_rows: Vec<usize>,
     last_translation_rows: Vec<usize>,
     last_translation_page: &'static str,
+    layout_dirty: bool,
+    live_download_entries: Vec<crate::live_download::LiveDownloadEntry>,
+    last_layout_width: f32,
+    last_layout_height: f32,
+    last_layout_density: f32,
 }
 
 impl UiController {
@@ -195,7 +204,103 @@ impl UiController {
             translation_rows: Vec::new(),
             last_translation_rows: Vec::new(),
             last_translation_page: "",
+            layout_dirty: true,
+            live_download_entries: Vec::new(),
+            last_layout_width: 0.0,
+            last_layout_height: 0.0,
+            last_layout_density: 0.0,
         }
+    }
+
+    pub fn mark_layout_dirty(&mut self) {
+        self.layout_dirty = true;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn reset_layout_dirty_for_test(&mut self) {
+        self.layout_dirty = false;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn layout_dirty_for_test(&self) -> bool {
+        self.layout_dirty
+    }
+
+    pub fn mark_layout_built(&mut self, width: f32, height: f32, density: f32) {
+        self.layout_dirty = false;
+        self.last_layout_width = width;
+        self.last_layout_height = height;
+        self.last_layout_density = density;
+    }
+
+    pub fn needs_layout_build(&self, width: f32, height: f32, density: f32) -> bool {
+        if self.layout_dirty
+            || (self.last_layout_width - width).abs() > 0.01
+            || (self.last_layout_height - height).abs() > 0.01
+            || (self.last_layout_density - density).abs() > 0.001
+        {
+            return true;
+        }
+        self.layout_animation_active()
+    }
+
+    fn layout_animation_active(&self) -> bool {
+        if !self.pointer_down && self.scroll_vel.abs() > 1.0 && self.max_scroll > 0.5 {
+            return true;
+        }
+        let target_frac = if self.state.download_progress >= 0 {
+            (self.state.download_progress.clamp(0, 100) as f32) / 100.0
+        } else {
+            0.0
+        };
+        if (self.dl_anim_fraction - target_frac).abs() > 0.001 {
+            return true;
+        }
+        let toast_target = if self.state.s_toast.is_empty() {
+            0.0
+        } else {
+            1.0
+        };
+        if (self.toast_alpha - toast_target).abs() > 0.001 {
+            return true;
+        }
+        if self.state.screen_mode == ScreenMode::DotnetDownload {
+            return true;
+        }
+        if matches!(&self.state.library, LibraryPayload::Saves(s) if s.loading) {
+            return true;
+        }
+        if matches!(&self.state.library, LibraryPayload::Gog(g) if g.loading || g.pending) {
+            return true;
+        }
+        if let LibraryPayload::Downloads(downloads) = &self.state.library {
+            if downloads
+                .tasks
+                .iter()
+                .any(|task| task.running && task.progress < 0)
+            {
+                return true;
+            }
+        }
+        if self.state.motion {
+            if !self.rail_lens.settled
+                || !self.tab_lens.settled
+                || !self.settings_cat_lens.settled
+                || self.rail_lens_bounce.is_bouncing()
+                || self.tab_lens_bounce.is_bouncing()
+                || self.settings_cat_bounce.is_bouncing()
+                || !self.bounces.is_empty()
+            {
+                return true;
+            }
+            if self.open_dropdown_id.is_some() && self.dropdown_anim < 0.999 {
+                return true;
+            }
+            if matches!(&self.state.library, LibraryPayload::Workshop(ws) if ws.loading) {
+                return true;
+            }
+        }
+        false
     }
 
     pub fn apply_state(&mut self, next: UiState) {
@@ -240,13 +345,65 @@ impl UiController {
                     11
                 };
         }
+        let mut next = next;
+        if next.s_toast.is_empty() {
+            // Toast is updated through the scalar JNI path; keep it across full state snapshots.
+            next.s_toast = self.state.s_toast.clone();
+        }
         if !next.s_toast.is_empty() {
             self.last_toast_text = next.s_toast.clone();
         }
         self.state = next;
+        crate::live_download::apply_live_download_entries(
+            &mut self.state.library,
+            &self.live_download_entries,
+        );
+        self.layout_dirty = true;
+    }
+
+    pub fn set_download_progress_batch(&mut self, bytes: &[u8]) -> bool {
+        let Some(entries) = crate::live_download::decode_live_download_batch(bytes) else {
+            return false;
+        };
+        let changed =
+            crate::live_download::apply_live_download_entries(&mut self.state.library, &entries);
+        self.live_download_entries = entries;
+        if changed {
+            self.layout_dirty = true;
+        }
+        true
+    }
+
+    pub fn set_toast(&mut self, text: String) {
+        if !text.is_empty() {
+            self.last_toast_text = text.clone();
+        }
+        self.state.s_toast = text;
+        self.layout_dirty = true;
+    }
+
+    pub fn set_download_scalars(
+        &mut self,
+        progress: i32,
+        status: Option<String>,
+        detail: Option<String>,
+    ) {
+        self.state.download_progress = progress.clamp(-1, 100);
+        if let Some(status) = status {
+            if !status.is_empty() {
+                self.state.s_dl_status = status;
+            }
+        }
+        if let Some(detail) = detail {
+            if !detail.is_empty() {
+                self.state.s_dl_subtitle = detail;
+            }
+        }
+        self.layout_dirty = true;
     }
 
     pub fn on_touch(&mut self, action: i32, x: f32, y: f32, density: f32) {
+        self.layout_dirty = true;
         let save_panel =
             matches!(&self.state.library, LibraryPayload::Saves(s) if !s.expanded.is_empty());
         if matches!(self.state.library, LibraryPayload::Saves(_))
@@ -324,7 +481,7 @@ impl UiController {
                     let sid = *sid;
                     if let Some(s) = self.sliders.iter().find(|s| s.id == sid) {
                         let val = s.value_for_x(x);
-                        let prefix = s.action_prefix.clone();
+                        let prefix = s.action_prefix.as_str().to_owned();
                         self.active_slider = Some((sid, val, prefix));
                     }
                     return;
@@ -334,7 +491,8 @@ impl UiController {
                     let dy = (y - self.pointer_down_pos.1).abs();
                     if dx > 8.0 * density && dx >= dy {
                         let val = ps.value_for_x(x);
-                        self.active_slider = Some((ps.id, val, ps.action_prefix));
+                        self.active_slider =
+                            Some((ps.id, val, ps.action_prefix.as_str().to_owned()));
                         self.pending_slider = None;
                         return;
                     } else if dy > 8.0 * density && dy > dx {
@@ -389,7 +547,7 @@ impl UiController {
                     if !self.dragging_scroll {
                         let val = ps.value_for_x(x);
                         self.actions
-                            .push_back(format!("{}:{val}", ps.action_prefix));
+                            .push_back(format!("{}:{val}", ps.action_prefix.as_str()));
                     }
                     self.dragging_scroll = false;
                     return;
@@ -418,7 +576,7 @@ impl UiController {
                         let mut matched_action: Option<String> = None;
                         for hit in self.hits.iter().rev() {
                             if hit.id == pid && hit.enabled && hit.rect.contains(x, y) {
-                                matched_action = Some(hit.action.clone());
+                                matched_action = Some(hit.action.as_str().to_owned());
                                 break;
                             }
                         }
@@ -473,6 +631,7 @@ impl UiController {
     }
 
     pub fn on_back(&mut self) -> bool {
+        self.layout_dirty = true;
         if self.state.screen_mode == ScreenMode::DotnetDownload {
             self.actions.push_back("cancel".into());
             return true;
@@ -501,6 +660,7 @@ impl UiController {
         if action.is_empty() {
             return;
         }
+        self.layout_dirty = true;
         if let Some(command) = action.strip_prefix("saveview:") {
             self.save_view.command(command);
             return;
@@ -604,6 +764,7 @@ impl UiController {
 
     pub fn step_animations(&mut self, dt_secs: f32) {
         let dt = dt_secs.clamp(0.0, 0.1);
+        let previous_ui_time = self.ui_time;
         self.ui_time = (self.ui_time + dt) % 1000.0;
         if self.state.motion && self.state.flow_speed > 0 && self.state.flow_fade < 100 {
             let delta_ns = (dt as f64 * 1_000_000_000.0) as u64;
@@ -611,7 +772,22 @@ impl UiController {
             self.flow_time_nanos = (self.flow_time_nanos + scaled) % 28_000_000_000;
         }
 
+        let previous_dropdown = self.dropdown_anim;
+        let previous_rail_bounce = self.rail_lens_bounce.scale;
+        let previous_tab_bounce = self.tab_lens_bounce.scale;
+        let previous_cat_bounce = self.settings_cat_bounce.scale;
+        let previous_scroll_y = self.scroll_y;
+        let previous_scroll_vel = self.scroll_vel;
+        let previous_dl_fraction = self.dl_anim_fraction;
+        let previous_dl_phase = self.dl_indeterminate_phase;
+        let previous_toast = self.toast_alpha;
         let motion = self.state.motion;
+        let had_bounce_activity = motion
+            && (self.rail_lens_bounce.is_bouncing()
+                || self.tab_lens_bounce.is_bouncing()
+                || self.settings_cat_bounce.is_bouncing()
+                || !self.bounces.is_empty());
+
         if motion {
             if self.pointer_down {
                 let k_up = 1.0 - (-3.6 * dt).exp();
@@ -642,7 +818,15 @@ impl UiController {
         self.rail_lens_bounce.step(dt, motion);
         self.tab_lens_bounce.step(dt, motion);
         self.settings_cat_bounce.step(dt, motion);
-        self.bounces.retain(|_, b| b.step(dt, motion));
+        let mut bounce_changed = false;
+        self.bounces.retain(|_, bounce| {
+            let before = bounce.scale;
+            let active = bounce.step(dt, motion);
+            if (bounce.scale - before).abs() > 0.00001 {
+                bounce_changed = true;
+            }
+            active
+        });
 
         if !self.pointer_down && self.scroll_vel.abs() > 1.0 && self.max_scroll > 0.5 {
             self.scroll_y = (self.scroll_y + self.scroll_vel * dt).clamp(0.0, self.max_scroll);
@@ -672,7 +856,7 @@ impl UiController {
         } else {
             1.0
         };
-        let tk = if self.state.motion {
+        let tk = if motion {
             1.0 - (-16.0 * dt).exp()
         } else {
             1.0
@@ -680,6 +864,36 @@ impl UiController {
         self.toast_alpha += (toast_target - self.toast_alpha) * tk;
         if (toast_target - self.toast_alpha).abs() < 0.001 {
             self.toast_alpha = toast_target;
+        }
+
+        let caret_toggled = !self.state.active_search_key.is_empty()
+            && caret_visible(previous_ui_time) != caret_visible(self.ui_time);
+        let has_bounce_activity = motion
+            && (self.rail_lens_bounce.is_bouncing()
+                || self.tab_lens_bounce.is_bouncing()
+                || self.settings_cat_bounce.is_bouncing()
+                || !self.bounces.is_empty());
+        let indeterminate_visible = self.state.screen_mode == ScreenMode::DotnetDownload
+            || matches!(
+                &self.state.library,
+                LibraryPayload::Downloads(downloads)
+                    if downloads.tasks.iter().any(|task| task.running && task.progress < 0)
+            );
+        if caret_toggled
+            || bounce_changed
+            || had_bounce_activity != has_bounce_activity
+            || (self.dropdown_anim - previous_dropdown).abs() > 0.00001
+            || (self.rail_lens_bounce.scale - previous_rail_bounce).abs() > 0.00001
+            || (self.tab_lens_bounce.scale - previous_tab_bounce).abs() > 0.00001
+            || (self.settings_cat_bounce.scale - previous_cat_bounce).abs() > 0.00001
+            || (self.scroll_y - previous_scroll_y).abs() > 0.00001
+            || (self.scroll_vel - previous_scroll_vel).abs() > 0.00001
+            || (self.dl_anim_fraction - previous_dl_fraction).abs() > 0.00001
+            || (indeterminate_visible
+                && (self.dl_indeterminate_phase - previous_dl_phase).abs() > 0.00001)
+            || (self.toast_alpha - previous_toast).abs() > 0.00001
+        {
+            self.layout_dirty = true;
         }
     }
 
@@ -713,6 +927,14 @@ impl UiController {
             return true;
         }
         if !self.state.active_search_key.is_empty() {
+            return true;
+        }
+        if self.state.motion
+            && matches!(
+                &self.state.library,
+                LibraryPayload::Workshop(ws) if ws.loading
+            )
+        {
             return true;
         }
         if self.state.screen_mode == ScreenMode::DotnetDownload {
@@ -769,27 +991,21 @@ impl UiController {
         &mut self,
         id: u32,
         rect: Rect,
-        action: impl Into<String>,
+        action: impl AsRef<str>,
         enabled: bool,
     ) -> (f32, Rect) {
         let p = self.push_hit(id, rect, action, enabled);
         (p, self.bounce_rect(id, rect))
     }
 
-    pub fn push_hit(
-        &mut self,
-        id: u32,
-        rect: Rect,
-        action: impl Into<String>,
-        enabled: bool,
-    ) -> f32 {
+    pub fn push_hit(&mut self, id: u32, rect: Rect, action: impl AsRef<str>, enabled: bool) -> f32 {
         let Some(clipped) = Self::clip_rect(rect, self.hit_clip) else {
             return 0.0;
         };
         self.hits.push(HitRegion {
             id,
             rect: clipped,
-            action: action.into(),
+            action: crate::ui_widgets::ActionString::from_text(action.as_ref()),
             enabled,
         });
         if enabled && self.pressed_hit_id == Some(id) {
@@ -807,7 +1023,7 @@ impl UiController {
         min: i32,
         max: i32,
         step: i32,
-        action_prefix: impl Into<String>,
+        action_prefix: impl AsRef<str>,
     ) -> Option<i32> {
         if let Some(clipped_hit) = Self::clip_rect(hit_rect, self.hit_clip) {
             self.sliders.push(SliderRegion {
@@ -817,7 +1033,7 @@ impl UiController {
                 min,
                 max,
                 step,
-                action_prefix: action_prefix.into(),
+                action_prefix: crate::ui_widgets::ActionString::from_text(action_prefix.as_ref()),
             });
         }
         match &self.active_slider {
@@ -870,20 +1086,37 @@ impl UiController {
         if width <= 1.0 || height <= 1.0 {
             return;
         }
+        // Move the snapshot out for the duration of layout so mutable controller state and
+        // immutable state references never overlap. Restore it even if a builder panics.
+        let state = core::mem::take(&mut self.state);
+        self.build_frame_with_state(&state, width, height, density, dt, atlas, list);
+        self.state = state;
+        self.mark_layout_built(width, height, density);
+    }
 
-        let palette = ThemePalette::for_skin(self.state.skin, self.state.dark);
-        let state = self.state.clone();
+    #[allow(clippy::too_many_arguments)]
+    fn build_frame_with_state(
+        &mut self,
+        state: &UiState,
+        width: f32,
+        height: f32,
+        density: f32,
+        dt: f32,
+        atlas: &mut TextureAtlas,
+        list: &mut DrawList,
+    ) {
+        let palette = ThemePalette::for_skin(state.skin, state.dark);
 
         if state.screen_mode == ScreenMode::DotnetDownload {
-            self.build_dotnet_download(&state, &palette, width, height, density, atlas, list);
+            self.build_dotnet_download(state, &palette, width, height, density, atlas, list);
         } else if let (ScreenMode::Notice, LibraryPayload::Notice(notice)) =
             (state.screen_mode, &state.library)
         {
             ui_store::build_notice_screen(
-                self, &state, notice, &palette, width, height, density, atlas, list,
+                self, state, notice, &palette, width, height, density, atlas, list,
             );
         } else {
-            self.build_shell_and_page(&state, &palette, width, height, density, dt, atlas, list);
+            self.build_shell_and_page(state, &palette, width, height, density, dt, atlas, list);
             if let LibraryPayload::Saves(saves) = &state.library {
                 if !saves.expanded.is_empty() {
                     self.hits.clear();
@@ -891,18 +1124,18 @@ impl UiController {
                     self.hit_clip = None;
                     self.save_view.regions.clear();
                     crate::ui_saves::panel(
-                        self, saves, &palette, width, height, density, atlas, list,
+                        self, saves, state, &palette, width, height, density, atlas, list,
                     );
                 }
             }
             if let Some(local) = self.local_confirm.clone() {
                 self.build_local_confirm(
-                    &state, &local, &palette, width, height, density, atlas, list,
+                    state, &local, &palette, width, height, density, atlas, list,
                 );
             } else if state.modal_kind != ModalKind::None {
-                self.build_modal(&state, &palette, width, height, density, atlas, list);
+                self.build_modal(state, &palette, width, height, density, atlas, list);
             } else {
-                self.draw_open_dropdown(&state, &palette, width, height, density, atlas, list);
+                self.draw_open_dropdown(state, &palette, width, height, density, atlas, list);
             }
         }
 
@@ -930,7 +1163,7 @@ impl UiController {
             let pill = Rect::new(px, py, pw, ph);
             if state.skin == Skin::Liquid {
                 list.glass(glass_spec(
-                    &state,
+                    state,
                     &palette,
                     pill,
                     ph * 0.5,

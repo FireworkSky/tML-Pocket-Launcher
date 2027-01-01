@@ -111,17 +111,25 @@ class RendererPluginRepository(
     }
 
     private fun verifyAssets(plugin: RendererPlugin, openAsset: (String) -> java.io.InputStream): Result<Unit> = runCatching {
+        val buffer = ByteArray(64 * 1024)
+        val hexDigits = "0123456789abcdef".toCharArray()
         plugin.libraries.forEach { library ->
             val digest = MessageDigest.getInstance("SHA-256")
             openAsset(library.assetPath).use { input ->
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                 while (true) {
                     val count = input.read(buffer)
                     if (count < 0) break
                     digest.update(buffer, 0, count)
                 }
             }
-            val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            val raw = digest.digest()
+            val hex = CharArray(raw.size * 2)
+            for (i in raw.indices) {
+                val v = raw[i].toInt() and 0xff
+                hex[i * 2] = hexDigits[v ushr 4]
+                hex[i * 2 + 1] = hexDigits[v and 0x0f]
+            }
+            val actual = String(hex)
             require(actual == library.sha256) { "SHA-256 mismatch for ${library.fileName}" }
         }
     }
