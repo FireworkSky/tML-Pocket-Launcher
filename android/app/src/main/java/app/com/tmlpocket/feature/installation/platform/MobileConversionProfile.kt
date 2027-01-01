@@ -5,7 +5,6 @@ import app.com.tmlpocket.R
 import app.com.tmlpocket.feature.installation.domain.MobileContent
 import java.io.File
 import java.security.MessageDigest
-import org.json.JSONObject
 
 internal object MobileConversionProfile {
     @Volatile private var cachedProfileDigest: String? = null
@@ -27,12 +26,12 @@ internal object MobileConversionProfile {
         }
 
     fun isCurrentProfile(context: Context, root: File, fingerprint: String): Boolean {
-        val report = JSONObject(File(root, "conversion-report.json").readText())
+        val report = MobileContent.conversionReport(root) ?: return false
         return MobileContent.matchesProfile(report, fingerprint) { profileDigest(context) }
     }
 
     fun needsProfileRefresh(context: Context, root: File, fingerprint: String): Boolean {
-        val report = JSONObject(File(root, "conversion-report.json").readText())
+        val report = MobileContent.conversionReport(root) ?: return false
         return report.has("texture_cache_schema") && !MobileContent.matchesProfile(report, fingerprint) { profileDigest(context) }
     }
 }

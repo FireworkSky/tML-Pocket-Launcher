@@ -1,11 +1,17 @@
 pub mod adpcm;
 pub mod control_art;
 pub mod converter;
+pub mod digest;
+pub mod json;
 pub mod lzx;
 pub mod lzx_decode;
+pub mod manifest;
+pub mod png;
 pub mod preview;
 pub mod reader;
 pub mod texture_pack;
+pub mod touch_art;
+pub mod ui_textures;
 pub mod unity;
 pub mod xnb;
 pub mod zip;
@@ -422,46 +428,6 @@ pub unsafe extern "C" fn rs_converter_free_u32(ptr: *mut u32, len: usize) {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn rs_converter_write_xnb_rgba(
-    path: *const c_char,
-    width: c_int,
-    height: c_int,
-    argb: *const u32,
-    argb_len: c_int,
-    out_error: *mut *mut c_char,
-) -> c_int {
-    if !out_error.is_null() {
-        *out_error = ptr::null_mut();
-    }
-    let result = (|| -> ConvResult<()> {
-        if argb.is_null() || argb_len <= 0 {
-            return Err("Invalid ARGB pixel buffer".to_string());
-        }
-        let path = Path::new(cstr_path(path)?);
-        let pixels = slice::from_raw_parts(argb, argb_len as usize);
-        let mut rgba = Vec::with_capacity(pixels.len() * 4);
-        for &pixel in pixels {
-            rgba.push(((pixel >> 16) & 0xff) as u8);
-            rgba.push(((pixel >> 8) & 0xff) as u8);
-            rgba.push((pixel & 0xff) as u8);
-            rgba.push(((pixel >> 24) & 0xff) as u8);
-        }
-        xnb::write_xnb_rgba(path, width, height, &rgba, false)
-    })();
-    match result {
-        Ok(()) => 0,
-        Err(error) => {
-            if !out_error.is_null() {
-                if let Ok(cstr) = CString::new(error.replace('\0', " ")) {
-                    *out_error = cstr.into_raw();
-                }
-            }
-            -1
-        }
-    }
-}
-
-#[no_mangle]
 pub unsafe extern "C" fn rs_converter_extract_zip_entry(
     archive: *const c_char,
     entry: *const c_char,
@@ -543,6 +509,372 @@ pub unsafe extern "C" fn rs_converter_verify_texture_index(
                 }
             }
             -1
+        }
+    }
+}
+
+unsafe fn write_error(out_error: *mut *mut c_char, error: &str) {
+    if !out_error.is_null() {
+        if let Ok(cstr) = CString::new(error.replace('\0', " ")) {
+            *out_error = cstr.into_raw();
+        }
+    }
+}
+
+fn into_cstring_ptr(text: String) -> *mut c_char {
+    match CString::new(text) {
+        Ok(cstr) => cstr.into_raw(),
+        Err(_) => ptr::null_mut(),
+    }
+}
+
+unsafe fn slice_from_raw<'a>(data: *const u8, len: usize) -> ConvResult<&'a [u8]> {
+    if data.is_null() {
+        require(len == 0, "Missing input buffer")?;
+        Ok(&[])
+    } else {
+        Ok(slice::from_raw_parts(data, len))
+    }
+}
+
+unsafe fn vec_u8_into_raw(data: Vec<u8>, out_len: *mut usize) -> *mut u8 {
+    if data.is_empty() {
+        if !out_len.is_null() {
+            *out_len = 0;
+        }
+        return ptr::null_mut();
+    }
+    if !out_len.is_null() {
+        *out_len = data.len();
+    }
+    Box::into_raw(data.into_boxed_slice()) as *mut u8
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rs_converter_free_u8(ptr: *mut u8, len: usize) {
+    if !ptr.is_null() && len > 0 {
+        drop(Box::from_raw(ptr::slice_from_raw_parts_mut(ptr, len)));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rs_converter_write_ui_textures(
+    output_dir: *const c_char,
+    requests_tsv: *const c_char,
+    progress_width: c_int,
+    progress_height: c_int,
+    progress_argb: *const u32,
+    progress_argb_len: usize,
+    out_error: *mut *mut c_char,
+) -> c_int {
+    if !out_error.is_null() {
+        *out_error = ptr::null_mut();
+    }
+    let result = (|| -> ConvResult<()> {
+        let output = Path::new(cstr_path(output_dir)?);
+        let requests_str = cstr_path(requests_tsv)?;
+        let mut requests = Vec::new();
+        for line in requests_str.lines() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            let mut parts = line.split('\t');
+            let path = parts.next().unwrap_or("");
+            let w = parts
+                .next()
+                .and_then(|v| v.parse::<i32>().ok())
+                .ok_or_else(|| "Invalid UI texture width".to_string())?;
+            let h = parts
+                .next()
+                .and_then(|v| v.parse::<i32>().ok())
+                .ok_or_else(|| "Invalid UI texture height".to_string())?;
+            require(
+                parts.next().is_none() && !path.is_empty(),
+                "Invalid UI texture request",
+            )?;
+            requests.push((path.to_string(), w, h));
+        }
+        let progress: Option<(i32, i32, &[u32])> =
+            if progress_argb.is_null() || progress_argb_len == 0 {
+                None
+            } else {
+                let count = (progress_width.max(0) as usize)
+                    .checked_mul(progress_height.max(0) as usize)
+                    .unwrap_or(usize::MAX);
+                require(
+                    progress_width > 0 && progress_height > 0 && count == progress_argb_len,
+                    "Invalid workshop progress image",
+                )?;
+                Some((
+                    progress_width,
+                    progress_height,
+                    slice::from_raw_parts(progress_argb, progress_argb_len),
+                ))
+            };
+        ui_textures::write_ui_textures(output, &requests, progress).map(|_| ())
+    })();
+    match result {
+        Ok(()) => 0,
+        Err(error) => {
+            write_error(out_error, &error);
+            -1
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rs_converter_prepare_touch_recipes(
+    source_key: *const c_char,
+    json: *const u8,
+    json_len: usize,
+    out_error: *mut *mut c_char,
+) -> *mut c_char {
+    if !out_error.is_null() {
+        *out_error = ptr::null_mut();
+    }
+    let result = (|| -> ConvResult<String> {
+        touch_art::prepare_recipes(cstr_path(source_key)?, slice_from_raw(json, json_len)?)
+    })();
+    match result {
+        Ok(revision) => into_cstring_ptr(revision),
+        Err(error) => {
+            write_error(out_error, &error);
+            ptr::null_mut()
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rs_converter_touch_recipe_names(
+    source_key: *const c_char,
+    out_error: *mut *mut c_char,
+) -> *mut c_char {
+    if !out_error.is_null() {
+        *out_error = ptr::null_mut();
+    }
+    match touch_art::recipe_names(cstr_path(source_key).unwrap_or("")) {
+        Ok(names) => into_cstring_ptr(names.join("\n")),
+        Err(error) => {
+            write_error(out_error, &error);
+            ptr::null_mut()
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rs_converter_touch_recipe_size(
+    source_key: *const c_char,
+    name: *const c_char,
+    out_floats: *mut f32,
+) -> c_int {
+    if out_floats.is_null() {
+        return 0;
+    }
+    let result = (|| -> ConvResult<Option<[f32; 4]>> {
+        touch_art::recipe_size(cstr_path(source_key)?, cstr_path(name)?)
+    })();
+    match result {
+        Ok(Some(size)) => {
+            ptr::copy_nonoverlapping(size.as_ptr(), out_floats, 4);
+            1
+        }
+        _ => 0,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rs_converter_touch_recipe_ops(
+    source_key: *const c_char,
+    name: *const c_char,
+    out_len: *mut usize,
+) -> *mut u8 {
+    if !out_len.is_null() {
+        *out_len = 0;
+    }
+    let result = (|| -> ConvResult<Option<Vec<u8>>> {
+        touch_art::recipe_ops(cstr_path(source_key)?, cstr_path(name)?)
+    })();
+    match result {
+        Ok(Some(bytes)) => vec_u8_into_raw(bytes, out_len),
+        _ => ptr::null_mut(),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rs_converter_touch_game_dir_missing(
+    source_key: *const c_char,
+    root_dir: *const c_char,
+    out_error: *mut *mut c_char,
+) -> *mut c_char {
+    if !out_error.is_null() {
+        *out_error = ptr::null_mut();
+    }
+    let result = (|| -> ConvResult<String> {
+        let missing =
+            touch_art::game_dir_missing(cstr_path(source_key)?, Path::new(cstr_path(root_dir)?))?;
+        Ok(missing.join("\n"))
+    })();
+    match result {
+        Ok(text) => into_cstring_ptr(text),
+        Err(error) => {
+            write_error(out_error, &error);
+            ptr::null_mut()
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rs_converter_write_raw_image(
+    destination: *const c_char,
+    width: c_int,
+    height: c_int,
+    pixels: *const u8,
+    pixels_len: usize,
+    out_error: *mut *mut c_char,
+) -> c_int {
+    if !out_error.is_null() {
+        *out_error = ptr::null_mut();
+    }
+    let result = (|| -> ConvResult<()> {
+        touch_art::write_raw_image_atomic(
+            Path::new(cstr_path(destination)?),
+            width,
+            height,
+            slice_from_raw(pixels, pixels_len)?,
+        )
+    })();
+    match result {
+        Ok(()) => 0,
+        Err(error) => {
+            write_error(out_error, &error);
+            -1
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rs_converter_encode_png_argb(
+    width: c_int,
+    height: c_int,
+    argb: *const u32,
+    argb_len: usize,
+    out_len: *mut usize,
+    out_error: *mut *mut c_char,
+) -> *mut u8 {
+    if !out_error.is_null() {
+        *out_error = ptr::null_mut();
+    }
+    if !out_len.is_null() {
+        *out_len = 0;
+    }
+    let result = (|| -> ConvResult<Vec<u8>> {
+        let pixels = (width.max(0) as usize)
+            .checked_mul(height.max(0) as usize)
+            .ok_or_else(|| "Invalid PNG dimensions".to_string())?;
+        require(
+            argb != ptr::null() && argb_len == pixels,
+            "Invalid PNG ARGB buffer",
+        )?;
+        png::encode_png_argb(width, height, slice::from_raw_parts(argb, argb_len))
+    })();
+    match result {
+        Ok(bytes) => vec_u8_into_raw(bytes, out_len),
+        Err(error) => {
+            write_error(out_error, &error);
+            ptr::null_mut()
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rs_converter_prepare_workspace(
+    workspace: *const c_char,
+    layout: *const u8,
+    layout_len: usize,
+    inventory: *const u8,
+    inventory_len: usize,
+    control: *const u8,
+    control_len: usize,
+    out_error: *mut *mut c_char,
+) -> *mut c_char {
+    if !out_error.is_null() {
+        *out_error = ptr::null_mut();
+    }
+    let result = (|| -> ConvResult<String> {
+        manifest::prepare_workspace(
+            Path::new(cstr_path(workspace)?),
+            slice_from_raw(layout, layout_len)?,
+            slice_from_raw(inventory, inventory_len)?,
+            slice_from_raw(control, control_len)?,
+        )
+    })();
+    match result {
+        Ok(summary) => into_cstring_ptr(summary),
+        Err(error) => {
+            write_error(out_error, &error);
+            ptr::null_mut()
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rs_converter_texture_cache_dir(
+    report_path: *const c_char,
+    no_backup_dir: *const c_char,
+) -> *mut c_char {
+    let result = (|| -> Option<String> {
+        let path = Path::new(cstr_path(report_path).ok()?);
+        let base = Path::new(cstr_path(no_backup_dir).ok()?);
+        manifest::texture_cache_dir(path, base).map(|p| p.to_string_lossy().into_owned())
+    })();
+    match result {
+        Some(dir) => into_cstring_ptr(dir),
+        None => ptr::null_mut(),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rs_converter_texture_cache_ready(directory: *const c_char) -> c_int {
+    let result = cstr_path(directory)
+        .ok()
+        .map(|dir| manifest::texture_cache_ready(Path::new(dir)))
+        .unwrap_or(false);
+    if result {
+        1
+    } else {
+        0
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rs_converter_pe_art_index(
+    root_dir: *const c_char,
+    extra_root_dir: *const c_char,
+    control: *const u8,
+    control_len: usize,
+    aliases: *const u8,
+    aliases_len: usize,
+    extras: *const u8,
+    extras_len: usize,
+    out_error: *mut *mut c_char,
+) -> *mut c_char {
+    if !out_error.is_null() {
+        *out_error = ptr::null_mut();
+    }
+    let result = (|| -> ConvResult<String> {
+        manifest::pe_art_index(
+            Path::new(cstr_path(root_dir)?),
+            Path::new(cstr_path(extra_root_dir)?),
+            slice_from_raw(control, control_len)?,
+            slice_from_raw(aliases, aliases_len)?,
+            slice_from_raw(extras, extras_len)?,
+        )
+    })();
+    match result {
+        Ok(index) => into_cstring_ptr(index),
+        Err(error) => {
+            write_error(out_error, &error);
+            ptr::null_mut()
         }
     }
 }

@@ -15,7 +15,7 @@ class FeatureBoundariesTest(unittest.TestCase):
                 "import android.*",
                 "val sdk = android.os.Build.VERSION.SDK_INT",
                 "import app.com.tmlpocket.feature.installation.platform.GameStorage",
-                "import app.com.tmlpocket.feature.installation.conversion.MobileUiTextures",
+                "import app.com.tmlpocket.feature.installation.conversion.ConversionNative",
                 "import app.com.tmlpocket.feature.launcher.LauncherController",
                 "private external fun convert()",
                 'System.loadLibrary("converter")',
@@ -48,10 +48,15 @@ class FeatureBoundariesTest(unittest.TestCase):
         self.assertTrue(list(check_source(bridge, "import android.content.Context")))
         for entry in (
             "convertNative", "loadSpriteNative", "decodeRawImageNative", "decodeImageNative",
-            "writeXnbRgbaNative", "verifyTextureIndexNative", "extractZipEntryNative",
+            "writeUiTexturesNative", "verifyTextureIndexNative", "extractZipEntryNative",
+            "prepareTouchRecipesNative", "touchRecipeNamesNative", "touchRecipeSizeNative",
+            "touchRecipeOpsNative", "touchGameDirMissingNative", "touchWriteRawNative",
+            "encodePngNative", "prepareWorkspaceNative", "textureCacheDirNative",
+            "textureCacheReadyNative", "peArtIndexNative",
         ):
             self.assertFalse(self.issues("installation/conversion", f"import {prefix}MobileTerrariaConverter.{entry}"))
         self.assertTrue(self.issues("installation/conversion", f"import {prefix}MobileTerrariaConverter.loadUnsafe"))
+        self.assertTrue(self.issues("installation/conversion", f"import {prefix}MobileTerrariaConverter.writeXnbRgbaNative"))
         self.assertTrue(self.issues("installation/platform", f"import {prefix}MobileTerrariaConverter.convertNative"))
 
 

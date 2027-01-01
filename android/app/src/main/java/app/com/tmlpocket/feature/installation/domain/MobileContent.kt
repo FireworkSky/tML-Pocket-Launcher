@@ -39,8 +39,12 @@ internal object MobileContent {
         return art.takeIf { marker == CONTROL_ART_REVISION }
     }
 
+    fun conversionReport(terrariaRoot: File): JSONObject? =
+        report(File(terrariaRoot, "conversion-report.json"))
+
     fun excluded(root: File): Set<String> {
-        val data = report(File(root.parentFile, "conversion-report.json")) ?: return emptySet()
+        val parent = root.parentFile ?: return emptySet()
+        val data = report(File(parent, "conversion-report.json")) ?: return emptySet()
         // Older converters wrote PC drawings into the import. Ignore those in place.
         return buildSet {
             for (key in listOf("drawn_control_sprites", "missing_control_sprites")) {
@@ -52,7 +56,7 @@ internal object MobileContent {
 
     fun hasTmlTextures(terrariaRoot: File, tmlContent: File): Boolean {
         if (shaders.any { !hasTexture(tmlContent, it) }) return false
-        val report = report(File(terrariaRoot, "conversion-report.json")) ?: return false
+        val report = conversionReport(terrariaRoot) ?: return false
         val textures = report.optJSONArray("tml_textures") ?: return true
         return (0 until textures.length()).all { index ->
             val name = textures.getString(index)

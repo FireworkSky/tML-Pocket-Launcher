@@ -34,7 +34,7 @@ def valid_operation(op):
         return isinstance(op[1], str) and bool(op[1])
     if op[0] != 'pixels':
         return False
-    # TouchDrawings.draw reads a byte per pixel and an Android colour palette.
+    # touch_art.rs decodes a byte index per pixel and a colour palette.
     _, w, h, palette, data = op
     if not (isinstance(w, int) and isinstance(h, int) and w > 0 and h > 0
             and 1 <= len(palette) <= 256 and all(re.fullmatch(r'#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?', c) for c in palette)):
