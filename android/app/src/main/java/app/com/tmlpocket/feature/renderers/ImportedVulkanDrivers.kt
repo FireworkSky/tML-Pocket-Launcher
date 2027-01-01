@@ -62,6 +62,7 @@ internal class ImportedVulkanDrivers(context: Context) {
         find(id)?.let { return it }
         check(root.isDirectory || root.mkdirs())
         val stage = Files.createTempDirectory(root.toPath(), ".import-").toFile()
+        val rawDir = Files.createTempDirectory(root.toPath(), ".unpack-").toFile()
         try {
             val limits = ArchiveZipLimits(
                 maxArchiveBytes = MAX_BYTES,
@@ -71,7 +72,6 @@ internal class ImportedVulkanDrivers(context: Context) {
                 maxNameBytes = 1024,
                 maxDepth = 32,
             )
-            val rawDir = File(stage, ".unpacked")
             val entries = try {
                 val listed = ArchiveZip.list(archive, limits)
                 require(listed.size in 2..512) { "Invalid Vulkan driver package" }
@@ -138,6 +138,7 @@ internal class ImportedVulkanDrivers(context: Context) {
             check(stage.renameTo(installed) || find(id) != null) { "Could not save the driver package" }
             return checkNotNull(find(id))
         } finally {
+            if (rawDir.exists()) rawDir.deleteRecursively()
             if (stage.exists()) stage.deleteRecursively()
         }
     }
