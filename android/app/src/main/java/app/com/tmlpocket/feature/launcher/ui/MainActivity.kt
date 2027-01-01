@@ -77,6 +77,7 @@ import app.com.tmlpocket.feature.launcher.actions.handleRenderingAction
 import app.com.tmlpocket.feature.launcher.actions.handleStoreAction
 import app.com.tmlpocket.feature.launcher.actions.handleUtilityAction
 import app.com.tmlpocket.feature.launcher.actions.handleWorkshopAction
+import app.com.tmlpocket.feature.mods.GitHubModReleases
 import app.com.tmlpocket.feature.mods.ModRepository.Companion.strings
 import app.com.tmlpocket.feature.releases.LauncherRelease
 import app.com.tmlpocket.feature.settings.LauncherSettings
@@ -1120,6 +1121,7 @@ class MainActivity : ComponentActivity() {
             handleHomeAction(action, ui, rustCfg) -> Unit
             handleModalAction(action) -> Unit
             handleCatalogAction(action, ui, rustLib) -> Unit
+            action == "import:github-mod" -> rustLib.overlayGitHubMod = GitHubModOverlayTarget()
             handleModAction(action, ui, rustLib) -> Unit
             handleLibraryFileAction(action, ui, rustLib) -> Unit
             handlePromptAction(action) -> Unit
@@ -1622,12 +1624,20 @@ class MainActivity : ComponentActivity() {
                 },
                 onSubmit = {
                     workshopSearchDebounceJob?.cancel()
-                    rustStore.applyWorkshopSearch(ui, rustStore.wsSearch) { directId ->
-                        rustLib.overlayModDetail = ModDetailTarget(
-                            appId = rustStore.wsAppId,
-                            workshopId = directId,
-                            initialTab = "overview",
-                        )
+                    val term = rustStore.wsSearch.trim()
+                    if (rustStore.wsAppId == RustStoreState.MODS_APP_ID &&
+                        (term.contains("github.com", ignoreCase = true) ||
+                            GitHubModReleases.tryParseRepository(term) != null)
+                    ) {
+                        rustLib.overlayGitHubMod = GitHubModOverlayTarget(initialQuery = term)
+                    } else {
+                        rustStore.applyWorkshopSearch(ui, rustStore.wsSearch) { directId ->
+                            rustLib.overlayModDetail = ModDetailTarget(
+                                appId = rustStore.wsAppId,
+                                workshopId = directId,
+                                initialTab = "overview",
+                            )
+                        }
                     }
                 },
             )
@@ -1639,7 +1649,43 @@ class MainActivity : ComponentActivity() {
                 allowClear = false,
             ) { name -> rustStore.createModProject(ui, name) }
             action == "modproj.import" -> modProjectTreePicker.launch(null)
+            action == "prompt:modproj.importGitHub" -> showNativeTextPrompt(
+                title = ui.t("Import from GitHub"),
+                initial = "",
+                hint = "owner/repo or https://github.com/owner/repo",
+                allowClear = false,
+            ) { url -> rustStore.importModProjectFromGitHub(ui, url) }
             action == "modproj.refresh" -> rustStore.reloadModProjects(ui)
+            action.startsWith("modproj.githubSync:") -> {
+                val rest = action.removePrefix("modproj.githubSync:")
+                val sep = rest.lastIndexOf('|')
+                if (sep > 0) {
+                    val absPath = rest.substring(0, sep)
+                    val repo = rest.substring(sep + 1)
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle(ui.t("Pull latest from GitHub?"))
+                        .setMessage(ui.t("Replace local source files with the latest code from {repo}?").replace("{repo}", repo))
+                        .setPositiveButton(ui.t("Pull latest")) { _, _ ->
+                            rustStore.syncModProjectFromGitHub(ui, absPath, repo)
+                        }
+                        .setNegativeButton(ui.t("Cancel"), null)
+                        .show()
+                }
+            }
+            action.startsWith("modproj.githubReleases:") -> {
+                val repo = action.removePrefix("modproj.githubReleases:").trim()
+                if (repo.isNotEmpty()) {
+                    val installedMod = ui.state.optJSONArray("mods").objects().firstOrNull { mod ->
+                        mod.optJSONObject("github")?.optString("repo").equals(repo, ignoreCase = true)
+                    }
+                    rustLib.overlayGitHubMod = GitHubModOverlayTarget(
+                        initialQuery = repo,
+                        installedModId = installedMod?.optString("id").orEmpty(),
+                        installedTag = installedMod?.optJSONObject("github")?.optString("tag").orEmpty(),
+                        installedVersion = installedMod?.optString("version").orEmpty(),
+                    )
+                }
+            }
             action.startsWith("modproj.open:") -> {
                 val path = action.removePrefix("modproj.open:")
                 studioLauncher.launch(Intent(this, StudioActivity::class.java).putExtra("sourceProject", path))

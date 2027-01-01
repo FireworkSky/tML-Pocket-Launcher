@@ -34,6 +34,8 @@ import app.com.tmlpocket.feature.launcher.requests.requiresStoppedGame
 import app.com.tmlpocket.feature.launcher.requests.runBackup
 import app.com.tmlpocket.feature.launcher.requests.runControl
 import app.com.tmlpocket.feature.launcher.requests.runMod
+import app.com.tmlpocket.feature.mods.GitHubModReleases
+import app.com.tmlpocket.feature.mods.GitHubTokenStore
 import app.com.tmlpocket.feature.mods.ModDevelopmentPack
 import app.com.tmlpocket.feature.mods.ModRepository
 import app.com.tmlpocket.feature.mods.ModRepository.Companion.strings
@@ -104,6 +106,7 @@ internal class LauncherController(private val context: Context) {
     private val client get() = TmlReleaseClient(releaseSource)
     private val releases = java.util.concurrent.ConcurrentHashMap<String, TmlRelease>()
     private val stores = StoreRepository(context)
+    private val githubTokens = GitHubTokenStore(context)
     private val detailsWorker = Executors.newSingleThreadExecutor()
     private val workshopReadWorker = Executors.newFixedThreadPool(2)
     private val modUpdateWorker = Executors.newSingleThreadExecutor()
@@ -488,6 +491,17 @@ internal class LauncherController(private val context: Context) {
             val result = runCatching {
                 when (name) {
                     "releases" -> readReleaseCatalog(params, client, releases) { closed }
+                    "github.releases" -> GitHubModReleases.fetchReleases(
+                        params.getString("repo"),
+                        params.optInt("page", 1),
+                        params.optBoolean("force", false),
+                        token = githubTokens.readToken(),
+                    ) { closed }
+                    "github.resolvePackMod" -> GitHubModReleases.resolveLatestAssetForMod(
+                        params.getString("repo"),
+                        params.getString("modId"),
+                        token = githubTokens.readToken(),
+                    ) { closed } ?: JSONObject()
                     "mods.configs.schema" -> {
                         val modId = params.getString("modId")
                         val tmodFile = mods.findModFile(modId)
@@ -575,10 +589,21 @@ internal class LauncherController(private val context: Context) {
 
     private fun requestDetails(name: String, params: JSONObject, reply: (Result<Any>) -> Unit) {
         when (name) {
-            "workshop.checkMods" -> {
+            "workshop.checkMods",
+            "github.checkMods",
+            "github.token.status" -> {
                 if (!closed) {
                     modUpdateWorker.execute {
-                        val result = runCatching { stores.request(name, params) }
+                        val result = runCatching {
+                            when (name) {
+                                "github.checkMods" -> GitHubModReleases.checkModUpdates(
+                                    params.getJSONArray("mods"),
+                                    token = githubTokens.readToken(),
+                                ) { closed }
+                                "github.token.status" -> JSONObject().put("configured", githubTokens.hasToken())
+                                else -> stores.request(name, params)
+                            }
+                        }
                         main.post { if (!closed) reply(result) }
                     }
                 }
@@ -673,6 +698,17 @@ internal class LauncherController(private val context: Context) {
 
     private fun requestSettings(name: String, params: JSONObject, reply: (Result<Any>) -> Unit) {
         when (name) {
+            "github.token.save" -> {
+                if (!closed) worker.execute {
+                    val result = runCatching {
+                        val token = params.optString("token")
+                        if (token.isBlank()) githubTokens.clearToken() else githubTokens.saveToken(token)
+                        JSONObject().put("configured", githubTokens.hasToken())
+                    }
+                    main.post { if (!closed) reply(result) }
+                }
+                return
+            }
             "settings.save" -> {
                 if (!closed) worker.execute {
                     var savedVer = 0L
@@ -1267,12 +1303,13 @@ internal class LauncherController(private val context: Context) {
             val id = params.getLong("taskId")
             val contentKey = when (name) {
                 "workshop.download" -> "${params.getInt("appId")}:${params.optString("id", params.optString("expectedMod"))}"
+                "github.download" -> "${params.getString("repo").lowercase()}:${params.getString("tag")}:${params.getString("assetName")}"
                 else -> params.getString("id")
             }
             check(id > 0 && id !in downloads && downloads.values.none { it.method == name && it.contentKey == contentKey }) {
                 "Download task already exists"
             }
-            if (name != "workshop.download") check(!gameRunning()) { "Close the running game before changing installed files or mods." }
+            if (name !in setOf("workshop.download", "github.download")) check(!gameRunning()) { "Close the running game before changing installed files or mods." }
             ActiveDownload(id, name, contentKey)
         }
         val task = accepted.getOrElse { reply(Result.failure(it)); return }
@@ -1301,7 +1338,14 @@ internal class LauncherController(private val context: Context) {
                     }
                     try {
                         task.beginInstall()
-                        report(if (name == "workshop.download") "Installing Workshop content…" else "Installing release package…", -1)
+                        report(
+                            when (name) {
+                                "workshop.download" -> "Installing Workshop content…"
+                                "github.download" -> "Installing GitHub mod…"
+                                else -> "Installing release package…"
+                            },
+                            -1,
+                        )
                         if (!gameStorage.sharedEnabled && gameStorage.granted) gameStorage.enableShared(cancelled, ::gameAndServerStopped)
                         gameStorage.preparePackages(cancelled, report)
                         val installed = staged.install()
@@ -1377,6 +1421,71 @@ internal class LauncherController(private val context: Context) {
                 installer.importPackage(PackageKind.TMODLOADER, archive, release.tag, cancelled, progress)
                 record.delete()
                 true
+            }
+        }
+        if (name == "github.download") {
+            val repo = GitHubModReleases.parseRepository(params.getString("repo")).fullName
+            val tag = params.getString("tag").trim()
+            val assetId = params.optLong("assetId", 0L)
+            val assetName = params.getString("assetName").trim()
+            val downloadUrl = params.getString("downloadUrl").trim()
+            val expectedBytes = params.optLong("assetSize", -1L)
+            val expectedMod = params.optString("expectedMod").trim().ifEmpty { null }
+            val autoUpdatePref = if (params.has("autoUpdate")) params.optBoolean("autoUpdate") else null
+            val stageDir = File(context.filesDir, "downloads/github-${params.getLong("taskId")}")
+            val payloadFile = File(stageDir, "payload.bin")
+            progress("Downloading $assetName ($tag)…", 0)
+            GitHubModReleases.downloadAsset(
+                url = downloadUrl,
+                destFile = payloadFile,
+                expectedBytes = expectedBytes,
+                repo = repo,
+                assetId = assetId,
+                token = githubTokens.readToken(),
+                cancelled = cancelled,
+            ) { done, total ->
+                progress(
+                    "Downloading $assetName · ${done / 1048576} MB",
+                    if (total > 0L) (done * 100L / total).toInt().coerceIn(0, 99) else -1,
+                )
+            }
+            val downloadedBytes = payloadFile.length()
+            return StagedDownload(stageDir) {
+                val activeLoader = instances.versionId()?.let { id -> installer.installedVersions().find { it.id == id }?.version }
+                    ?: installer.packageStatus(PackageKind.TMODLOADER)
+                val stagedTmod = GitHubModReleases.extractTmodFromPayload(
+                    payload = payloadFile,
+                    userData = gameStorage.userData(),
+                    expectedMod = expectedMod,
+                    loaderVersion = activeLoader,
+                )
+                try {
+                    val modId = mods.installGitHubFile(stagedTmod, repo, tag, assetName, autoUpdate = autoUpdatePref) { metadata ->
+                        if (expectedMod != null) {
+                            require(metadata.name.equals(expectedMod, ignoreCase = true)) {
+                                "The downloaded mod (${metadata.name}) does not match $expectedMod."
+                            }
+                        }
+                        if (!activeLoader.isNullOrBlank()) {
+                            require(GitHubModReleases.isLoaderCompatible(metadata.loaderVersion, activeLoader)) {
+                                "The mod is incompatible with the current tModLoader version (${metadata.loaderVersion} vs $activeLoader)."
+                            }
+                        }
+                    }
+                    var enabledNow = false
+                    if (params.optBoolean("autoEnable", true)) {
+                        runCatching {
+                            mods.setEnabled(setOf(modId), true)
+                            enabledNow = true
+                        }
+                    }
+                    JSONObject()
+                        .put("modId", modId)
+                        .put("enabled", enabledNow)
+                        .put("downloadedBytes", downloadedBytes)
+                } finally {
+                    stagedTmod.delete()
+                }
             }
         }
         if (name != "workshop.download") {
@@ -1525,6 +1634,7 @@ internal class LauncherController(private val context: Context) {
                 "Unsupported import type."
             }
             val importedMods = linkedSetOf<String>()
+            val importedGitHub = JSONObject()
             uris.forEachIndexed { index, uri ->
                 progress("Reading file ${index + 1} of ${uris.size}…", -1)
                 val file = if (kind == "mod") mods.createImportTemp()
@@ -1638,14 +1748,23 @@ internal class LauncherController(private val context: Context) {
                                             })
                                     ?.substringBeforeLast('.')
                                     ?.take(80) ?: "Imported Mod Pack"
-                            importedMods.addAll(mods.importPack(file, displayName).getJSONArray("mods").strings())
+                            val importedPack = mods.importPack(file, displayName)
+                            importedMods.addAll(importedPack.getJSONArray("mods").strings())
+                            importedPack.optJSONObject("github")?.let { gh ->
+                                val keys = gh.keys()
+                                while (keys.hasNext()) {
+                                    val k = keys.next()
+                                    val v = gh.optString(k)
+                                    if (v.isNotBlank()) importedGitHub.put(k, v)
+                                }
+                            }
                         }
                     }
                 } finally {
                     file.delete()
                 }
             }
-            if (kind == "pack") JSONArray(importedMods) else true
+            if (kind == "pack") JSONObject().put("mods", JSONArray(importedMods)).put("github", importedGitHub) else true
         }
     }
 
@@ -1685,7 +1804,7 @@ internal class LauncherController(private val context: Context) {
         val token = AtomicBoolean(false)
         cancellation = token
         emit()
-        var refreshModsOnly = name == "mods.enable" && data.has("activeInstance")
+        var refreshModsOnly = name in setOf("mods.enable", "mods.linkGitHub", "mods.unlinkGitHub", "mods.githubAutoUpdate") && data.has("activeInstance")
         runWithInstallLock {
             var result = runCatching {
                 val cancelled = { token.get() || Thread.currentThread().isInterrupted }

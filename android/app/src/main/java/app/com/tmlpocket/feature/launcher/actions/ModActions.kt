@@ -1,5 +1,6 @@
 package app.com.tmlpocket.feature.launcher.actions
 
+import app.com.tmlpocket.feature.launcher.ui.GitHubModOverlayTarget
 import app.com.tmlpocket.feature.launcher.ui.LauncherUi
 import app.com.tmlpocket.feature.launcher.ui.ModDetailTarget
 import app.com.tmlpocket.feature.launcher.ui.RustLibraryState
@@ -18,6 +19,21 @@ internal fun handleModAction(action: String, ui: LauncherUi, rustLib: RustLibrar
         action.startsWith("mods.filter:") -> rustLib.modsFilter = action.removePrefix("mods.filter:")
         action == "mods.sort.cycle" -> rustLib.cycleModsSort()
         action == "mods.toggleView" -> rustLib.modsCompact = !rustLib.modsCompact
+        action == "mods.importGitHub" -> rustLib.overlayGitHubMod = GitHubModOverlayTarget()
+        action.startsWith("mods.githubVersions:") -> {
+            val id = action.removePrefix("mods.githubVersions:")
+            val localMod = ui.state.optJSONArray("mods").objects().firstOrNull { it.optString("id") == id }
+            val gh = localMod?.optJSONObject("github")
+            val repo = gh?.optString("repo").orEmpty()
+            if (localMod != null && repo.isNotBlank()) {
+                rustLib.overlayGitHubMod = GitHubModOverlayTarget(
+                    initialQuery = repo,
+                    installedModId = id,
+                    installedTag = gh?.optString("tag").orEmpty(),
+                    installedVersion = localMod.optString("version"),
+                )
+            }
+        }
         action == "mods.resetFilter" -> {
             rustLib.modsQuery = ""
             rustLib.modsFilter = "all"
@@ -67,7 +83,9 @@ internal fun handleModAction(action: String, ui: LauncherUi, rustLib: RustLibrar
                 val localMod = ui.state.optJSONArray("mods").objects().firstOrNull { it.optString("id") == id }
                 if (localMod != null) {
                     val match = rustLib.modsMatches[id]
-                    val wsId = localMod.libraryString("workshopId").ifBlank { match?.optString("id").orEmpty() }
+                    val wsId = localMod.libraryString("workshopId").ifBlank {
+                        match?.takeIf { it.optString("source") != "github" }?.optString("id").orEmpty()
+                    }
                     rustLib.overlayModDetail = ModDetailTarget(
                         appId = 1281930,
                         workshopId = wsId,
@@ -92,18 +110,31 @@ internal fun handleModAction(action: String, ui: LauncherUi, rustLib: RustLibrar
             ui.action("packs.delete", params("name" to action.removePrefix("packs.delete:")))
         }
         action == "packs.shareCurrent" -> {
-            val enabledMods = ui.state.optJSONArray("mods").objects()
+            val enabledRows = ui.state.optJSONArray("mods").objects()
                 .filter { (it.isNull("error") || it.optString("error").isBlank()) && it.optBoolean("enabled") && !it.optBoolean("builtin") }
-                .map { it.getString("id") }
+            val enabledMods = enabledRows.map { it.getString("id") }
+            val ghMap = enabledRows.mapNotNull { row ->
+                val repo = row.optJSONObject("github")?.optString("repo").orEmpty().trim()
+                if (repo.isNotEmpty()) row.getString("id") to repo else null
+            }.toMap()
             if (enabledMods.isNotEmpty()) {
-                rustLib.overlaySharePack = SharedPack("Multiplayer Pack", enabledMods)
+                rustLib.overlaySharePack = SharedPack("Multiplayer Pack", enabledMods, ghMap)
             }
         }
         action.startsWith("packs.share:") -> {
             val name = action.removePrefix("packs.share:")
             val pack = ui.state.optJSONArray("packs").objects().firstOrNull { it.optString("name") == name }
             val mods = pack?.optJSONArray("mods").libraryStrings()
-            if (mods.isNotEmpty()) rustLib.overlaySharePack = SharedPack(name, mods)
+            val ghMap = linkedMapOf<String, String>()
+            pack?.optJSONObject("github")?.let { gh ->
+                val keys = gh.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = gh.optString(k).trim()
+                    if (v.isNotEmpty()) ghMap[k] = v
+                }
+            }
+            if (mods.isNotEmpty()) rustLib.overlaySharePack = SharedPack(name, mods, ghMap)
         }
         action == "packs.importCode" -> rustLib.overlayImportShareCode = true
         action.startsWith("packs.export:") -> {

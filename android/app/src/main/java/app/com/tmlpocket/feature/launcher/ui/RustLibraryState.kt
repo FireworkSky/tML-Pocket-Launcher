@@ -110,6 +110,7 @@ internal class RustLibraryState(
     var overlayEditionManage by mutableStateOf<String?>(null)
     var overlayMissingDeps by mutableStateOf<JSONObject?>(null)
     var overlayConfirmModUpdates by mutableStateOf(false)
+    var overlayGitHubMod by mutableStateOf<GitHubModOverlayTarget?>(null)
 
     val hasComposeOverlay: Boolean
         get() = overlayImportMenu ||
@@ -122,7 +123,8 @@ internal class RustLibraryState(
             overlayPatchId != null ||
             overlayEditionManage != null ||
             overlayMissingDeps != null ||
-            overlayConfirmModUpdates
+            overlayConfirmModUpdates ||
+            overlayGitHubMod != null
 
     /** Bumped whenever any decoded thumbnail finishes uploading so Rust redraws immediately. */
     var thumbRevision by mutableIntStateOf(0)
@@ -307,7 +309,19 @@ internal class RustLibraryState(
         modsCheckingUpdates = mods.isNotEmpty()
         if (mods.isEmpty()) return
         val counts = mods.groupingBy { it.getString("id").lowercase() }.eachCount()
-        val candidates = mods.map {
+        val ghCandidates = mods.mapNotNull { mod ->
+            val gh = mod.optJSONObject("github") ?: return@mapNotNull null
+            val repo = gh.optString("repo").trim()
+            if (repo.isEmpty()) return@mapNotNull null
+            params(
+                "id" to mod.getString("id"),
+                "repo" to repo,
+                "tag" to gh.optString("tag"),
+                "asset" to gh.optString("asset"),
+            )
+        }
+        val ghIds = ghCandidates.mapTo(hashSetOf()) { it.getString("id").lowercase() }
+        val candidates = mods.filterNot { it.getString("id").lowercase() in ghIds }.map {
             params(
                 "id" to it.getString("id"),
                 "version" to it.optString("version"),
@@ -320,6 +334,34 @@ internal class RustLibraryState(
         updateJob = scope.launch {
             val results = mutableMapOf<String, JSONObject?>()
             try {
+                val uniqueGh = ghCandidates.filter { counts[it.getString("id").lowercase()] == 1 }
+                if (uniqueGh.isNotEmpty()) {
+                    val foundGh = ui.request("github.checkMods", params("mods" to JSONArray(uniqueGh))) as JSONObject
+                    if (key != modsUpdatesCheckedKey || key != modCheckKey(ui.state)) return@launch
+                    val autoTargets = mutableListOf<Pair<String, JSONObject>>()
+                    val queue = ui.storeDownloads
+                    for (candidate in uniqueGh) {
+                        val id = candidate.getString("id")
+                        val match = foundGh.optJSONObject(id) ?: params("status" to "unmatched", "source" to "github")
+                        results[id] = match
+                        val localMod = mods.firstOrNull { it.getString("id") == id }
+                        val autoOn = localMod?.optJSONObject("github")?.optBoolean("autoUpdate", true) == true
+                        if (autoOn && match.optBoolean("update")) {
+                            val title = stripTerrariaAndBbCode(localMod?.optString("title").orEmpty()).ifBlank { id }
+                            val upd = modUpdateTarget(localMod, match, title)
+                            if (upd != null && queue != null && queue.matching("github.download", upd) == null) {
+                                autoTargets.add(title to upd)
+                            }
+                        }
+                    }
+                    modsMatches = results.toMap()
+                    if (autoTargets.isNotEmpty()) {
+                        queue?.enqueueModUpdates(autoTargets)
+                        ui.notify(
+                            ui.t("Auto-updating {count} GitHub mod(s)…").replace("{count}", autoTargets.size.toString()),
+                        )
+                    }
+                }
                 val unique = candidates.filter { counts[it.getString("id").lowercase()] == 1 }
                 for (batch in unique.chunked(8)) {
                     val found = ui.request("workshop.checkMods", params("mods" to JSONArray(batch))) as JSONObject
@@ -338,7 +380,8 @@ internal class RustLibraryState(
                         val count = results.values.count { it?.optString("status") == status }
                         if (count > 0) summary += "${ui.t(label)} $count"
                     }
-                    if (unique.size != candidates.size) summary += "${ui.t("Duplicate mods")} ${candidates.size - unique.size}"
+                    val totalDupes = (candidates.size - unique.size) + (ghCandidates.size - uniqueGh.size)
+                    if (totalDupes > 0) summary += "${ui.t("Duplicate mods")} $totalDupes"
                     ui.notify(summary.joinToString(" · "))
                 }
                 if (failed > 0) modsUpdatesCheckedKey = ""
@@ -365,7 +408,10 @@ internal class RustLibraryState(
             val target = modUpdateTarget(mod, match, title) ?: return@mapNotNull null
             title to target
         }.distinctBy { it.second.optString("expectedMod") }
-        return if (queue == null) all else all.filter { queue.matching("workshop.download", it.second) == null }
+        return if (queue == null) all else all.filter {
+            val method = if (it.second.has("repo")) "github.download" else "workshop.download"
+            queue.matching(method, it.second) == null
+        }
     }
 
     fun cycleModsSort() {
@@ -502,6 +548,27 @@ internal fun modUpdateTarget(mod: JSONObject?, match: JSONObject?, title: String
     if (mod == null || mod.optBoolean("builtin") || mod.libraryString("error").isNotEmpty() ||
         match == null || match.optString("status") != "checked" || !match.optBoolean("update")) return null
     val name = mod.libraryString("id")
+    if (match.optString("source") == "github") {
+        val boundGh = mod.optJSONObject("github") ?: return null
+        val repo = match.libraryString("repo")
+        val tag = match.libraryString("tag")
+        val assetName = match.libraryString("assetName")
+        val downloadUrl = match.libraryString("downloadUrl")
+        if (name.isBlank() || repo.isBlank() || tag.isBlank() || assetName.isBlank() || downloadUrl.isBlank()) return null
+        if (!boundGh.optString("repo").equals(repo, ignoreCase = true)) return null
+        return params(
+            "repo" to repo,
+            "tag" to tag,
+            "assetId" to match.optLong("assetId", 0L),
+            "assetName" to assetName,
+            "downloadUrl" to downloadUrl,
+            "assetSize" to match.optLong("assetSize", -1L),
+            "expectedMod" to name,
+            "expectedVersion" to tag,
+            "autoEnable" to boundGh.optBoolean("autoEnable", mod.optBoolean("enabled")),
+            "title" to title,
+        )
+    }
     val source = match.libraryString("id")
     val version = match.libraryString("version")
     if (name.isBlank() || version.isBlank() || (source.toULongOrNull() ?: 0uL) == 0uL) return null
@@ -524,7 +591,7 @@ internal fun modCheckKey(state: JSONObject): String = buildString {
     append(state.optString("activeInstance")).append(':').append(state.libraryString("tml"))
     for (m in state.optJSONArray("mods").objects()) {
         append('|').append(m.optString("id")).append(':').append(m.libraryString("version"))
-        append(':').append(m.libraryString("workshopId")).append(':').append(m.libraryString("loaderVersion"))
+        append(':').append(m.libraryString("workshopId")).append(':').append(m.optJSONObject("github")?.toString().orEmpty()).append(':').append(m.libraryString("loaderVersion"))
         append(':').append(m.optLong("changed")).append(':').append(m.optLong("size"))
         append(':').append(m.optBoolean("builtin")).append(':').append(m.libraryString("error"))
     }

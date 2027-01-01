@@ -35,6 +35,21 @@ internal fun runMod(
         mods().delete(params.getString("id"))
         true
     }
+    "mods.linkGitHub" -> {
+        mods().linkGitHubSource(
+            id = params.getString("id"),
+            rawRepo = params.getString("repo"),
+            tag = params.optString("tag"),
+            autoUpdate = params.optBoolean("autoUpdate", true),
+        )
+    }
+    "mods.unlinkGitHub" -> {
+        mods().unlinkGitHubSource(params.getString("id"))
+        true
+    }
+    "mods.githubAutoUpdate" -> {
+        JSONObject().put("autoUpdate", mods().setGitHubAutoUpdate(params.getString("id"), params.getBoolean("enabled")))
+    }
     "mods.configs.save" -> {
         check(!gameRunning()) { "Close the game before saving mod config" }
         ModConfigRepository.save(
@@ -53,8 +68,17 @@ internal fun runMod(
     "packs.save" -> {
         val name = params.getString("name")
         val ids = params.optJSONArray("mods")
-        if (ids == null) mods().savePack(name)
-        else mods().savePack(name, (0 until ids.length()).map { ids.getString(it) })
+        val ghObj = params.optJSONObject("github")
+        val ghMap = if (ghObj == null) null else buildMap<String, String> {
+            val keys = ghObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = ghObj.optString(k).trim()
+                if (v.isNotEmpty()) put(k, v)
+            }
+        }
+        if (ids == null) mods().savePack(name, githubRepos = ghMap)
+        else mods().savePack(name, (0 until ids.length()).map { ids.getString(it) }, ghMap)
     }
     "packs.apply" -> {
         mods().applyPack(params.getString("name"))

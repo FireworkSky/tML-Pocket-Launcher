@@ -36,7 +36,7 @@ import org.json.JSONObject
 
 internal val importKinds = listOf(
     "terraria-gog" to "GOG Linux .sh", "tml" to "tModLoader ZIP",
-    "mod" to "Game mods", "texture" to "Resource pack · ZIP", "pack" to "Mod pack · JSON", "patch" to "Patch · JSON / CS / TMLPATCH",
+    "mod" to "Game mods", "github-mod" to "Mod · GitHub release", "texture" to "Resource pack · ZIP", "pack" to "Mod pack · JSON", "patch" to "Patch · JSON / CS / TMLPATCH",
     "backup-import" to "Import backup",
 )
 
@@ -155,9 +155,23 @@ internal fun LibraryImportPicker(ui: LauncherUi, kind: String, dismiss: () -> Un
                 val installed = ui.state.optJSONArray("mods").objects()
                     .filter { it.isNull("error") || it.optString("error").isBlank() }
                     .map { it.getString("id").lowercase() }.toSet()
-                for (id in (result as JSONArray).storeStrings().distinctBy { it.lowercase() }) {
-                    if (id.lowercase() !in installed)
-                        queue.enqueue("workshop.download", params("appId" to 1281930, "expectedMod" to id, "title" to id), id, t("tModLoader Workshop"))
+                val modIds = when (result) {
+                    is JSONObject -> result.optJSONArray("mods").storeStrings()
+                    is JSONArray -> result.storeStrings()
+                    else -> emptyList()
+                }.distinctBy { it.lowercase() }
+                val ghMap = linkedMapOf<String, String>()
+                (result as? JSONObject)?.optJSONObject("github")?.let { gh ->
+                    val keys = gh.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val v = gh.optString(k).trim()
+                        if (v.isNotEmpty()) ghMap[k] = v
+                    }
+                }
+                val missing = modIds.filterNot { it.lowercase() in installed }
+                if (missing.isNotEmpty()) {
+                    enqueueMissingPackMods(ui, queue, missing, ghMap)
                 }
             }
         }

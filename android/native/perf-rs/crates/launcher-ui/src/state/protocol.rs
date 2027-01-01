@@ -432,6 +432,8 @@ impl UiState {
                 let s_config_btn = r.read_str()?;
                 let s_enable_all_msg = r.read_str()?;
                 let s_disable_all_msg = r.read_str()?;
+                let s_github_btn = r.read_str()?;
+                let s_filter_github = r.read_str()?;
                 let total_mods_unfiltered = r.read_i32()?;
                 let count = (r.read_u32()? as usize).min(1024);
                 let mut items = Vec::with_capacity(count);
@@ -442,9 +444,11 @@ impl UiState {
                         meta: r.read_str()?,
                         size_str: r.read_str()?,
                         update_badge: r.read_str()?,
+                        github_tag: r.read_str()?,
                         error: r.read_str()?,
                         builtin: r.read_bool()?,
                         enabled: r.read_bool()?,
+                        is_github: r.read_bool()?,
                         thumb_id: r.read_u64()?,
                     });
                 }
@@ -477,6 +481,8 @@ impl UiState {
                     s_config_btn,
                     s_enable_all_msg,
                     s_disable_all_msg,
+                    s_github_btn,
+                    s_filter_github,
                     total_mods_unfiltered,
                     items,
                 });
@@ -943,6 +949,7 @@ impl UiState {
                 let error = r.read_str()?;
                 let s_search_hint = r.read_str()?;
                 let s_filters_btn = r.read_str()?;
+                let s_github_btn = r.read_str()?;
                 let s_reset = r.read_str()?;
                 let s_load_more = r.read_str()?;
                 let s_retry = r.read_str()?;
@@ -980,6 +987,7 @@ impl UiState {
                     error,
                     s_search_hint,
                     s_filters_btn,
+                    s_github_btn,
                     s_reset,
                     s_load_more,
                     s_retry,
@@ -1059,6 +1067,7 @@ impl UiState {
                 let s_subtitle = r.read_str()?;
                 let s_new_btn = r.read_str()?;
                 let s_import_btn = r.read_str()?;
+                let s_github_btn = r.read_str()?;
                 let s_refresh = r.read_str()?;
                 let s_empty = r.read_str()?;
                 let s_legacy_btn = r.read_str()?;
@@ -1071,6 +1080,7 @@ impl UiState {
                         path: r.read_str()?,
                         abs_path: r.read_str()?,
                         thumb_id: r.read_u64()?,
+                        github_repo: r.read_str()?,
                     });
                 }
                 st.library = LibraryPayload::ModProjects(ModProjectsState {
@@ -1081,6 +1091,7 @@ impl UiState {
                     s_subtitle,
                     s_new_btn,
                     s_import_btn,
+                    s_github_btn,
                     s_refresh,
                     s_empty,
                     s_legacy_btn,
