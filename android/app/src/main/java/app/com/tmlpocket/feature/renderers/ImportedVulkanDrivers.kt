@@ -2,13 +2,15 @@ package app.com.tmlpocket.feature.renderers
 
 import android.content.Context
 import android.os.Build
+import app.com.tmlpocket.feature.installation.domain.ArchiveZip
+import app.com.tmlpocket.feature.installation.domain.ArchiveZipLimits
 import java.io.DataInputStream
 import java.io.File
+import java.io.IOException
 import java.io.InterruptedIOException
 import java.nio.file.Files
 import java.security.MessageDigest
-import java.util.zip.CRC32
-import java.util.zip.ZipFile
+import java.util.concurrent.CancellationException
 import org.json.JSONObject
 
 internal class ImportedVulkanDrivers(context: Context) {
@@ -61,46 +63,70 @@ internal class ImportedVulkanDrivers(context: Context) {
         check(root.isDirectory || root.mkdirs())
         val stage = Files.createTempDirectory(root.toPath(), ".import-").toFile()
         try {
-            ZipFile(archive).use { zip ->
-                require(zip.size() in 2..512) { "Invalid Vulkan driver package" }
-                var remaining = MAX_BYTES
-                for (entry in zip.entries()) {
-                    val name = entry.name
-                    if (name != "meta.json" && !libraryPattern.matches(name)) continue
-                    val limit = if (name == "meta.json") minOf(remaining, 64 * 1024L) else remaining
-                    require(entry.size in 1..limit) { "Invalid Vulkan driver package" }
-                    val dest = File(stage, name)
-                    require(dest.createNewFile()) { "Invalid Vulkan driver package" }
-                    var copied = 0L
-                    val crc = CRC32()
-                    zip.getInputStream(entry).use { input ->
-                        dest.outputStream().use { output ->
-                            while (true) {
-                                if (cancelled()) throw InterruptedIOException("Cancelled")
-                                val count = input.read(buffer)
-                                if (count < 0) break
-                                copied += count
-                                require(copied <= entry.size) { "Invalid Vulkan driver package" }
-                                crc.update(buffer, 0, count)
-                                output.write(buffer, 0, count)
-                            }
+            val limits = ArchiveZipLimits(
+                maxArchiveBytes = MAX_BYTES,
+                maxTotalBytes = MAX_BYTES,
+                maxFileBytes = MAX_BYTES,
+                maxEntries = 512,
+                maxNameBytes = 1024,
+                maxDepth = 32,
+            )
+            val rawDir = File(stage, ".unpacked")
+            val entries = try {
+                val listed = ArchiveZip.list(archive, limits)
+                require(listed.size in 2..512) { "Invalid Vulkan driver package" }
+                ArchiveZip.extract(
+                    archive = archive,
+                    destination = rawDir,
+                    limits = limits,
+                    cancelled = { cancelled() || Thread.currentThread().isInterrupted },
+                )
+                listed
+            } catch (failure: CancellationException) {
+                throw InterruptedIOException("Cancelled")
+            } catch (failure: IOException) {
+                throw IllegalArgumentException(failure.message ?: "Invalid Vulkan driver package", failure)
+            }
+            var remaining = MAX_BYTES
+            for (entry in entries) {
+                if (cancelled()) throw InterruptedIOException("Cancelled")
+                val name = entry.name
+                if (entry.directory || (name != "meta.json" && !libraryPattern.matches(name))) continue
+                val limit = if (name == "meta.json") minOf(remaining, 64 * 1024L) else remaining
+                require(entry.size in 1..limit) { "Invalid Vulkan driver package" }
+                val dest = File(stage, name)
+                require(dest.parentFile == stage && dest.createNewFile()) { "Invalid Vulkan driver package" }
+                var copied = 0L
+                val sourceFile = File(rawDir, name)
+                require(sourceFile.isFile) { "Invalid Vulkan driver package" }
+                sourceFile.inputStream().use { input ->
+                    dest.outputStream().use { output ->
+                        while (true) {
+                            if (cancelled()) throw InterruptedIOException("Cancelled")
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            copied += count
+                            require(copied <= entry.size && copied <= remaining) { "Invalid Vulkan driver package" }
+                            output.write(buffer, 0, count)
                         }
                     }
-                    require(copied == entry.size && crc.value == entry.crc) { "Invalid Vulkan driver package" }
-                    if (name != "meta.json") {
-                        val header = ByteArray(20)
-                        require(copied >= 64) { "The driver must contain ARM64 shared libraries" }
-                        DataInputStream(dest.inputStream()).use { it.readFully(header) }
-                        require(header.copyOfRange(0, 6).contentEquals(byteArrayOf(127, 69, 76, 70, 2, 1)) &&
-                            header[16] == 3.toByte() && header[17] == 0.toByte() &&
-                            header[18] == 183.toByte() && header[19] == 0.toByte()) { "The driver must contain ARM64 shared libraries" }
-                    }
-                    check(dest.setReadOnly())
-                    remaining -= copied
                 }
+                require(copied == entry.size) { "Invalid Vulkan driver package" }
+                if (name != "meta.json") {
+                    val header = ByteArray(20)
+                    require(copied >= 64) { "The driver must contain ARM64 shared libraries" }
+                    DataInputStream(dest.inputStream()).use { it.readFully(header) }
+                    require(header.copyOfRange(0, 6).contentEquals(byteArrayOf(127, 69, 76, 70, 2, 1)) &&
+                        header[16] == 3.toByte() && header[17] == 0.toByte() &&
+                        header[18] == 183.toByte() && header[19] == 0.toByte()) { "The driver must contain ARM64 shared libraries" }
+                }
+                check(dest.setReadOnly())
+                remaining -= copied
             }
             val metaFile = File(stage, "meta.json")
-            require(metaFile.isFile) { "The driver ZIP must contain meta.json at its root" }
+            require(metaFile.isFile && metaFile.length() in 1..65536) {
+                "The driver ZIP must contain a valid meta.json at its root"
+            }
             val meta = JSONObject(metaFile.readText())
             require(meta.optInt("schemaVersion", 1) == 1 && meta.optString("name").isNotBlank()) { "Invalid Vulkan driver package" }
             require(meta.optInt("minApi", 0) <= Build.VERSION.SDK_INT) { "This driver requires a newer Android version" }

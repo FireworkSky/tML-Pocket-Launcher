@@ -62,6 +62,16 @@ internal interface ArchiveZipBackend {
         cancelled: () -> Boolean,
         progress: (String, Int, Int) -> Unit,
     ): ArchiveZipSummary
+
+    fun writeFiles(
+        destination: File,
+        files: List<Pair<String, File>>,
+        sync: Boolean,
+        compress: Boolean,
+        limits: ArchiveZipLimits,
+        cancelled: () -> Boolean,
+        progress: (String, Int, Int) -> Unit,
+    ): ArchiveZipSummary
 }
 
 internal object ArchiveZipRegistry {
@@ -106,6 +116,18 @@ internal object ArchiveZip {
         progress: (String, Int, Int) -> Unit = { _, _, _ -> },
     ): ArchiveZipSummary = backend.writeTree(
         sourceRoot, destination, roots, sync, limits, cancelled, progress,
+    )
+
+    fun writeFiles(
+        destination: File,
+        files: List<Pair<String, File>>,
+        sync: Boolean,
+        compress: Boolean,
+        limits: ArchiveZipLimits = ArchiveZipLimits(),
+        cancelled: () -> Boolean = { false },
+        progress: (String, Int, Int) -> Unit = { _, _, _ -> },
+    ): ArchiveZipSummary = backend.writeFiles(
+        destination, files, sync, compress, limits, cancelled, progress,
     )
 
     internal fun checkCancelled(cancelled: () -> Boolean) {

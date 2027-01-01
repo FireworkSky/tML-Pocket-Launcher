@@ -10,7 +10,6 @@ import org.json.JSONObject
 /** Serializes changes to installed versions and their shared package manifest. */
 internal class GamePackageInstaller(
     filesDir: File,
-    private val zipReader: PackageZipReader,
     private val steam: SteamGameLibrary? = null,
     private val scanner: PackageTreeScanner? = null,
 ) {
@@ -54,7 +53,7 @@ internal class GamePackageInstaller(
     ) = installPackage(kind, version, cancelled, progress, steamDownload = steamDownload) { staging ->
         progress("Extracting package", 0)
         try {
-            zipReader.extract(archive, staging, cancelled, progress)
+            PackageZipReader.extract(archive, staging, cancelled, progress)
         } catch (failure: IOException) {
             val archiveFailure =
                 generateSequence<Throwable>(failure) { it.cause }.firstOrNull {

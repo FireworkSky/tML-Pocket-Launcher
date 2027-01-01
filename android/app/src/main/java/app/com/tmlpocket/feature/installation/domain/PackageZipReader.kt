@@ -5,8 +5,7 @@ import java.io.IOException
 import java.util.zip.ZipException
 
 /** Extracts game packages through the bounded native archive backend. */
-internal enum class PackageZipReader {
-    NATIVE;
+internal object PackageZipReader {
 
     fun extract(
         archive: File,
@@ -60,17 +59,16 @@ internal enum class PackageZipReader {
         }
     }
 
-    companion object {
-        private const val MAX_ENTRIES = 100_000
-        private const val MAX_ARCHIVE_BYTES = 8L * 1024 * 1024 * 1024
-        private const val MAX_EXTRACTED_BYTES = 16L * 1024 * 1024 * 1024
-        private const val MAX_FILE_BYTES = 2L * 1024 * 1024 * 1024
-        private const val SPACE_RESERVE = 32L * 1024 * 1024
-        private val FORMAT_ERRORS = listOf(
-            "Invalid ZIP", "Invalid or oversized ZIP", "Truncated ZIP", "Inconsistent ZIP",
-            "ZIP directory", "ZIP end", "ZIP entry checksum", "ZIP entry has an invalid size",
-            "ZIP expands beyond", "ZIP exceeds", "ZIP has an invalid entry count",
-            "Unsupported ZIP compression", "ZIP links", "encrypted entries",
-        )
-    }
+    private const val MAX_ENTRIES = 100_000
+    private const val MAX_ARCHIVE_BYTES = 8L * 1024 * 1024 * 1024
+    private const val MAX_EXTRACTED_BYTES = 16L * 1024 * 1024 * 1024
+    private const val MAX_FILE_BYTES = 2L * 1024 * 1024 * 1024
+    private const val SPACE_RESERVE = 32L * 1024 * 1024
+    private val FORMAT_ERRORS = listOf(
+        "Invalid ZIP", "Invalid or oversized ZIP", "Truncated ZIP", "Inconsistent ZIP",
+        "ZIP directory", "ZIP end", "ZIP entry checksum", "ZIP entry has an invalid size",
+        "ZIP expands beyond", "ZIP exceeds", "ZIP has an invalid entry count",
+        "Unsupported ZIP compression", "ZIP links", "encrypted entries",
+    )
 }
+

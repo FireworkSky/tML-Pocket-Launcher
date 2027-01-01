@@ -2,6 +2,7 @@ package app.com.tmlpocket.feature.installation.conversion
 
 import app.com.tmlpocket.core.platform.loadNativeLibrary
 import app.com.tmlpocket.feature.installation.MobileTerrariaConverter.convertNative
+import app.com.tmlpocket.feature.installation.MobileTerrariaConverter.decodeImageNative
 import app.com.tmlpocket.feature.installation.MobileTerrariaConverter.decodeRawImageNative
 import app.com.tmlpocket.feature.installation.MobileTerrariaConverter.extractZipEntryNative
 import app.com.tmlpocket.feature.installation.MobileTerrariaConverter.loadSpriteNative
@@ -67,6 +68,27 @@ internal object ConversionNative {
         val pixels = decodeRawImageNative(
             file.absolutePath, maxWidth, maxHeight, maxPixels, maxFileBytes, stripWorldFrame, size,
         ) ?: return null
+        return pixels(size, pixels)
+    }
+
+    /** Decode PNG/WebP/JPEG via Android's native AImageDecoder without allocating a Bitmap; null means caller fallback. */
+    fun decodeImage(
+        file: File? = null,
+        bytes: ByteArray? = null,
+        maxWidth: Int,
+        maxHeight: Int,
+        maxPixels: Int,
+        maxBytes: Int,
+        downsample: Boolean,
+    ): Pixels? {
+        if ((file == null && bytes == null) || (file != null && bytes != null)) return null
+        ensureLoaded()
+        val size = IntArray(2)
+        val pixels = runCatching {
+            decodeImageNative(
+                file?.absolutePath, bytes, maxWidth, maxHeight, maxPixels, maxBytes, downsample, size,
+            )
+        }.getOrNull() ?: return null
         return pixels(size, pixels)
     }
 

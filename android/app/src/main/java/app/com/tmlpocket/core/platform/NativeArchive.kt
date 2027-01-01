@@ -72,6 +72,19 @@ internal object NativeArchive {
         progress: Progress?,
     ): ByteArray?
 
+    private external fun nativeZipWriteFiles(
+        destination: String,
+        paths: Array<String>,
+        names: Array<String>,
+        sync: Boolean,
+        compress: Boolean,
+        maxTotal: Long,
+        maxEntries: Int,
+        maxName: Int,
+        maxDepth: Int,
+        progress: Progress?,
+    ): ByteArray?
+
     private external fun nativeZipWriteTree(
         sourceRoot: String,
         destination: String,
@@ -201,6 +214,45 @@ internal object NativeArchive {
             destination.absolutePath,
             roots.toTypedArray(),
             sync,
+            maxTotal,
+            maxEntries,
+            maxName,
+            maxDepth,
+            callback,
+        ) ?: throw IOException("The archive writer is unavailable.")
+        return parseAction(bytes)
+    }
+
+    fun writeFiles(
+        destination: File,
+        files: List<Pair<String, File>>,
+        sync: Boolean,
+        compress: Boolean,
+        maxTotal: Long = 192L shl 20,
+        maxEntries: Int = 10_000,
+        maxName: Int = 1024,
+        maxDepth: Int = 64,
+        cancelled: () -> Boolean = { false },
+        progress: (String, Int, Int) -> Unit = { _, _, _ -> },
+    ): NativeArchiveSummary? {
+        if (!isLoaded) return null
+        if (files.isEmpty() || files.size > 4096 || files.size > maxEntries) {
+            throw IOException("Invalid file count for archive.")
+        }
+        val callback = Progress { stage, current, total ->
+            if (cancelled() || Thread.currentThread().isInterrupted) false
+            else {
+                progress(stage, current, total)
+                true
+            }
+        }
+        if (cancelled()) throw CancellationException("Operation canceled.")
+        val bytes = nativeZipWriteFiles(
+            destination.absolutePath,
+            files.map { it.second.absolutePath }.toTypedArray(),
+            files.map { it.first }.toTypedArray(),
+            sync,
+            compress,
             maxTotal,
             maxEntries,
             maxName,

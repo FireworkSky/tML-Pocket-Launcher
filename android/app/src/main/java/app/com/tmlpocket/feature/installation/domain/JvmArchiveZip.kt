@@ -316,6 +316,79 @@ internal object JvmArchiveZip : ArchiveZipBackend {
         return ArchiveZipSummary(records.size.toLong(), files, bytes)
     }
 
+    override fun writeFiles(
+        destination: File,
+        files: List<Pair<String, File>>,
+        sync: Boolean,
+        compress: Boolean,
+        limits: ArchiveZipLimits,
+        cancelled: () -> Boolean,
+        progress: (String, Int, Int) -> Unit,
+    ): ArchiveZipSummary {
+        if (files.isEmpty() || files.size > limits.maxEntries) throw IOException("ZIP has an invalid entry count.")
+        val explicit = HashSet<String>()
+        var total = 0L
+        for ((name, file) in files) {
+            validateName(name, false, limits)
+            if (!explicit.add(name.lowercase(Locale.ROOT))) throw IOException("Duplicate ZIP path: $name")
+            val attrs = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+            if (attrs.isSymbolicLink || !attrs.isRegularFile || attrs.size() > limits.maxFileBytes) {
+                throw IOException("Invalid archive source file.")
+            }
+            total += attrs.size()
+            if (total > limits.maxTotalBytes) throw IOException("Archive expands beyond the size limit.")
+        }
+        try {
+            var bytes = 0L
+            FileChannel.open(destination.toPath(), CREATE_NEW, WRITE, NOFOLLOW_LINKS).use { channel ->
+                ZipOutputStream(Channels.newOutputStream(channel)).use { zip ->
+                    for ((index, pair) in files.withIndex()) {
+                        ArchiveZip.checkCancelled(cancelled)
+                        val (name, file) = pair
+                        progress("Archiving $name", index, files.size)
+                        val entry = ZipEntry(name).apply {
+                            time = 0L
+                            method = if (compress) ZipEntry.DEFLATED else ZipEntry.STORED
+                            if (!compress) {
+                                size = file.length()
+                                val crcCalc = CRC32()
+                                file.inputStream().use { stream ->
+                                    val chunk = ByteArray(64 * 1024)
+                                    while (true) {
+                                        val n = stream.read(chunk)
+                                        if (n < 0) break
+                                        crcCalc.update(chunk, 0, n)
+                                    }
+                                }
+                                crc = crcCalc.value
+                            }
+                        }
+                        zip.putNextEntry(entry)
+                        file.inputStream().use { input ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                ArchiveZip.checkCancelled(cancelled)
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                zip.write(buffer, 0, count)
+                            }
+                        }
+                        zip.closeEntry()
+                        bytes += file.length()
+                    }
+                    progress("Writing archive", files.size, files.size)
+                    zip.finish()
+                    zip.flush()
+                }
+                if (sync) channel.force(true)
+            }
+            return ArchiveZipSummary(files.size.toLong(), files.size.toLong(), bytes)
+        } catch (failure: Throwable) {
+            Files.deleteIfExists(destination.toPath())
+            throw failure
+        }
+    }
+
     private data class Stamp(val size: Long, val modified: Any?, val key: Any?)
 
     private fun stamp(attrs: BasicFileAttributes) = Stamp(attrs.size(), attrs.lastModifiedTime(), attrs.fileKey())
@@ -329,11 +402,16 @@ internal object JvmArchiveZip : ArchiveZipBackend {
         if (attrs.isSymbolicLink || !attrs.isRegularFile) throw IOException("Archive is not a regular file.")
         val length = attrs.size()
         if (length !in 22..limits.maxArchiveBytes) throw IOException("Invalid or oversized ZIP archive.")
-        val count = ZipDirectory.inspect(archive, length, limits.maxArchiveBytes, limits.maxEntries) {
-            ArchiveZip.checkCancelled(cancelled)
-        }
         ZipFile(archive).use { zip ->
-            if (zip.size() != count) throw IOException("Inconsistent ZIP directory.")
+            var count = 0
+            val iterator = zip.entries()
+            while (iterator.hasMoreElements()) {
+                ArchiveZip.checkCancelled(cancelled)
+                iterator.nextElement()
+                count++
+                if (count > limits.maxEntries) throw IOException("ZIP has an invalid entry count.")
+            }
+            if (count < 1) throw IOException("ZIP has an invalid entry count.")
         }
     }
 

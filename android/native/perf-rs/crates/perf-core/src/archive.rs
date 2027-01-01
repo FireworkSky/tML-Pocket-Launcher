@@ -2,7 +2,7 @@
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 const EOCD_SIGNATURE: [u8; 4] = [0x50, 0x4b, 0x05, 0x06];
@@ -426,26 +426,20 @@ fn read_centrals(
     Ok(entries)
 }
 
-fn validate_conflicts(entries: &[CentralEntry], limits: &ZipLimits) -> Result<u64, String> {
-    if entries.is_empty() || entries.len() > limits.max_entries {
-        return Err("ZIP has an invalid entry count".to_string());
-    }
-    let mut total = 0u64;
-    let mut explicit = std::collections::HashSet::new();
-    let mut types: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
-    let mut spellings: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-    for entry in entries {
-        total = total
-            .checked_add(entry.uncompressed)
-            .ok_or_else(|| "ZIP expands beyond the package size limit".to_string())?;
-        if total > limits.max_total_bytes {
-            return Err("ZIP expands beyond the package size limit".to_string());
+#[derive(Default)]
+struct NameConflictChecker {
+    explicit: std::collections::HashSet<String>,
+    types: std::collections::HashMap<String, bool>,
+    spellings: std::collections::HashMap<String, String>,
+}
+
+impl NameConflictChecker {
+    fn add(&mut self, name: &str, directory: bool) -> Result<(), String> {
+        let key = name.to_lowercase();
+        if !self.explicit.insert(key) {
+            return Err(format!("Duplicate ZIP path: {name}"));
         }
-        let key = entry.name.to_lowercase();
-        if !explicit.insert(key.clone()) {
-            return Err(format!("Duplicate ZIP path: {}", entry.name));
-        }
-        let parts: Vec<&str> = entry.name.split('/').collect();
+        let parts: Vec<&str> = name.split('/').collect();
         let mut parent = String::new();
         for (index, part) in parts.iter().enumerate() {
             let path = if parent.is_empty() {
@@ -453,20 +447,38 @@ fn validate_conflicts(entries: &[CentralEntry], limits: &ZipLimits) -> Result<u6
             } else {
                 format!("{parent}/{part}")
             };
-            let directory = index < parts.len() - 1 || entry.directory;
+            let entry_is_dir = index < parts.len() - 1 || directory;
             let path_key = path.to_lowercase();
-            if let Some(previous) = spellings.insert(path_key.clone(), path.clone()) {
+            if let Some(previous) = self.spellings.insert(path_key.clone(), path.clone()) {
                 if previous != path {
                     return Err(format!("ZIP contains conflicting case: {path}"));
                 }
             }
-            if let Some(previous) = types.insert(path_key, directory) {
-                if previous != directory {
+            if let Some(previous) = self.types.insert(path_key, entry_is_dir) {
+                if previous != entry_is_dir {
                     return Err(format!("File and directory paths conflict in ZIP: {path}"));
                 }
             }
             parent = path;
         }
+        Ok(())
+    }
+}
+
+fn validate_conflicts(entries: &[CentralEntry], limits: &ZipLimits) -> Result<u64, String> {
+    if entries.is_empty() || entries.len() > limits.max_entries {
+        return Err("ZIP has an invalid entry count".to_string());
+    }
+    let mut total = 0u64;
+    let mut names = NameConflictChecker::default();
+    for entry in entries {
+        total = total
+            .checked_add(entry.uncompressed)
+            .ok_or_else(|| "ZIP expands beyond the package size limit".to_string())?;
+        if total > limits.max_total_bytes {
+            return Err("ZIP expands beyond the package size limit".to_string());
+        }
+        names.add(&entry.name, entry.directory)?;
     }
     Ok(total)
 }
@@ -561,6 +573,125 @@ mod inflate {
         ) -> c_int;
         fn inflate(stream: *mut ZStream, flush: c_int) -> c_int;
         fn inflateEnd(stream: *mut ZStream) -> c_int;
+        fn deflateInit2_(
+            stream: *mut ZStream,
+            level: c_int,
+            method: c_int,
+            window_bits: c_int,
+            mem_level: c_int,
+            strategy: c_int,
+            version: *const c_char,
+            size: c_int,
+        ) -> c_int;
+        fn deflate(stream: *mut ZStream, flush: c_int) -> c_int;
+        fn deflateEnd(stream: *mut ZStream) -> c_int;
+    }
+
+    const Z_FINISH: c_int = 4;
+    const Z_DEFLATED: c_int = 8;
+    const Z_DEFAULT_COMPRESSION: c_int = -1;
+    const Z_DEFAULT_STRATEGY: c_int = 0;
+
+    struct DeflateGuard {
+        stream: ZStream,
+        initialized: bool,
+    }
+
+    impl Drop for DeflateGuard {
+        fn drop(&mut self) {
+            if self.initialized {
+                unsafe {
+                    deflateEnd(&mut self.stream);
+                }
+            }
+        }
+    }
+
+    pub fn write_deflated(
+        input: &mut File,
+        expected: u64,
+        archive: &mut File,
+        progress: &mut dyn FnMut() -> Result<bool, String>,
+    ) -> Result<Option<(u32, u64)>, String> {
+        let mut guard = DeflateGuard {
+            stream: unsafe { std::mem::zeroed() },
+            initialized: false,
+        };
+        let rc = unsafe {
+            deflateInit2_(
+                &mut guard.stream,
+                Z_DEFAULT_COMPRESSION,
+                Z_DEFLATED,
+                ZLIB_RAW_DEFLATE,
+                8,
+                Z_DEFAULT_STRATEGY,
+                zlibVersion(),
+                size_of::<ZStream>() as c_int,
+            )
+        };
+        if rc != Z_OK {
+            return Err("Unable to initialize ZIP compressor".to_string());
+        }
+        guard.initialized = true;
+        let mut in_buf = vec![0u8; IO_CHUNK];
+        let mut out_buf = vec![0u8; IO_CHUNK];
+        let mut crc = 0u32;
+        let mut read_total = 0u64;
+        let mut out_total = 0u64;
+        let mut eof = false;
+        loop {
+            if guard.stream.avail_in == 0 && !eof {
+                let want = expected.saturating_sub(read_total).min(in_buf.len() as u64) as usize;
+                if want == 0 {
+                    eof = true;
+                } else {
+                    let read = input
+                        .read(&mut in_buf[..want])
+                        .map_err(|_| "Unable to read input file".to_string())?;
+                    if read == 0 {
+                        eof = true;
+                    } else {
+                        read_total += read as u64;
+                        crc = crc32_update(crc, &in_buf[..read]);
+                        guard.stream.next_in = in_buf.as_ptr();
+                        guard.stream.avail_in = read as c_uint;
+                    }
+                }
+            }
+            let flush = if eof && guard.stream.avail_in == 0 {
+                Z_FINISH
+            } else {
+                Z_NO_FLUSH
+            };
+            guard.stream.next_out = out_buf.as_mut_ptr();
+            guard.stream.avail_out = out_buf.len() as c_uint;
+            let status = unsafe { deflate(&mut guard.stream, flush) };
+            let produced = out_buf.len() - guard.stream.avail_out as usize;
+            if produced > 0 {
+                out_total = out_total
+                    .checked_add(produced as u64)
+                    .ok_or_else(|| "ZIP compressed data overflow".to_string())?;
+                archive
+                    .write_all(&out_buf[..produced])
+                    .map_err(|_| "Unable to write compressed ZIP data".to_string())?;
+            }
+            if status == Z_STREAM_END {
+                if !progress()? {
+                    return Ok(None);
+                }
+                break;
+            }
+            if status != Z_OK {
+                return Err("Unable to compress ZIP entry".to_string());
+            }
+            if produced > 0 && !progress()? {
+                return Ok(None);
+            }
+        }
+        if read_total != expected {
+            return Err("Source file changed during archive write".to_string());
+        }
+        Ok(Some((crc, out_total)))
     }
 
     struct Guard {
@@ -671,6 +802,15 @@ mod inflate {
 #[cfg(not(any(target_os = "android", feature = "host-zlib")))]
 mod inflate {
     use super::*;
+    pub fn write_deflated(
+        _input: &mut File,
+        _expected: u64,
+        _archive: &mut File,
+        _progress: &mut dyn FnMut() -> Result<bool, String>,
+    ) -> Result<Option<(u32, u64)>, String> {
+        Err("ZIP deflate is unavailable on this host".to_string())
+    }
+
     pub fn copy_deflated(
         _archive: &mut File,
         _data_offset: u64,
@@ -680,6 +820,10 @@ mod inflate {
     ) -> Result<bool, String> {
         Err("ZIP deflate is unavailable on this host".to_string())
     }
+}
+
+fn deflate_write_available() -> bool {
+    cfg!(any(target_os = "android", feature = "host-zlib"))
 }
 
 fn copy_stored(
@@ -1094,8 +1238,10 @@ pub fn extract_archive(
 struct CentralRecord {
     name: String,
     directory: bool,
+    method: u16,
     crc: u32,
     size: u64,
+    compressed: u64,
     local_offset: u64,
 }
 
@@ -1116,6 +1262,7 @@ fn write_local_header(
     name: &str,
     directory: bool,
     size: u64,
+    method: u16,
 ) -> Result<u64, String> {
     let offset = file
         .stream_position()
@@ -1126,7 +1273,7 @@ fn write_local_header(
     header.extend_from_slice(&LOCAL_SIGNATURE);
     write_le16(&mut header, if zip64 { 45 } else { 20 });
     write_le16(&mut header, UTF8_FLAG);
-    write_le16(&mut header, 0);
+    write_le16(&mut header, method);
     write_le16(&mut header, 0);
     write_le16(&mut header, 0);
     write_le32(&mut header, 0);
@@ -1144,6 +1291,133 @@ fn write_local_header(
     file.write_all(&header)
         .map_err(|_| "Unable to write ZIP".to_string())?;
     Ok(offset)
+}
+
+fn patch_local_sizes(
+    archive: &mut File,
+    offset: u64,
+    name: &str,
+    size: u64,
+    compressed: u64,
+    crc: u32,
+) -> Result<(), String> {
+    let zip64 = size >= 0xffff_ffff || compressed >= 0xffff_ffff;
+    let end = archive
+        .stream_position()
+        .map_err(|_| "Unable to write ZIP".to_string())?;
+    archive
+        .seek(SeekFrom::Start(offset + 14))
+        .map_err(|_| "Unable to write ZIP".to_string())?;
+    let mut sizes = Vec::with_capacity(12);
+    write_le32(&mut sizes, crc);
+    write_le32(
+        &mut sizes,
+        if zip64 {
+            0xffff_ffff
+        } else {
+            compressed as u32
+        },
+    );
+    write_le32(&mut sizes, if zip64 { 0xffff_ffff } else { size as u32 });
+    archive
+        .write_all(&sizes)
+        .map_err(|_| "Unable to write ZIP".to_string())?;
+    if zip64 {
+        archive
+            .seek(SeekFrom::Start(offset + 30 + name.len() as u64 + 4))
+            .map_err(|_| "Unable to write ZIP".to_string())?;
+        let mut extra = Vec::with_capacity(16);
+        write_le64(&mut extra, size);
+        write_le64(&mut extra, compressed);
+        archive
+            .write_all(&extra)
+            .map_err(|_| "Unable to write ZIP".to_string())?;
+    }
+    archive
+        .seek(SeekFrom::Start(end))
+        .map_err(|_| "Unable to write ZIP".to_string())?;
+    Ok(())
+}
+
+/// Streams a regular file into the archive and returns (compressed size, crc32) if completed.
+fn write_file_payload(
+    archive: &mut File,
+    source: &Path,
+    offset: u64,
+    name: &str,
+    method: u16,
+    size: u64,
+    label: &str,
+    current: usize,
+    total: usize,
+    progress: &mut dyn FnMut(&str, usize, usize) -> Result<bool, String>,
+) -> Result<Option<(u64, u32)>, String> {
+    let before =
+        stamp(&fs::symlink_metadata(source).map_err(|_| "Unable to read source file".to_string())?);
+    let mut input = OpenOptions::new()
+        .read(true)
+        .custom_flags(0o400000)
+        .open(source)
+        .map_err(|_| "Unable to read source file".to_string())?;
+    if method == 8 {
+        let mut entry_progress = || progress(label, current, total);
+        let Some((crc, compressed)) =
+            compress_file_data(&mut input, size, archive, &mut entry_progress)?
+        else {
+            return Ok(None);
+        };
+        let after =
+            stamp(&fs::symlink_metadata(source).map_err(|_| "Source file changed".to_string())?);
+        if !same_stamp(before, after) {
+            return Err("Source file changed during archive write".to_string());
+        }
+        patch_local_sizes(archive, offset, name, size, compressed, crc)?;
+        Ok(Some((compressed, crc)))
+    } else {
+        let mut buffer = vec![0u8; IO_CHUNK];
+        let mut crc = 0u32;
+        let mut written = 0u64;
+        loop {
+            let read = input
+                .read(&mut buffer)
+                .map_err(|_| "Unable to read source file".to_string())?;
+            if read == 0 {
+                break;
+            }
+            written = written
+                .checked_add(read as u64)
+                .ok_or_else(|| "Archive expands beyond size limit".to_string())?;
+            if written > size {
+                return Err("Source file changed during archive write".to_string());
+            }
+            crc = crc32_update(crc, &buffer[..read]);
+            archive
+                .write_all(&buffer[..read])
+                .map_err(|_| "Unable to write archive data".to_string())?;
+            if !progress(label, current, total)? {
+                return Ok(None);
+            }
+        }
+        if written != size {
+            return Err("Source file changed during archive write".to_string());
+        }
+        let after =
+            stamp(&fs::symlink_metadata(source).map_err(|_| "Source file changed".to_string())?);
+        if !same_stamp(before, after) {
+            return Err("Source file changed during archive write".to_string());
+        }
+        patch_local_sizes(archive, offset, name, size, written, crc)?;
+        Ok(Some((written, crc)))
+    }
+}
+
+fn compress_file_data(
+    input: &mut File,
+    expected: u64,
+    archive: &mut File,
+    progress: &mut dyn FnMut() -> Result<bool, String>,
+) -> Result<Option<(u32, u64)>, String> {
+    inflate::write_deflated(input, expected, archive, progress)
 }
 
 fn write_tree_entry(
@@ -1192,75 +1466,35 @@ fn write_tree_entry(
     )? {
         return Ok(false);
     }
-    let offset = write_local_header(archive, &name, directory, size)?;
+    let offset = write_local_header(archive, &name, directory, size, 0)?;
     let mut crc = 0u32;
+    let mut compressed = 0u64;
     if !directory {
-        let before = stamp(&metadata);
-        let mut input = OpenOptions::new()
-            .read(true)
-            .custom_flags(0o400000)
-            .open(source)
-            .map_err(|_| "Unable to read save file".to_string())?;
-        let mut buffer = vec![0u8; IO_CHUNK];
-        let mut written = 0u64;
-        loop {
-            let read = input
-                .read(&mut buffer)
-                .map_err(|_| "Unable to read save file".to_string())?;
-            if read == 0 {
-                break;
-            }
-            written = written
-                .checked_add(read as u64)
-                .ok_or_else(|| "The save data exceeds 16 GiB".to_string())?;
-            if written > size {
-                return Err(
-                    "Save files changed during backup. Close the game and try again.".to_string(),
-                );
-            }
-            crc = crc32_update(crc, &buffer[..read]);
-            archive
-                .write_all(&buffer[..read])
-                .map_err(|_| "Unable to write backup archive".to_string())?;
-            if !progress(
-                &format!("Backing up {relative}"),
-                records.len(),
-                limits.max_entries,
-            )? {
-                return Ok(false);
-            }
-        }
-        if written != size {
-            return Err(
-                "Save files changed during backup. Close the game and try again.".to_string(),
-            );
-        }
-        let after = fs::symlink_metadata(source).map_err(|_| {
-            "Save files changed during backup. Close the game and try again.".to_string()
-        })?;
-        if !same_stamp(before, stamp(&after)) {
-            return Err(
-                "Save files changed during backup. Close the game and try again.".to_string(),
-            );
-        }
-        let end = archive
-            .stream_position()
-            .map_err(|_| "Unable to write ZIP".to_string())?;
-        archive
-            .seek(SeekFrom::Start(offset + 14))
-            .map_err(|_| "Unable to write ZIP".to_string())?;
-        archive
-            .write_all(&crc.to_le_bytes())
-            .map_err(|_| "Unable to write ZIP".to_string())?;
-        archive
-            .seek(SeekFrom::Start(end))
-            .map_err(|_| "Unable to write ZIP".to_string())?;
+        let Some((comp, file_crc)) = write_file_payload(
+            archive,
+            source,
+            offset,
+            &name,
+            0,
+            size,
+            &format!("Backing up {relative}"),
+            records.len(),
+            limits.max_entries,
+            progress,
+        )?
+        else {
+            return Ok(false);
+        };
+        compressed = comp;
+        crc = file_crc;
     }
     records.push(CentralRecord {
         name,
         directory,
+        method: 0,
         crc,
         size,
+        compressed,
         local_offset: offset,
     });
     work.0 += 1;
@@ -1274,6 +1508,7 @@ fn walk_tree(
     relative: &str,
     depth: usize,
     records: &mut Vec<CentralRecord>,
+    names: &mut NameConflictChecker,
     limits: &ZipLimits,
     progress: &mut dyn FnMut(&str, usize, usize) -> Result<bool, String>,
     work: &mut (u64, u64),
@@ -1296,6 +1531,7 @@ fn walk_tree(
     if depth == 1 && !directory {
         return Err("Players and Worlds must be directories.".to_string());
     }
+    names.add(relative, directory)?;
     if !write_tree_entry(
         archive, &path, relative, directory, records, limits, progress, work,
     )? {
@@ -1322,6 +1558,7 @@ fn walk_tree(
                 &next,
                 depth + 1,
                 records,
+                names,
                 limits,
                 progress,
                 work,
@@ -1331,6 +1568,152 @@ fn walk_tree(
         }
     }
     Ok(true)
+}
+
+fn finish_zip(archive: &mut File, records: &[CentralRecord], sync: bool) -> Result<(), String> {
+    let central_offset = archive
+        .stream_position()
+        .map_err(|_| "Unable to write ZIP".to_string())?;
+    let mut central = Vec::new();
+    for record in records {
+        let name_bytes = record.name.as_bytes();
+        let size_zip64 = record.size >= 0xffff_ffff;
+        let comp_zip64 = record.compressed >= 0xffff_ffff;
+        let off_zip64 = record.local_offset >= 0xffff_ffff;
+        let need_zip64 = size_zip64 || comp_zip64 || off_zip64;
+        let extra_len = (if size_zip64 { 8 } else { 0 })
+            + (if comp_zip64 { 8 } else { 0 })
+            + (if off_zip64 { 8 } else { 0 });
+        central.extend_from_slice(&CENTRAL_SIGNATURE);
+        write_le16(&mut central, 0x031E);
+        write_le16(&mut central, if need_zip64 { 45 } else { 20 });
+        write_le16(&mut central, UTF8_FLAG);
+        write_le16(&mut central, record.method);
+        write_le16(&mut central, 0);
+        write_le16(&mut central, 0);
+        write_le32(&mut central, record.crc);
+        write_le32(
+            &mut central,
+            if comp_zip64 {
+                0xffff_ffff
+            } else {
+                record.compressed as u32
+            },
+        );
+        write_le32(
+            &mut central,
+            if size_zip64 {
+                0xffff_ffff
+            } else {
+                record.size as u32
+            },
+        );
+        write_le16(&mut central, name_bytes.len() as u16);
+        write_le16(
+            &mut central,
+            if need_zip64 {
+                (extra_len + 4) as u16
+            } else {
+                0
+            },
+        );
+        write_le16(&mut central, 0);
+        write_le16(&mut central, 0);
+        write_le16(&mut central, 0);
+        write_le32(
+            &mut central,
+            if record.directory {
+                0o040755 << 16
+            } else {
+                0o100644 << 16
+            },
+        );
+        write_le32(
+            &mut central,
+            if off_zip64 {
+                0xffff_ffff
+            } else {
+                record.local_offset as u32
+            },
+        );
+        central.extend_from_slice(name_bytes);
+        if need_zip64 {
+            write_le16(&mut central, 0x0001);
+            write_le16(&mut central, extra_len as u16);
+            if size_zip64 {
+                write_le64(&mut central, record.size);
+            }
+            if comp_zip64 {
+                write_le64(&mut central, record.compressed);
+            }
+            if off_zip64 {
+                write_le64(&mut central, record.local_offset);
+            }
+        }
+    }
+    archive
+        .write_all(&central)
+        .map_err(|_| "Unable to write ZIP directory".to_string())?;
+    let central_size = central.len() as u64;
+    let count = records.len() as u64;
+    let needs_zip64 = count > 0xffff || central_size > 0xffff_ffff || central_offset > 0xffff_ffff;
+    if needs_zip64 {
+        let zip64_offset = archive
+            .stream_position()
+            .map_err(|_| "Unable to write ZIP".to_string())?;
+        let mut record = Vec::with_capacity(56);
+        record.extend_from_slice(&ZIP64_EOCD_SIGNATURE);
+        write_le64(&mut record, 44);
+        write_le16(&mut record, 45);
+        write_le16(&mut record, 45);
+        write_le32(&mut record, 0);
+        write_le32(&mut record, 0);
+        write_le64(&mut record, count);
+        write_le64(&mut record, count);
+        write_le64(&mut record, central_size);
+        write_le64(&mut record, central_offset);
+        let mut locator = Vec::with_capacity(20);
+        locator.extend_from_slice(&ZIP64_LOCATOR_SIGNATURE);
+        write_le32(&mut locator, 0);
+        write_le64(&mut locator, zip64_offset);
+        write_le32(&mut locator, 1);
+        let mut eocd = Vec::with_capacity(22 + record.len() + locator.len());
+        eocd.extend_from_slice(&record);
+        eocd.extend_from_slice(&locator);
+        eocd.extend_from_slice(&EOCD_SIGNATURE);
+        write_le16(&mut eocd, 0);
+        write_le16(&mut eocd, 0);
+        write_le16(&mut eocd, 0xffff);
+        write_le16(&mut eocd, 0xffff);
+        write_le32(&mut eocd, 0xffff_ffff);
+        write_le32(&mut eocd, 0xffff_ffff);
+        write_le16(&mut eocd, 0);
+        archive
+            .write_all(&eocd)
+            .map_err(|_| "Unable to write ZIP end record".to_string())?;
+    } else {
+        let mut eocd = Vec::with_capacity(22);
+        eocd.extend_from_slice(&EOCD_SIGNATURE);
+        write_le16(&mut eocd, 0);
+        write_le16(&mut eocd, 0);
+        write_le16(&mut eocd, count as u16);
+        write_le16(&mut eocd, count as u16);
+        write_le32(&mut eocd, central_size as u32);
+        write_le32(&mut eocd, central_offset as u32);
+        write_le16(&mut eocd, 0);
+        archive
+            .write_all(&eocd)
+            .map_err(|_| "Unable to write ZIP end record".to_string())?;
+    }
+    archive
+        .flush()
+        .map_err(|_| "Unable to flush archive".to_string())?;
+    if sync {
+        archive
+            .sync_all()
+            .map_err(|_| "Unable to sync archive".to_string())?;
+    }
+    Ok(())
 }
 
 pub fn write_tree_archive(
@@ -1358,6 +1741,7 @@ pub fn write_tree_archive(
         .map_err(|_| "Unable to create backup archive".to_string())?;
     let result = (|| -> Result<ExtractOutcome, String> {
         let mut records = Vec::new();
+        let mut names = NameConflictChecker::default();
         let mut work = (0u64, 0u64);
         for root in roots {
             let path = source_root.join(root);
@@ -1372,6 +1756,7 @@ pub fn write_tree_archive(
                 root,
                 1,
                 &mut records,
+                &mut names,
                 limits,
                 progress,
                 &mut work,
@@ -1389,141 +1774,7 @@ pub fn write_tree_archive(
         )? {
             return Ok(ExtractOutcome::Cancelled);
         }
-        let central_offset = archive
-            .stream_position()
-            .map_err(|_| "Unable to write ZIP".to_string())?;
-        let mut central = Vec::new();
-        for record in &records {
-            let name_bytes = record.name.as_bytes();
-            let need_zip64 = record.size >= 0xffff_ffff || record.local_offset >= 0xffff_ffff;
-            central.extend_from_slice(&CENTRAL_SIGNATURE);
-            write_le16(&mut central, 0x031E);
-            write_le16(&mut central, if need_zip64 { 45 } else { 20 });
-            write_le16(&mut central, UTF8_FLAG);
-            write_le16(&mut central, 0);
-            write_le16(&mut central, 0);
-            write_le16(&mut central, 0);
-            write_le32(&mut central, record.crc);
-            write_le32(
-                &mut central,
-                if record.size >= 0xffff_ffff {
-                    0xffff_ffff
-                } else {
-                    record.size as u32
-                },
-            );
-            write_le32(
-                &mut central,
-                if record.size >= 0xffff_ffff {
-                    0xffff_ffff
-                } else {
-                    record.size as u32
-                },
-            );
-            write_le16(&mut central, name_bytes.len() as u16);
-            let extra_len = if record.size >= 0xffff_ffff && record.local_offset >= 0xffff_ffff {
-                28
-            } else if need_zip64 {
-                20
-            } else {
-                0
-            };
-            write_le16(&mut central, extra_len);
-            write_le16(&mut central, 0);
-            write_le16(&mut central, 0);
-            write_le16(&mut central, 0);
-            write_le32(
-                &mut central,
-                if record.directory {
-                    0o040755 << 16
-                } else {
-                    0o100644 << 16
-                },
-            );
-            write_le32(
-                &mut central,
-                if record.local_offset >= 0xffff_ffff {
-                    0xffff_ffff
-                } else {
-                    record.local_offset as u32
-                },
-            );
-            central.extend_from_slice(name_bytes);
-            if need_zip64 {
-                write_le16(&mut central, 0x0001);
-                write_le16(&mut central, if extra_len == 28 { 24 } else { 16 });
-                if record.size >= 0xffff_ffff {
-                    write_le64(&mut central, record.size);
-                    write_le64(&mut central, record.size);
-                }
-                if record.local_offset >= 0xffff_ffff {
-                    write_le64(&mut central, record.local_offset);
-                }
-            }
-        }
-        archive
-            .write_all(&central)
-            .map_err(|_| "Unable to write ZIP directory".to_string())?;
-        let central_size = central.len() as u64;
-        let count = records.len() as u64;
-        let needs_zip64 =
-            count > 0xffff || central_size > 0xffff_ffff || central_offset > 0xffff_ffff;
-        if needs_zip64 {
-            let zip64_offset = archive
-                .stream_position()
-                .map_err(|_| "Unable to write ZIP".to_string())?;
-            let mut record = Vec::with_capacity(56);
-            record.extend_from_slice(&ZIP64_EOCD_SIGNATURE);
-            write_le64(&mut record, 44);
-            write_le16(&mut record, 45);
-            write_le16(&mut record, 45);
-            write_le32(&mut record, 0);
-            write_le32(&mut record, 0);
-            write_le64(&mut record, count);
-            write_le64(&mut record, count);
-            write_le64(&mut record, central_size);
-            write_le64(&mut record, central_offset);
-            let mut locator = Vec::with_capacity(20);
-            locator.extend_from_slice(&ZIP64_LOCATOR_SIGNATURE);
-            write_le32(&mut locator, 0);
-            write_le64(&mut locator, zip64_offset);
-            write_le32(&mut locator, 1);
-            let mut eocd = Vec::with_capacity(22 + record.len() + locator.len());
-            eocd.extend_from_slice(&record);
-            eocd.extend_from_slice(&locator);
-            eocd.extend_from_slice(&EOCD_SIGNATURE);
-            write_le16(&mut eocd, 0);
-            write_le16(&mut eocd, 0);
-            write_le16(&mut eocd, 0xffff);
-            write_le16(&mut eocd, 0xffff);
-            write_le32(&mut eocd, 0xffff_ffff);
-            write_le32(&mut eocd, 0xffff_ffff);
-            write_le16(&mut eocd, 0);
-            archive
-                .write_all(&eocd)
-                .map_err(|_| "Unable to write ZIP end record".to_string())?;
-        } else {
-            let mut eocd = Vec::with_capacity(22);
-            eocd.extend_from_slice(&EOCD_SIGNATURE);
-            write_le16(&mut eocd, 0);
-            write_le16(&mut eocd, 0);
-            write_le16(&mut eocd, count as u16);
-            write_le16(&mut eocd, count as u16);
-            write_le32(&mut eocd, central_size as u32);
-            write_le32(&mut eocd, central_offset as u32);
-            write_le16(&mut eocd, 0);
-            archive
-                .write_all(&eocd)
-                .map_err(|_| "Unable to write ZIP end record".to_string())?;
-        }
-        archive
-            .flush()
-            .map_err(|_| "Unable to flush backup archive".to_string())?;
-        if sync {
-            archive
-                .sync_all()
-                .map_err(|_| "Unable to sync backup archive".to_string())?;
-        }
+        finish_zip(&mut archive, &records, sync)?;
         Ok(ExtractOutcome::Completed(ExtractSummary {
             entries: records.len() as u64,
             files: records.iter().filter(|record| !record.directory).count() as u64,
@@ -1537,7 +1788,114 @@ pub fn write_tree_archive(
     result
 }
 
-use std::os::unix::fs::OpenOptionsExt;
+pub fn write_files_archive(
+    destination: &Path,
+    files: &[(String, PathBuf)],
+    sync: bool,
+    compress: bool,
+    limits: &ZipLimits,
+    progress: &mut dyn FnMut(&str, usize, usize) -> Result<bool, String>,
+) -> Result<ExtractOutcome, String> {
+    if files.is_empty() || files.len() > limits.max_entries {
+        return Err("ZIP has an invalid entry count".to_string());
+    }
+    let mut names = NameConflictChecker::default();
+    let mut declared_total = 0u64;
+    for (name, path) in files {
+        let (_, clean, directory) = checked_name(name.as_bytes(), limits)?;
+        if directory || clean != *name {
+            return Err("File entry names must be relative file paths".to_string());
+        }
+        names.add(name, false)?;
+        let metadata =
+            fs::symlink_metadata(path).map_err(|_| "Unable to read source file".to_string())?;
+        if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
+            return Err("Source is not a regular file".to_string());
+        }
+        let size = metadata.len();
+        if size > limits.max_file_bytes {
+            return Err("Source file exceeds the size limit".to_string());
+        }
+        declared_total = declared_total
+            .checked_add(size)
+            .ok_or_else(|| "Archive expands beyond the size limit".to_string())?;
+        if declared_total > limits.max_total_bytes {
+            return Err("Archive expands beyond the size limit".to_string());
+        }
+    }
+    if let Some(parent) = destination.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)
+                .map_err(|_| "Unable to create archive folder".to_string())?;
+        }
+    }
+    let method: u16 = if compress && deflate_write_available() {
+        8
+    } else {
+        0
+    };
+    let mut archive = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(destination)
+        .map_err(|_| "Unable to create archive".to_string())?;
+    let result = (|| -> Result<ExtractOutcome, String> {
+        let mut records = Vec::with_capacity(files.len());
+        let mut total_bytes = 0u64;
+        let count = files.len();
+        for (index, (name, path)) in files.iter().enumerate() {
+            if !progress(&format!("Archiving {name}"), index, count)? {
+                return Ok(ExtractOutcome::Cancelled);
+            }
+            let size = fs::symlink_metadata(path)
+                .map_err(|_| "Unable to read source file".to_string())?
+                .len();
+            let offset = write_local_header(&mut archive, name, false, size, method)?;
+            let Some((compressed, crc)) = write_file_payload(
+                &mut archive,
+                path,
+                offset,
+                name,
+                method,
+                size,
+                &format!("Archiving {name}"),
+                index,
+                count,
+                progress,
+            )?
+            else {
+                return Ok(ExtractOutcome::Cancelled);
+            };
+            total_bytes = total_bytes
+                .checked_add(size)
+                .ok_or_else(|| "Archive expands beyond size limit".to_string())?;
+            if total_bytes > limits.max_total_bytes {
+                return Err("Archive expands beyond size limit".to_string());
+            }
+            records.push(CentralRecord {
+                name: name.clone(),
+                directory: false,
+                method,
+                crc,
+                size,
+                compressed,
+                local_offset: offset,
+            });
+        }
+        finish_zip(&mut archive, &records, sync)?;
+        Ok(ExtractOutcome::Completed(ExtractSummary {
+            entries: count as u64,
+            files: count as u64,
+            bytes: total_bytes,
+        }))
+    })();
+    if !matches!(result, Ok(ExtractOutcome::Completed(_))) {
+        drop(archive);
+        let _ = fs::remove_file(destination);
+    }
+    result
+}
 
 type ArchiveProgressFn = unsafe extern "C" fn(*const c_char, c_int, c_int, *mut c_void) -> c_int;
 
@@ -1814,6 +2172,77 @@ pub unsafe extern "C" fn tml_archive_write_tree(
         Path::new(destination),
         &names,
         sync != 0,
+        &limits,
+        &mut progress,
+    ) {
+        Ok(ExtractOutcome::Completed(summary)) => {
+            let mut out = vec![0u8];
+            write_le64(&mut out, summary.entries);
+            write_le64(&mut out, summary.files);
+            write_le64(&mut out, summary.bytes);
+            response_bytes(out, out_len)
+        }
+        Ok(ExtractOutcome::Cancelled) => response_bytes(vec![1u8], out_len),
+        Err(error) => response_bytes(response_error(&error), out_len),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn tml_archive_write_files(
+    destination: *const c_char,
+    paths: *const *const c_char,
+    names: *const *const c_char,
+    count: u32,
+    sync: c_int,
+    compress: c_int,
+    max_total: u64,
+    max_entries: u32,
+    max_name: u32,
+    max_depth: u32,
+    progress_cb: Option<ArchiveProgressFn>,
+    userdata: *mut c_void,
+    out_len: *mut u32,
+) -> *mut u8 {
+    let Some(destination) = cstr(destination) else {
+        return response_bytes(response_error("Invalid archive destination"), out_len);
+    };
+    if paths.is_null()
+        || names.is_null()
+        || count == 0
+        || count > 4096
+        || count as u64 > max_entries as u64
+    {
+        return response_bytes(response_error("Invalid file list for archive"), out_len);
+    }
+    let mut files = Vec::with_capacity(count as usize);
+    for index in 0..count as usize {
+        let Some(path) = cstr(*paths.add(index)) else {
+            return response_bytes(response_error("Invalid source file path"), out_len);
+        };
+        let Some(name) = cstr(*names.add(index)) else {
+            return response_bytes(response_error("Invalid entry name"), out_len);
+        };
+        if path.is_empty() || name.is_empty() {
+            return response_bytes(response_error("Invalid source file or entry name"), out_len);
+        }
+        files.push((name.to_string(), PathBuf::from(path)));
+    }
+    let limits = ZipLimits {
+        max_total_bytes: max_total,
+        max_file_bytes: max_total,
+        max_entries: max_entries as usize,
+        max_name_bytes: max_name as usize,
+        max_depth: max_depth as usize,
+        ..ZipLimits::default()
+    };
+    let mut progress = |stage: &str, current: usize, total: usize| {
+        run_progress(progress_cb, userdata, stage, current, total)
+    };
+    match write_files_archive(
+        Path::new(destination),
+        &files,
+        sync != 0,
+        compress != 0,
         &limits,
         &mut progress,
     ) {
@@ -2167,6 +2596,131 @@ mod tests {
         )
         .is_err());
         assert!(!bad_output.join("Players/a.plr").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn writes_deflated_and_stored_file_lists_and_rejects_bad_inputs_before_creating() {
+        let root = temp_dir("write-files");
+        let src_a = root.join("a.tsv");
+        let src_b = root.join("b.bin");
+        let src_empty = root.join("empty.jsonl");
+        fs::write(&src_a, "hello\tworld\n".repeat(500)).unwrap();
+        fs::write(
+            &src_b,
+            (0..4096).map(|i| (i % 251) as u8).collect::<Vec<_>>(),
+        )
+        .unwrap();
+        fs::write(&src_empty, b"").unwrap();
+        let archive = root.join("out.zip");
+        let limits = ZipLimits {
+            max_file_bytes: 16 * 1024 * 1024,
+            ..ZipLimits::default()
+        };
+        let files = vec![
+            ("dictionaries/terms.tsv".to_string(), src_a.clone()),
+            ("manifest.json".to_string(), src_b.clone()),
+            (
+                "corrections/translations.jsonl".to_string(),
+                src_empty.clone(),
+            ),
+        ];
+        let mut progress = |_: &str, _: usize, _: usize| Ok(true);
+        let outcome =
+            write_files_archive(&archive, &files, true, true, &limits, &mut progress).unwrap();
+        assert!(matches!(outcome, ExtractOutcome::Completed(_)));
+        let listed = list_entries(&archive, &limits).unwrap();
+        assert_eq!(listed.len(), 3);
+        if deflate_write_available() {
+            assert!(listed.iter().all(|e| e.method == 8));
+        } else {
+            assert!(listed.iter().all(|e| e.method == 0));
+        }
+        let read = read_entries(
+            &archive,
+            &[
+                "dictionaries/terms.tsv".into(),
+                "manifest.json".into(),
+                "corrections/translations.jsonl".into(),
+            ],
+            1024 * 1024,
+            16 * 1024 * 1024,
+            16 * 1024 * 1024,
+            16 * 1024 * 1024,
+        )
+        .unwrap();
+        assert_eq!(
+            read[0].as_deref(),
+            Some("hello\tworld\n".repeat(500).as_bytes())
+        );
+        assert_eq!(read[2].as_deref(), Some(&b""[..]));
+        let extract_out = root.join("extracted");
+        assert!(matches!(
+            extract_archive(
+                &archive,
+                Some(&extract_out),
+                None,
+                false,
+                false,
+                &limits,
+                &mut progress
+            )
+            .unwrap(),
+            ExtractOutcome::Completed(_)
+        ));
+        assert_eq!(
+            fs::read(extract_out.join("dictionaries/terms.tsv")).unwrap(),
+            b"hello\tworld\n".repeat(500)
+        );
+
+        for bad_files in [
+            vec![
+                ("a.txt".to_string(), src_a.clone()),
+                ("A.TXT".to_string(), src_a.clone()),
+            ],
+            vec![("../bad.txt".to_string(), src_a.clone())],
+            vec![
+                ("ok".to_string(), src_a.clone()),
+                ("ok/bad".to_string(), src_a.clone()),
+            ],
+            vec![("empty_dir".to_string(), root.clone())],
+        ] {
+            let bad_out = root.join("bad-out.zip");
+            assert!(
+                write_files_archive(&bad_out, &bad_files, false, true, &limits, &mut progress)
+                    .is_err()
+            );
+            assert!(!bad_out.exists());
+        }
+        if deflate_write_available() {
+            let mut cancel = |_: &str, _: usize, _: usize| Ok(false);
+            assert!(matches!(
+                write_files_archive(
+                    &archive.with_extension("cancel.zip"),
+                    &files,
+                    false,
+                    true,
+                    &limits,
+                    &mut cancel
+                )
+                .unwrap(),
+                ExtractOutcome::Cancelled
+            ));
+            assert!(!archive.with_extension("cancel.zip").exists());
+        }
+        let links_root = root.join("links");
+        fs::create_dir_all(&links_root).unwrap();
+        std::os::unix::fs::symlink(&src_a, links_root.join("link.tsv")).unwrap();
+        assert!(write_files_archive(
+            &root.join("link-out.zip"),
+            &[("link.tsv".to_string(), links_root.join("link.tsv"))],
+            false,
+            true,
+            &limits,
+            &mut progress
+        )
+        .is_err());
+        assert!(!root.join("link-out.zip").exists());
         fs::remove_dir_all(root).unwrap();
     }
 

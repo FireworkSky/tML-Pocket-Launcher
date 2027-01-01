@@ -18,7 +18,7 @@ class SteamGameLibraryTest {
     private val tml get() = File(apps, "common/tModLoader")
     private val terraria get() = File(apps, "common/Terraria")
     private val manifest get() = File(apps, "appmanifest_1281930.acf")
-    private val installer get() = GamePackageInstaller(packages, PackageZipReader.NATIVE, SteamGameLibrary(temporary.root))
+    private val installer get() = GamePackageInstaller(packages, SteamGameLibrary(temporary.root))
 
     private fun writeManifest(root: File, app: Int, depot: Int, flags: Int) {
         val size = root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
@@ -81,7 +81,7 @@ class SteamGameLibraryTest {
         assertNull(game.legacySteamTransaction)
         assertEquals("2026.10.3.1", game.version)
         assertFalse(File(packages, "games").exists())
-        assertNull(GamePackageInstaller(packages, PackageZipReader.NATIVE).installation())
+        assertNull(GamePackageInstaller(packages).installation())
     }
 
     @Test fun launcherReleaseNeedsOnlyTheFinishedTerrariaDownloadAfterSteamExits() {

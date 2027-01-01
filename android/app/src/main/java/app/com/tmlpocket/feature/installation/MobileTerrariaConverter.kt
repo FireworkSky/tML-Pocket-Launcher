@@ -31,6 +31,17 @@ internal object MobileTerrariaConverter {
         outSize: IntArray,
     ): IntArray?
 
+    external fun decodeImageNative(
+        path: String?,
+        bytes: ByteArray?,
+        maxWidth: Int,
+        maxHeight: Int,
+        maxPixels: Int,
+        maxBytes: Int,
+        downsample: Boolean,
+        outSize: IntArray,
+    ): IntArray?
+
     external fun writeXnbRgbaNative(path: String, width: Int, height: Int, argb: IntArray)
 
     external fun verifyTextureIndexNative(workspace: String, index: String, pack: String)

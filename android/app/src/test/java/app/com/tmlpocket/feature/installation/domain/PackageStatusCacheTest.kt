@@ -15,7 +15,7 @@ import org.junit.rules.TemporaryFolder
 
 class PackageStatusCacheTest {
     @get:Rule val temp = TemporaryFolder()
-    private val installer by lazy { GamePackageInstaller(temp.root, PackageZipReader.NATIVE) }
+    private val installer by lazy { GamePackageInstaller(temp.root) }
     private val state get() = File(temp.root, "installed-packages.json")
     private val tml get() = File(temp.root, "games/tmodloader")
     private val steam get() = File(temp.root, "games/terraria-steam")

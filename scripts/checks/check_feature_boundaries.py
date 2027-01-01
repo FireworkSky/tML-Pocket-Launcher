@@ -11,6 +11,7 @@ BRIDGE_ENTRIES = (
     "convertNative",
     "loadSpriteNative",
     "decodeRawImageNative",
+    "decodeImageNative",
     "writeXnbRgbaNative",
     "verifyTextureIndexNative",
     "extractZipEntryNative",

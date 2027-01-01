@@ -10,20 +10,12 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.junit.runners.Parameterized
 
-@RunWith(Parameterized::class)
-internal class GamePackageInstallerTest(private val reader: PackageZipReader) {
-    companion object {
-        @JvmStatic
-        @Parameterized.Parameters(name = "{0}")
-        fun readers() = PackageZipReader.entries.toList()
-    }
+internal class GamePackageInstallerTest {
 
     @get:Rule val temporary = TemporaryFolder()
     private val root get() = temporary.root
-    private val installer get() = GamePackageInstaller(root, reader)
+    private val installer get() = GamePackageInstaller(root)
     private val journal get() = File(root, ".package-install-transaction.json")
     private val games get() = File(root, "games")
     private val installedImage get() = File(games, "terraria-gog/Content/Images/Player.xnb")

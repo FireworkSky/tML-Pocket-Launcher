@@ -93,6 +93,30 @@ class LauncherApplication : Application() {
                 return ArchiveZipSummary(summary.entries, summary.files, summary.bytes)
             }
 
+            override fun writeFiles(
+                destination: File,
+                files: List<Pair<String, File>>,
+                sync: Boolean,
+                compress: Boolean,
+                limits: ArchiveZipLimits,
+                cancelled: () -> Boolean,
+                progress: (String, Int, Int) -> Unit,
+            ): ArchiveZipSummary {
+                val summary = NativeArchive.writeFiles(
+                    destination,
+                    files,
+                    sync,
+                    compress,
+                    limits.maxTotalBytes,
+                    limits.maxEntries,
+                    limits.maxNameBytes,
+                    limits.maxDepth,
+                    cancelled,
+                ) { stage, current, total -> progress(stage, current, total) }
+                    ?: throw IOException("The archive writer is unavailable.")
+                return ArchiveZipSummary(summary.entries, summary.files, summary.bytes)
+            }
+
             override fun writeTree(
                 sourceRoot: File,
                 destination: File,

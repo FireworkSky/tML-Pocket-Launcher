@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.com.tmlpocket.R
+import app.com.tmlpocket.feature.installation.conversion.ConversionNative
 import app.com.tmlpocket.feature.mods.TexturePackListing
 import app.com.tmlpocket.feature.releases.ReleaseOrder
 import kotlinx.coroutines.CancellationException
@@ -460,6 +461,17 @@ internal class RustLibraryState(
 
     private suspend fun decodeAndUploadBytes(thumbId: Long, bytes: ByteArray, maxDim: Int): Boolean {
         if (thumbId in uploadedThumbs) return true
+        val nativePixels = withContext(Dispatchers.IO) {
+            ConversionNative.decodeImage(
+                bytes = bytes, maxWidth = maxDim, maxHeight = maxDim, maxPixels = 8_388_608,
+                maxBytes = 16 * 1024 * 1024, downsample = true,
+            )
+        }
+        if (nativePixels != null) {
+            uploadedThumbs.add(thumbId)
+            uploadThumb(thumbId, nativePixels.width, nativePixels.height, nativePixels.argb)
+            return true
+        }
         val decoded = withContext(Dispatchers.Default) {
             runCatching {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

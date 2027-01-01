@@ -54,6 +54,7 @@ internal class RustSaveState(
     var containerNames by mutableStateOf<List<String>>(emptyList())
         private set
     private var mapFolder: File? = null
+    private var cachedBaseIcons: List<Long>? = null
 
     fun visit(page: String, ui: LauncherUi) {
         val instance = ui.state.libraryString("activeInstance")
@@ -208,6 +209,11 @@ internal class RustSaveState(
             val id = 0x5350000000000000L or (RustLibraryState.thumbHash("save:cached:$path") and 0x0000ffffffffffffL)
             return uploadPixels(id) {
                 if (path.endsWith(".rawimg", true)) return@uploadPixels textures.rawImage(File(path))
+                val source = File(path)
+                ConversionNative.decodeImage(
+                    file = source, maxWidth = 1024, maxHeight = 2048, maxPixels = 2_097_152,
+                    maxBytes = 16 * 1024 * 1024, downsample = false,
+                )?.let { return@uploadPixels it }
                 val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(path, options)
                 if (options.outWidth !in 1..1024 || options.outHeight !in 1..2048) return@uploadPixels null
@@ -237,7 +243,9 @@ internal class RustSaveState(
             }.also { ids[path] = it }
         }
         if (response.has("entries")) {
-            val icons = listOf(R.drawable.player_island, R.drawable.player_bag, R.drawable.player_star_off,
+            // Static vector drawables never change within this session; upload them once.
+            val cachedIcons = cachedBaseIcons
+            val icons = cachedIcons ?: listOf(R.drawable.player_island, R.drawable.player_bag, R.drawable.player_star_off,
                 R.drawable.player_star_on, R.drawable.player_rename, R.drawable.player_delete, R.drawable.world_map).map { res ->
                 uploadBitmap(RustLibraryState.thumbHash("save:res:$res")) {
                     val drawable = ContextCompat.getDrawable(context, res)!!.mutate()
@@ -247,7 +255,7 @@ internal class RustSaveState(
                     drawable.draw(Canvas(bitmap))
                     bitmap
                 }
-            }
+            }.also { if (it.none { id -> id == 0L }) cachedBaseIcons = it }
             val shared = icons + listOf("Heart", "Mana", "Item_87", "Item_346", "Item_4131", "Item_3813").map { sprite(it) }
             if (current != revision) return
             art = shared

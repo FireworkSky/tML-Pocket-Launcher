@@ -1,11 +1,12 @@
 package app.com.tmlpocket.feature.patches
 
+import app.com.tmlpocket.feature.installation.domain.ArchiveZip
+import app.com.tmlpocket.feature.installation.domain.ArchiveZipLimits
 import app.com.tmlpocket.feature.mods.ModRepository
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.security.MessageDigest
-import java.util.zip.ZipFile
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -87,30 +88,32 @@ internal class CodePatchStore(private val directory: File) {
         } finally { stage.deleteRecursively() }
     }
 
-    private fun unpack(file: File, stage: File): JSONObject = ZipFile(file).use { zip ->
-        var bytes = 0L
-        require(zip.size() in 1..128)
-        val seen = mutableSetOf<String>()
-        for (entry in zip.entries()) {
-            val name = entry.name.removeSuffix("/")
-            require(validPath(name) && seen.add(name.lowercase())) { "Invalid or duplicate patch path" }
-            if (entry.isDirectory) continue
-            val dest = File(stage, name)
-            dest.parentFile!!.mkdirs()
-            zip.getInputStream(entry).use { src -> dest.outputStream().use { out ->
-                val buf = ByteArray(16384)
-                while (true) {
-                    val n = src.read(buf)
-                    if (n < 0) break
-                    bytes += n
-                    require(bytes <= MAX_BYTES) { "Patch exceeds unpacked size limit" }
-                    out.write(buf, 0, n)
-                }
-            } }
+    private fun unpack(file: File, stage: File): JSONObject {
+        val limits = ArchiveZipLimits(
+            maxArchiveBytes = MAX_BYTES,
+            maxTotalBytes = MAX_BYTES,
+            maxFileBytes = MAX_BYTES,
+            maxEntries = 128,
+            maxNameBytes = 1024,
+            maxDepth = 16,
+        )
+        try {
+            val entries = ArchiveZip.list(file, limits)
+            require(entries.size in 1..128) { "Invalid patch entry count" }
+            val seen = mutableSetOf<String>()
+            for (entry in entries) {
+                val name = entry.name
+                require(validPath(name) && seen.add(name.lowercase())) { "Invalid or duplicate patch path" }
+            }
+            val manifestInfo = entries.firstOrNull { !it.directory && it.name == "manifest.json" }
+            require(manifestInfo != null && manifestInfo.size in 1..65536) { "Invalid patch manifest" }
+            ArchiveZip.extract(file, stage, limits = limits)
+        } catch (failure: java.io.IOException) {
+            throw IllegalArgumentException(failure.message ?: "Invalid patch archive", failure)
         }
         val manifest = File(stage, "manifest.json")
-        require(manifest.isFile && manifest.length() <= 65536)
-        JSONObject(manifest.readText())
+        require(manifest.isFile && manifest.length() in 1..65536)
+        return JSONObject(manifest.readText())
     }
 
     fun list(): List<JSONObject> = packages.listFiles().orEmpty().filter { it.extension == "json" }.sortedBy { it.name }.flatMap {

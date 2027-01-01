@@ -41,6 +41,7 @@ class NativeArchivePipelineInstrumentedTest {
         var reads = 0
         var extracts = 0
         var writes = 0
+        var fileWrites = 0
 
         override fun list(archive: File, limits: ArchiveZipLimits, cancelled: () -> Boolean) =
             delegate.list(archive, limits, cancelled).also { lists++ }
@@ -57,6 +58,11 @@ class NativeArchivePipelineInstrumentedTest {
             sourceRoot: File, destination: File, roots: List<String>, sync: Boolean,
             limits: ArchiveZipLimits, cancelled: () -> Boolean, progress: (String, Int, Int) -> Unit,
         ) = delegate.writeTree(sourceRoot, destination, roots, sync, limits, cancelled, progress).also { writes++ }
+
+        override fun writeFiles(
+            destination: File, files: List<Pair<String, File>>, sync: Boolean, compress: Boolean,
+            limits: ArchiveZipLimits, cancelled: () -> Boolean, progress: (String, Int, Int) -> Unit,
+        ) = delegate.writeFiles(destination, files, sync, compress, limits, cancelled, progress).also { fileWrites++ }
     }
 
     @Before fun setUp() {
@@ -447,7 +453,7 @@ class NativeArchivePipelineInstrumentedTest {
 
     @Test fun packageReaderImportsValidZipAndRollsBackCorruptionTraversalAndCancellation() {
         val filesDir = File(root, "pkg-files").apply { mkdirs() }
-        val installer = GamePackageInstaller(filesDir, PackageZipReader.NATIVE)
+        val installer = GamePackageInstaller(filesDir)
         val good = writeFile("gog-good.zip", javaZip(
             "Content/Images/Player.xnb" to "genuine-image".toByteArray(),
             "Content/Images/" to byteArrayOf(),
@@ -807,6 +813,15 @@ class NativeArchivePipelineInstrumentedTest {
         val exported = File(root, "translation-export.zip")
         store.export(pack, File(pack.directory, "corrections/translations.jsonl"), exported)
         assertTrue(exported.isFile)
+        assertTrue("Translation export must use native writeFiles", counting.fileWrites >= 1)
+        // Independent standard java.util.zip reader must read native deflate entries with valid CRC.
+        java.util.zip.ZipFile(exported).use { stdZip ->
+            assertTrue(stdZip.size() >= 8)
+            val e = stdZip.getEntry("manifest.json")
+            assertNotNull(e)
+            val text = stdZip.getInputStream(e).bufferedReader().use { it.readText() }
+            assertTrue(JSONObject(text).getString("targetLanguage") == "es")
+        }
         assertEquals(pack.fingerprint, TranslationExtensionStore(File(root, "translation-store-2"), pins).prepare(exported.inputStream()).fingerprint)
 
         val baselineExtracts = counting.extracts

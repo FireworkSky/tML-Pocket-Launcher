@@ -10,8 +10,6 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.security.MessageDigest
 import java.util.Locale
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -94,6 +92,7 @@ internal class TranslationExtensionStore(
         ensureRoot()
         cleanupTransient()
         val temp = File(root, "export.zip")
+        val manifestStage = File(root, "export-manifest.json")
         val check = File(root, "export-check")
         require(!output.canonicalFile.toPath().startsWith(pack.directory.canonicalFile.toPath())) {
             "Cannot export over an immutable translation candidate"
@@ -110,26 +109,45 @@ internal class TranslationExtensionStore(
                 hashes[path] = digest(if (path == correctionPath) corrections else File(current.directory, path), checkCancelled)
             }
             val manifest = JSONObject(current.manifest.toString()).put("sha256", JSONObject(hashes))
-            ZipOutputStream(temp.outputStream().buffered()).use { zip ->
-                for (path in hashes.keys.sorted()) {
-                    checkCancelled()
-                    val entry = ZipEntry(path).apply { time = 0L }
-                    zip.putNextEntry(entry)
-                    val source = if (path == correctionPath) corrections else File(current.directory, path)
-                    source.inputStream().use { copy(it, zip, if (path == correctionPath) CORRECTIONS_LIMIT else LIMIT, checkCancelled) }
-                    zip.closeEntry()
+            val filesToWrite = mutableListOf<Pair<String, File>>()
+            for (path in hashes.keys.sorted()) {
+                checkCancelled()
+                val source = if (path == correctionPath) corrections else File(current.directory, path)
+                require(Files.isRegularFile(source.toPath(), NOFOLLOW_LINKS))
+                require(source.length() in 0..minOf(LIMIT, payloadLimit(path))) {
+                    "Translation package file exceeds its size limit"
                 }
-                val entry = ZipEntry(MANIFEST).apply { time = 0L }
-                zip.putNextEntry(entry)
-                zip.write(manifest.toString().toByteArray())
-                zip.closeEntry()
+                filesToWrite.add(path to source)
             }
+            val manifestBytes = manifest.toString().toByteArray(Charsets.UTF_8)
+            require(manifestBytes.size in 1..METADATA_LIMIT) { "Translation manifest exceeds its size limit" }
+            manifestStage.writeBytes(manifestBytes)
+            filesToWrite.add(MANIFEST to manifestStage)
+            ArchiveZip.writeFiles(
+                destination = temp,
+                files = filesToWrite,
+                sync = false,
+                compress = true,
+                limits = ArchiveZipLimits(
+                    maxArchiveBytes = LIMIT,
+                    maxTotalBytes = LIMIT,
+                    maxFileBytes = LIMIT,
+                    maxEntries = MAX_ENTRIES,
+                    maxNameBytes = 1024,
+                    maxDepth = 64,
+                ),
+                cancelled = {
+                    checkCancelled()
+                    false
+                },
+            )
             extract(temp, check, checkCancelled)
             validatePackage(check, hashes(check, checkCancelled))
             output.parentFile?.let { check(it.mkdirs() || it.isDirectory) }
             temp.inputStream().use { source -> output.outputStream().use { target -> copy(source, target, LIMIT, checkCancelled) } }
         } finally {
             temp.delete()
+            manifestStage.delete()
             check.deleteRecursively()
         }
     }
@@ -197,7 +215,9 @@ internal class TranslationExtensionStore(
         require(Files.isDirectory(directory.toPath(), NOFOLLOW_LINKS))
         require(MANIFEST in payload) { "Missing translation manifest" }
         val actual = payload - MANIFEST
-        val manifest = JSONObject(File(directory, MANIFEST).useUtf8 { it.readText() })
+        val manifestFile = File(directory, MANIFEST)
+        require(manifestFile.length() in 1..METADATA_LIMIT)
+        val manifest = JSONObject(manifestFile.useUtf8(METADATA_LIMIT) { it.readText() })
         require(manifest.getString("type") == "tml-offline-translation")
         require(manifest.get("formatVersion") == 3) { "Unsupported translation package format" }
         require(manifest.getString("sourceLanguage") == "en")
@@ -524,7 +544,10 @@ internal class TranslationExtensionStore(
             value.length in 1..20 && value.first() != '0' && value.all { it in '0'..'9' } && value.toULongOrNull() != null
 
         // A fresh decoder reports malformed input instead of silently replacing bytes in verified data.
-        private fun <T> File.useUtf8(read: (BufferedReader) -> T): T = try {
+        private fun <T> File.useUtf8(maxBytes: Long = TABLE_LIMIT, read: (BufferedReader) -> T): T = try {
+            require(Files.isRegularFile(toPath(), NOFOLLOW_LINKS) && length() in 0..maxBytes) {
+                "Translation package file exceeds its size limit"
+            }
             InputStreamReader(inputStream(), Charsets.UTF_8.newDecoder()).buffered().use(read)
         } catch (failure: CharacterCodingException) {
             throw IllegalArgumentException("Invalid UTF-8 in translation package", failure)
@@ -533,7 +556,7 @@ internal class TranslationExtensionStore(
         private fun File.readRuleTable(
             maxRows: Int = 8192,
             accept: (String, String) -> Unit = { _, _ -> },
-        ): Int = useUtf8 { reader ->
+        ): Int = useUtf8(TABLE_LIMIT) { reader ->
             val keys = mutableSetOf<String>()
             for (row in reader.lineSequence()) {
                 val fields = row.split('\t', limit = 3)

@@ -40,6 +40,20 @@ uint8_t* tml_archive_extract(
     int (*progress_cb)(const char*, int, int, void*),
     void* userdata,
     uint32_t* out_len);
+uint8_t* tml_archive_write_files(
+    const char* destination,
+    const char* const* paths,
+    const char* const* names,
+    uint32_t count,
+    int32_t sync,
+    int32_t compress,
+    uint64_t max_total,
+    uint32_t max_entries,
+    uint32_t max_name,
+    uint32_t max_depth,
+    int (*progress_cb)(const char*, int, int, void*),
+    void* userdata,
+    uint32_t* out_len);
 uint8_t* tml_archive_write_tree(
     const char* source_root,
     const char* destination,
@@ -88,7 +102,7 @@ bool make_strings(JNIEnv* env, jobjectArray array, std::vector<std::string>& sto
     std::vector<const char*>& pointers) {
     if (array == nullptr) return false;
     const jsize count = env->GetArrayLength(array);
-    if (count < 0 || count > 64) return false;
+    if (count < 0 || count > 4096) return false;
     storage.reserve(static_cast<size_t>(count));
     for (jsize i = 0; i < count; ++i) {
         auto value = static_cast<jstring>(env->GetObjectArrayElement(array, i));
@@ -144,6 +158,7 @@ Java_app_com_tmlpocket_core_platform_NativeArchive_nativeZipReadEntries(
     if (path_utf8.empty()) return nullptr;
     std::vector<std::string> storage;
     std::vector<const char*> pointers;
+    if (env->GetArrayLength(names) > 64) return nullptr;
     if (!make_strings(env, names, storage, pointers)) return nullptr;
     uint32_t len = 0;
     uint8_t* data = tml_archive_read_entries(
@@ -224,6 +239,45 @@ Java_app_com_tmlpocket_core_platform_NativeArchive_nativeZipWriteTree(
         pointers.data(),
         static_cast<uint32_t>(pointers.size()),
         sync == JNI_TRUE ? 1 : 0,
+        static_cast<uint64_t>(max_total),
+        static_cast<uint32_t>(max_entries),
+        static_cast<uint32_t>(max_name),
+        static_cast<uint32_t>(max_depth),
+        callback,
+        callback != nullptr ? &ctx : nullptr,
+        &len);
+    return result_array(env, data, len);
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_app_com_tmlpocket_core_platform_NativeArchive_nativeZipWriteFiles(
+    JNIEnv* env, jclass, jstring destination, jobjectArray paths, jobjectArray names,
+    jboolean sync, jboolean compress, jlong max_total, jint max_entries, jint max_name,
+    jint max_depth, jobject progress) {
+    if (destination == nullptr || paths == nullptr || names == nullptr) return nullptr;
+    const jsize path_count = env->GetArrayLength(paths);
+    if (path_count <= 0 || path_count > 4096 || env->GetArrayLength(names) != path_count) {
+        return nullptr;
+    }
+    const std::string destination_utf8 = mobile_launcher::jni::jstring_to_utf8(env, destination);
+    if (destination_utf8.empty()) return nullptr;
+    std::vector<std::string> path_storage;
+    std::vector<const char*> path_pointers;
+    std::vector<std::string> name_storage;
+    std::vector<const char*> name_pointers;
+    if (!make_strings(env, paths, path_storage, path_pointers)) return nullptr;
+    if (!make_strings(env, names, name_storage, name_pointers)) return nullptr;
+    ProgressCtx ctx{};
+    set_progress(env, progress, ctx, ctx.update);
+    auto callback = progress != nullptr && ctx.update != nullptr ? progress_cb : nullptr;
+    uint32_t len = 0;
+    uint8_t* data = tml_archive_write_files(
+        destination_utf8.c_str(),
+        path_pointers.data(),
+        name_pointers.data(),
+        static_cast<uint32_t>(path_count),
+        sync == JNI_TRUE ? 1 : 0,
+        compress == JNI_TRUE ? 1 : 0,
         static_cast<uint64_t>(max_total),
         static_cast<uint32_t>(max_entries),
         static_cast<uint32_t>(max_name),
