@@ -10,7 +10,6 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.os.Debug
 import android.os.Handler
 import android.os.Looper
 import android.os.PerformanceHintManager
@@ -20,8 +19,6 @@ import android.util.Log
 import android.view.KeyEvent
 import app.com.tmlpocket.feature.game.DiscordPresence
 import app.com.tmlpocket.feature.game.GameHostActivity
-import java.io.BufferedReader
-import java.io.FileReader
 import java.lang.ref.WeakReference
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -107,7 +104,6 @@ object AndroidBridge {
     const val THERMAL_PRESSURE_NORMAL = 0
     const val THERMAL_PRESSURE_WARM = 1
     const val THERMAL_PRESSURE_THROTTLING = 2
-    private const val MEMORY_SAMPLE_INTERVAL_MS = 3_000L
     private const val EVENT_LIFECYCLE = 0
     private const val EVENT_TEXT = 1
     private const val EVENT_KEY = 2
@@ -120,17 +116,11 @@ object AndroidBridge {
     private const val EVENT_IME_VISIBILITY = 10
     private const val EVENT_KEYBOARD_REQUEST = 11
 
-    @Volatile private var frameRate = 0
-    @Volatile private var sampledAt = 0L
-    @Volatile private var processPssKiB = 0
-    @Volatile private var memorySamplePending = false
-    private var nextMemorySampleAt = 0L
-    private val memoryWorker = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "tml-memory-sampler").apply {
-            isDaemon = true
-            priority = Thread.MIN_PRIORITY
+    @Volatile private var cachedDisplaySize = 0L
+    @Volatile private var cachedDisplaySizeAtMs = 0L
+    private val displayLayoutListener = android.view.View.OnLayoutChangeListener {
+            _, _, _, _, _, _, _, _, _ -> invalidateDisplaySizeCache()
         }
-    }
 
     @JvmStatic fun startDedicatedServer(arguments: String): Int {
         val activity = activityReference?.get() ?: return -1
@@ -140,73 +130,11 @@ object AndroidBridge {
     @JvmStatic fun pickInventoryPng(buffer: ByteArray): Int =
         (currentActivity() as? GameHostActivity)?.pickInventoryPng(buffer) ?: -1
 
-    @JvmStatic fun reportFrameRate(fps: Int): Int {
-        frameRate = fps
-        sampledAt = SystemClock.elapsedRealtime()
-        return 0
-    }
-
     @JvmStatic external fun isInventoryOpen(): Boolean
 
-    private fun readProcessRssKiB(): Int {
-        // Read VmRSS from /proc/self/status instead of Debug.getMemoryInfo (/proc/self/smaps)
-        // to avoid periodic kernel mmap_lock stalls on modded tML's large VMA table.
-        return try {
-            BufferedReader(FileReader("/proc/self/status"), 1024).use { reader ->
-                while (true) {
-                    val line = reader.readLine() ?: break
-                    if (line.startsWith("VmRSS:")) {
-                        var index = 6
-                        val length = line.length
-                        while (index < length && line[index] <= ' ') index++
-                        var value = 0
-                        var foundDigit = false
-                        while (index < length) {
-                            val ch = line[index]
-                            if (ch in '0'..'9') {
-                                value = value * 10 + (ch - '0')
-                                foundDigit = true
-                                index++
-                            } else {
-                                break
-                            }
-                        }
-                        return if (foundDigit) value else 0
-                    }
-                }
-            }
-            0
-        } catch (_: Throwable) {
-            0
-        }
-    }
-
-    @JvmStatic
-    @Synchronized
-    fun recentProcessPssKiB(): Int {
-        val now = SystemClock.elapsedRealtime()
-        if (now >= nextMemorySampleAt && !memorySamplePending) {
-            nextMemorySampleAt = now + MEMORY_SAMPLE_INTERVAL_MS
-            memorySamplePending = true
-            memoryWorker.execute {
-                try {
-                    val rssKiB = readProcessRssKiB()
-                    if (rssKiB > 0) {
-                        processPssKiB = rssKiB
-                    } else {
-                        val memory = Debug.MemoryInfo()
-                        Debug.getMemoryInfo(memory)
-                        processPssKiB = memory.totalPss
-                    }
-                } catch (error: RuntimeException) {
-                    processPssKiB = 0
-                    android.util.Log.w(STATUS_TAG, "Could not sample game process memory", error)
-                } finally {
-                    memorySamplePending = false
-                }
-            }
-        }
-        return processPssKiB
+    internal fun invalidateDisplaySizeCache() {
+        cachedDisplaySize = 0L
+        cachedDisplaySizeAtMs = 0L
     }
 
     @Volatile private var activityReference: WeakReference<Activity>? = null
@@ -242,6 +170,8 @@ object AndroidBridge {
     private var thermalPollingActive = false
     private var lastThermalPollElapsedMs = 0L
     private var lastThermalPressure = THERMAL_PRESSURE_NORMAL
+    @Volatile private var lastPushedThermalPressure = -1
+    @Volatile private var lastPushedThermalHeadroom = Float.NaN
     private val thermalPollRunnable = Runnable {
         val active = synchronized(thermalLock) { thermalPollingActive }
         if (!active) return@Runnable
@@ -250,10 +180,13 @@ object AndroidBridge {
     }
 
     private val javaHintLock = Any()
-    private var javaHintSession: Any? = null
-    private var javaHintTid = 0
-    private var javaHintTargetNanos = 0L
-    private var javaHintUnavailable = false
+    @Volatile private var javaHintSession: Any? = null
+    @Volatile private var javaHintTid = 0
+    @Volatile private var javaHintTargetNanos = 0L
+    @Volatile private var javaHintUnavailable = false
+    private val statusExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "tml-status-callbacks").apply { isDaemon = true }
+    }
 
     @JvmStatic
     fun attach(activity: Activity) {
@@ -267,7 +200,11 @@ object AndroidBridge {
             thermalPollingActive = false
             lastThermalPollElapsedMs = 0L
             lastThermalPressure = THERMAL_PRESSURE_NORMAL
+            lastPushedThermalPressure = -1
+            lastPushedThermalHeadroom = Float.NaN
         }
+        invalidateDisplaySizeCache()
+        activity.window?.decorView?.addOnLayoutChangeListener(displayLayoutListener)
         synchronized(javaHintLock) {
             javaHintUnavailable = false
         }
@@ -277,6 +214,8 @@ object AndroidBridge {
     @JvmStatic
     fun detach(activity: Activity) {
         if (activityReference?.get() === activity) {
+            activity.window?.decorView?.removeOnLayoutChangeListener(displayLayoutListener)
+            invalidateDisplaySizeCache()
             stopThermalPolling()
             closeJavaHintSession()
             synchronized(gameStateLock) {
@@ -340,8 +279,27 @@ object AndroidBridge {
         if (!adpfEnabled) return 0
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return -1
         if (tid <= 0 || targetDurationNanos <= 0L || actualDurationNanos <= 0L) return 0
+
+        // Steady-state fast path: session already bound to this thread and target duration.
+        // Avoids the Java monitor on every ADPF report; synchronized slow path handles setup/rotation.
+        var fastAttempted = false
+        if (!javaHintUnavailable) {
+            val session = javaHintSession as? PerformanceHintManager.Session
+            if (session != null && javaHintTid == tid && javaHintTargetNanos == targetDurationNanos) {
+                fastAttempted = true
+                val reported = runCatching { session.reportActualWorkDuration(actualDurationNanos) }.isSuccess
+                if (reported) return 0
+            }
+        }
+
         synchronized(javaHintLock) {
             if (javaHintUnavailable) return -1
+            if (fastAttempted) {
+                Log.w(ADPF_TAG, "Java PerformanceHintManager failed; disabling fallback")
+                closeJavaHintSessionLocked()
+                javaHintUnavailable = true
+                return -1
+            }
             val activity = currentActivity() ?: return -1
             return runCatching {
                 var session = javaHintSession as? PerformanceHintManager.Session
@@ -354,9 +312,9 @@ object AndroidBridge {
                         javaHintUnavailable = true
                         return@runCatching -1
                     }
-                    javaHintSession = session
                     javaHintTid = tid
                     javaHintTargetNanos = targetDurationNanos
+                    javaHintSession = session
                     Log.i(ADPF_TAG, "Java PerformanceHintManager session created (tid=$tid, targetNs=$targetDurationNanos)")
                 } else if (javaHintTargetNanos != targetDurationNanos) {
                     session.updateTargetWorkDuration(targetDurationNanos)
@@ -472,8 +430,21 @@ object AndroidBridge {
                 Float.NaN
             }
         val pressure = classifyThermalPressure(headroom, status)
-        NativeCoreClr.nativeUpdateThermalState(pressure, headroom)
-        app.com.tmlpocket.feature.renderers.TurnipDriver.onThermalPressure(pressure)
+        val pressureChanged = pressure != lastPushedThermalPressure
+        val headroomChanged = if (headroom.isFinite()) {
+            !lastPushedThermalHeadroom.isFinite() ||
+                kotlin.math.abs(headroom - lastPushedThermalHeadroom) >= 0.01f
+        } else {
+            lastPushedThermalHeadroom.isFinite()
+        }
+        if (pressureChanged || headroomChanged) {
+            NativeCoreClr.nativeUpdateThermalState(pressure, headroom)
+            lastPushedThermalPressure = pressure
+            lastPushedThermalHeadroom = headroom
+        }
+        if (pressureChanged) {
+            app.com.tmlpocket.feature.renderers.TurnipDriver.onThermalPressure(pressure)
+        }
         val previous = synchronized(thermalLock) {
             val prev = lastThermalPressure
             lastThermalPressure = pressure
@@ -531,46 +502,52 @@ object AndroidBridge {
             android.util.Log.e(STATUS_TAG, "setStartupStatus ignored: no activity")
             return -1
         }
-        if (title == RENDERER_READY_TITLE) {
-            activity.runOnUiThread {
-                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                (activity as? GameHostActivity)?.markRendererFirstFrame()
+        // Serialize status callbacks on a dedicated worker so mod-load JSON parsing and journal
+        // updates never run on the game callback thread, while preserving FIFO order with hide.
+        val posted = runCatching {
+            statusExecutor.execute {
+                runCatching {
+                    when (title) {
+                        RENDERER_READY_TITLE -> {
+                            activity.runOnUiThread {
+                                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                                (activity as? GameHostActivity)?.markRendererFirstFrame()
+                            }
+                        }
+                        MOD_LOAD_TITLE -> {
+                            val snapshot = app.com.tmlpocket.feature.launcher.ui.ModLoadSnapshot
+                                .fromJson(detail, progressPercent) ?: return@runCatching
+                            if (snapshot.active) {
+                                (activity as? GameHostActivity)?.recordStartupStatus(snapshot.readableDetail())
+                            }
+                            activity.runOnUiThread {
+                                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                                (activity as? GameHostActivity)?.updateModLoadState(snapshot)
+                            }
+                        }
+                        else -> {
+                            android.util.Log.i(STATUS_TAG, "setStartupStatus title=$title progress=$progressPercent")
+                            (activity as? GameHostActivity)?.recordStartupStatus(detail)
+                            activity.runOnUiThread {
+                                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                                val gameActivity = activity as? GameHostActivity
+                                if (gameActivity == null) {
+                                    android.util.Log.e(
+                                        STATUS_TAG,
+                                        "setStartupStatus ignored: activity is ${activity.javaClass.name}",
+                                    )
+                                } else {
+                                    gameActivity.updateStartupStatus(detail, progressPercent)
+                                }
+                            }
+                        }
+                    }
+                }.onFailure { failure ->
+                    android.util.Log.w(STATUS_TAG, "setStartupStatus callback failed", failure)
+                }
             }
-            return 0
-        }
-        if (title == MOD_LOAD_TITLE) {
-            val snapshot = app.com.tmlpocket.feature.launcher.ui.ModLoadSnapshot.fromJson(detail, progressPercent)
-            if (snapshot == null) return 0
-            if (snapshot.active) {
-                (activity as? GameHostActivity)?.recordStartupStatus(snapshot.readableDetail())
-            }
-            activity.runOnUiThread {
-                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                (activity as? GameHostActivity)?.updateModLoadState(snapshot)
-            }
-            return 0
-        }
-        android.util.Log.i(STATUS_TAG, "setStartupStatus title=$title progress=$progressPercent")
-        (activity as? GameHostActivity)?.recordStartupStatus(detail)
-        activity.runOnUiThread {
-            if (
-                activity.isFinishing ||
-                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 &&
-                        activity.isDestroyed)
-            ) {
-                return@runOnUiThread
-            }
-            val gameActivity = activity as? GameHostActivity
-            if (gameActivity == null) {
-                android.util.Log.e(
-                    STATUS_TAG,
-                    "setStartupStatus ignored: activity is ${activity.javaClass.name}",
-                )
-            } else {
-                gameActivity.updateStartupStatus(detail, progressPercent)
-            }
-        }
-        return 0
+        }.isSuccess
+        return if (posted) 0 else -1
     }
 
     @JvmStatic
@@ -580,18 +557,20 @@ object AndroidBridge {
             android.util.Log.e(STATUS_TAG, "hideStartupStatus ignored: no activity")
             return -1
         }
-        android.util.Log.i(STATUS_TAG, "hideStartupStatus")
-        activity.runOnUiThread {
-            if (
-                activity.isFinishing ||
-                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 &&
-                        activity.isDestroyed)
-            ) {
-                return@runOnUiThread
+        val posted = runCatching {
+            statusExecutor.execute {
+                runCatching {
+                    android.util.Log.i(STATUS_TAG, "hideStartupStatus")
+                    activity.runOnUiThread {
+                        if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                        (activity as? GameHostActivity)?.hideStartupStatus()
+                    }
+                }.onFailure { failure ->
+                    android.util.Log.w(STATUS_TAG, "hideStartupStatus callback failed", failure)
+                }
             }
-            (activity as? GameHostActivity)?.hideStartupStatus()
-        }
-        return 0
+        }.isSuccess
+        return if (posted) 0 else -1
     }
 
     @JvmStatic
@@ -701,6 +680,9 @@ object AndroidBridge {
 
     @JvmStatic
     fun getDisplaySize(): Long {
+        val now = SystemClock.elapsedRealtime()
+        val cached = cachedDisplaySize
+        if (cached != 0L && now - cachedDisplaySizeAtMs in 0L until 250L) return cached
         val activity = currentActivity() ?: return 0L
         val (width, height) =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -714,12 +696,16 @@ object AndroidBridge {
             }
         val (effectiveWidth, effectiveHeight) =
             (activity as? GameHostActivity)?.activeSurfaceDisplaySize(width, height) ?: (width to height)
-        return (effectiveWidth.toLong() shl 32) or (effectiveHeight.toLong() and 0xffffffffL)
+        val packed = (effectiveWidth.toLong() shl 32) or (effectiveHeight.toLong() and 0xffffffffL)
+        cachedDisplaySizeAtMs = now
+        cachedDisplaySize = packed
+        return packed
     }
 
     @JvmStatic
     fun setRenderAspect(width: Int, height: Int): Int {
         val game = currentActivity() as? GameHostActivity ?: return 0
+        invalidateDisplaySizeCache()
         game.runOnUiThread { game.updateSurfaceAspect(width, height) }
         return 0
     }

@@ -828,6 +828,7 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
         if (surfaceAspectWidth == nextW && surfaceAspectHeight == nextH) return
         surfaceAspectWidth = nextW
         surfaceAspectHeight = nextH
+        AndroidBridge.invalidateDisplaySizeCache()
         applySurfaceAspectLayout()
     }
 

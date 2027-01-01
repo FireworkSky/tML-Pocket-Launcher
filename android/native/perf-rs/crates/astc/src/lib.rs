@@ -591,6 +591,33 @@ fn enqueue_bg_cache_job(
     enc.bg_cache.cv.notify_one();
 }
 
+fn prepare_reused_buffer(buffer: &mut Vec<u8>, target_len: usize) -> bool {
+    if target_len > buffer.capacity() {
+        if buffer.try_reserve_exact(target_len - buffer.len()).is_err() {
+            return false;
+        }
+    }
+    if buffer.len() != target_len {
+        buffer.resize(target_len, 0);
+    }
+    true
+}
+
+thread_local! {
+    static READ_STORED_SCRATCH: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+    static READ_ROW_SCRATCH: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn with_vec_scratch<R>(cell: &std::cell::RefCell<Vec<u8>>, f: impl FnOnce(&mut Vec<u8>) -> R) -> R {
+    match cell.try_borrow_mut() {
+        Ok(mut guard) => f(&mut guard),
+        Err(_) => {
+            let mut local = Vec::new();
+            f(&mut local)
+        }
+    }
+}
+
 fn bg_cache_worker_loop(bg: Arc<BgCacheShared>, inner_mutex: Arc<Mutex<EncoderInner>>) {
     let mut bg_ctx: *mut AstcencContext = ptr::null_mut();
     unsafe {
@@ -609,6 +636,8 @@ fn bg_cache_worker_loop(bg: Arc<BgCacheShared>, inner_mutex: Arc<Mutex<EncoderIn
         }
     }
 
+    let mut bg_zipped: Vec<u8> = Vec::new();
+    let mut bg_blocks: Vec<u8> = Vec::new();
     loop {
         let job = {
             let mut guard = match bg.state.lock() {
@@ -634,10 +663,10 @@ fn bg_cache_worker_loop(bg: Arc<BgCacheShared>, inner_mutex: Arc<Mutex<EncoderIn
         // A miss can also mean that an existing entry failed validation.
         if !bg_ctx.is_null() {
             let max_compressed = unsafe { compressBound(job.rgba.len() as c_ulong) as usize };
-            let mut zipped = Vec::new();
-            let mut blocks = Vec::new();
-            if zipped.try_reserve_exact(max_compressed).is_ok()
-                && blocks.try_reserve_exact(job.blk_size).is_ok()
+            let zipped = &mut bg_zipped;
+            let blocks = &mut bg_blocks;
+            if prepare_reused_buffer(zipped, max_compressed)
+                && prepare_reused_buffer(blocks, job.blk_size)
             {
                 zipped.resize(max_compressed, 0);
                 blocks.resize(job.blk_size, 0);
@@ -685,7 +714,7 @@ fn bg_cache_worker_loop(bg: Arc<BgCacheShared>, inner_mutex: Arc<Mutex<EncoderIn
                             Err(e) => e.into_inner(),
                         };
                         let _ =
-                            save_blocks(&mut inner, &job.path, job.content_hash, &blocks, &zipped);
+                            save_blocks(&mut inner, &job.path, job.content_hash, blocks, zipped);
                     }
                 }
             }
@@ -1320,74 +1349,79 @@ pub unsafe extern "C" fn TmlAstc_Read(
         return 0;
     }
 
-    let mut stored: Vec<u8> = Vec::new();
-    let Some(zipped_slice) = orig.data.bytes(&mut stored) else {
-        return 0;
-    };
+    READ_STORED_SCRATCH.with(|cell| {
+        with_vec_scratch(cell, |stored| {
+            let Some(zipped_slice) = orig.data.bytes(stored) else {
+                return 0;
+            };
 
-    let full_bytes = (orig.width as usize) * (orig.height as usize) * 4;
-    if width == orig.width && height == orig.height {
-        let mut count = full_bytes as c_ulong;
-        return if uncompress(
-            destination as *mut u8,
-            &mut count,
-            zipped_slice.as_ptr(),
-            zipped_slice.len() as c_ulong,
-        ) == Z_OK
-            && count as usize == full_bytes
-        {
-            1
-        } else {
-            0
-        };
-    }
-
-    let stride = (orig.width as usize) * 4;
-    let mut row = Vec::new();
-    if row.try_reserve_exact(stride).is_err() {
-        return 0;
-    }
-    row.resize(stride, 0);
-
-    let mut stream: ZStream = std::mem::zeroed();
-    stream.next_in = zipped_slice.as_ptr();
-    stream.avail_in = zipped_slice.len() as c_uint;
-
-    let mut ok = inflateInit_(
-        &mut stream,
-        ZLIB_VERSION_BYTES.as_ptr() as *const c_char,
-        size_of::<ZStream>() as c_int,
-    ) == Z_OK;
-
-    if ok {
-        let target = destination as *mut u8;
-        let copy_bytes = (width as usize) * 4;
-        let src_offset = (x as usize) * 4;
-        for pos in 0..(y + height) {
-            stream.next_out = row.as_mut_ptr();
-            stream.avail_out = stride as c_uint;
-            let status = inflate(&mut stream, Z_NO_FLUSH);
-            if (status != Z_OK && status != Z_STREAM_END) || stream.avail_out != 0 {
-                ok = false;
-                break;
+            let full_bytes = (orig.width as usize) * (orig.height as usize) * 4;
+            if width == orig.width && height == orig.height {
+                let mut count = full_bytes as c_ulong;
+                return if uncompress(
+                    destination as *mut u8,
+                    &mut count,
+                    zipped_slice.as_ptr(),
+                    zipped_slice.len() as c_ulong,
+                ) == Z_OK
+                    && count as usize == full_bytes
+                {
+                    1
+                } else {
+                    0
+                };
             }
-            if pos >= y {
-                let dst_offset = ((pos - y) as usize) * copy_bytes;
-                ptr::copy_nonoverlapping(
-                    row.as_ptr().add(src_offset),
-                    target.add(dst_offset),
-                    copy_bytes,
-                );
-            }
-        }
-        inflateEnd(&mut stream);
-    }
 
-    if ok {
-        1
-    } else {
-        0
-    }
+            let stride = (orig.width as usize) * 4;
+            READ_ROW_SCRATCH.with(|row_cell| {
+                with_vec_scratch(row_cell, |row| {
+                    if !prepare_reused_buffer(row, stride) {
+                        return 0;
+                    }
+
+                    let mut stream: ZStream = std::mem::zeroed();
+                    stream.next_in = zipped_slice.as_ptr();
+                    stream.avail_in = zipped_slice.len() as c_uint;
+
+                    let mut ok = inflateInit_(
+                        &mut stream,
+                        ZLIB_VERSION_BYTES.as_ptr() as *const c_char,
+                        size_of::<ZStream>() as c_int,
+                    ) == Z_OK;
+
+                    if ok {
+                        let target = destination as *mut u8;
+                        let copy_bytes = (width as usize) * 4;
+                        let src_offset = (x as usize) * 4;
+                        for pos in 0..(y + height) {
+                            stream.next_out = row.as_mut_ptr();
+                            stream.avail_out = stride as c_uint;
+                            let status = inflate(&mut stream, Z_NO_FLUSH);
+                            if (status != Z_OK && status != Z_STREAM_END) || stream.avail_out != 0 {
+                                ok = false;
+                                break;
+                            }
+                            if pos >= y {
+                                let dst_offset = ((pos - y) as usize) * copy_bytes;
+                                ptr::copy_nonoverlapping(
+                                    row.as_ptr().add(src_offset),
+                                    target.add(dst_offset),
+                                    copy_bytes,
+                                );
+                            }
+                        }
+                        inflateEnd(&mut stream);
+                    }
+
+                    if ok {
+                        1
+                    } else {
+                        0
+                    }
+                })
+            })
+        })
+    })
 }
 
 #[cfg(test)]
@@ -1607,4 +1641,85 @@ mod tests {
     }
 
     static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn file_backed_reads_reuse_scratch_across_sizes() {
+        use std::io::Write;
+        let budget = std::sync::Arc::new(Mutex::new(cache::LiveBudget::default()));
+        let mut originals: Vec<(TmlAstcOriginal, std::path::PathBuf, Vec<u8>)> = Vec::new();
+        for (idx, (w, h)) in [(16usize, 16usize), (64, 64), (8, 8), (128, 32)]
+            .iter()
+            .enumerate()
+        {
+            let size = w * h * 4;
+            let payload: Vec<u8> = (0..size).map(|b| ((b + idx * 17) & 0xff) as u8).collect();
+            let path = std::env::temp_dir()
+                .join(format!("tml-astc-scratch-{}-{idx}.bin", std::process::id()));
+            let mut f = std::fs::File::create(&path).unwrap();
+            f.write_all(&vec![0u8; HEADER_SIZE + 16]).unwrap();
+            f.write_all(&payload).unwrap();
+            drop(f);
+            let data = cache::OriginalData::retain(
+                &budget,
+                None,
+                Some(cache::open(&path).unwrap()),
+                16,
+                size,
+                0,
+                Vec::new(),
+            )
+            .unwrap();
+            assert!(matches!(data.backing, cache::Backing::Cached(..)));
+            originals.push((
+                TmlAstcOriginal {
+                    width: *w as i32,
+                    height: *h as i32,
+                    data,
+                },
+                path,
+                payload,
+            ));
+        }
+        unsafe {
+            for _ in 0..10 {
+                for order in [1usize, 0, 3, 2, 0, 1, 2, 3] {
+                    let (orig, _, payload) = &originals[order];
+                    let mut out = vec![0u8; payload.len()];
+                    assert_eq!(
+                        TmlAstc_Read(
+                            orig as *const TmlAstcOriginal,
+                            0,
+                            0,
+                            orig.width,
+                            orig.height,
+                            out.as_mut_ptr().cast(),
+                            out.len(),
+                        ),
+                        1
+                    );
+                    assert_eq!(&out, payload, "file-backed read returned wrong bytes");
+                    // Partial reads fail cleanly under the host inflate stub without corrupting state.
+                    if orig.width > 1 {
+                        let mut small =
+                            vec![0u8; (orig.width as usize - 1) * orig.height as usize * 4];
+                        assert_eq!(
+                            TmlAstc_Read(
+                                orig as *const TmlAstcOriginal,
+                                0,
+                                0,
+                                orig.width - 1,
+                                orig.height,
+                                small.as_mut_ptr().cast(),
+                                small.len(),
+                            ),
+                            0
+                        );
+                    }
+                }
+            }
+        }
+        for (_, path, _) in &originals {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }

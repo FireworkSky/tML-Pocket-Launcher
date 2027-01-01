@@ -2,7 +2,7 @@ use std::env;
 use std::ffi::c_void;
 use std::os::raw::{c_char, c_int};
 use std::ptr;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU32, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use crate::log;
@@ -206,6 +206,7 @@ impl AdpfState {
         self.session_tid = 0;
         self.target_nanos = 0;
         self.logged_report_error = false;
+        LOGGED_FAST_ERROR.store(false, Ordering::Relaxed);
     }
 
     fn ensure_initialized(&mut self) {
@@ -215,6 +216,7 @@ impl AdpfState {
 
         let profile = env::var("TML_PERFORMANCE_PROFILE").ok();
         self.target_scale_pct = profile_target_scale_pct(profile.as_deref());
+        TARGET_SCALE_PCT.store(self.target_scale_pct, Ordering::Relaxed);
 
         let adpf_env = env::var("TML_PERF_ADPF").ok();
         if is_disabled_value(adpf_env.as_deref()) {
@@ -303,6 +305,10 @@ impl AdpfState {
                             .get_preferred_rate
                             .map_or(-1, |f| unsafe { f(self.manager) });
                         self.backend = AdpfBackend::Ndk;
+                        NDK_REPORT_FN.store(
+                            self.report_actual.map_or(0, |f| f as usize),
+                            Ordering::Relaxed,
+                        );
                         log::info(&format!(
                             "ADPF: NDK APerformanceHint initialized (api={api_level}, preferredUpdateRateNs={preferred_rate}, setThreads={})",
                             if self.set_threads.is_some() { 1 } else { 0 }
@@ -322,10 +328,75 @@ impl AdpfState {
 }
 
 static ADPF_STATE: Mutex<AdpfState> = Mutex::new(AdpfState::new());
+// Readers hold NDK_GATE briefly while reading the NDK session tuple so close/recreate
+// never frees the session underneath a lock-free frame report. Writers hold ADPF_STATE.
+static NDK_GATE: AtomicIsize = AtomicIsize::new(0);
+static NDK_FAST_SESSION: AtomicUsize = AtomicUsize::new(0);
+static NDK_FAST_TID: AtomicI32 = AtomicI32::new(0);
+static NDK_FAST_TARGET: AtomicI32 = AtomicI32::new(0);
+static NDK_REPORT_FN: AtomicUsize = AtomicUsize::new(0);
+static TARGET_SCALE_PCT: AtomicI32 = AtomicI32::new(100);
+static LOGGED_FAST_ERROR: AtomicBool = AtomicBool::new(false);
 static PAUSED: AtomicBool = AtomicBool::new(false);
 static UNAVAILABLE: AtomicBool = AtomicBool::new(false);
 static THERMAL_PRESSURE: AtomicI32 = AtomicI32::new(THERMAL_PRESSURE_NORMAL);
 static THERMAL_HEADROOM_BITS: AtomicU32 = AtomicU32::new(f32::NAN.to_bits());
+
+fn gate_enter_reader() -> bool {
+    let mut cur = NDK_GATE.load(Ordering::Acquire);
+    loop {
+        if cur < 0 {
+            return false;
+        }
+        match NDK_GATE.compare_exchange_weak(cur, cur + 1, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => return true,
+            Err(next) => cur = next,
+        }
+    }
+}
+
+fn gate_exit_reader() {
+    NDK_GATE.fetch_sub(1, Ordering::AcqRel);
+}
+
+// Caller holds ADPF_STATE lock, so only one writer can be active.
+fn gate_enter_writer() {
+    while NDK_GATE
+        .compare_exchange(0, -1, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        std::thread::yield_now();
+    }
+}
+
+fn gate_exit_writer() {
+    NDK_GATE.store(0, Ordering::Release);
+}
+
+fn scaled_target_nanos(raw_target: i64, scale_pct: i32) -> i64 {
+    let mut target = clamp_target_duration_nanos(raw_target);
+    if scale_pct != 100 {
+        target = clamp_target_duration_nanos((target.saturating_mul(scale_pct as i64)) / 100);
+    }
+    target
+}
+
+// Caller holds ADPF_STATE lock.
+fn publish_ndk_fast_session(state: &AdpfState) {
+    gate_enter_writer();
+    TARGET_SCALE_PCT.store(state.target_scale_pct, Ordering::Relaxed);
+    if state.backend == AdpfBackend::Ndk && !state.session.is_null() && state.target_nanos > 0 {
+        NDK_FAST_TID.store(state.session_tid, Ordering::Relaxed);
+        NDK_FAST_TARGET.store(
+            state.target_nanos.min(i32::MAX as i64) as i32,
+            Ordering::Relaxed,
+        );
+        NDK_FAST_SESSION.store(state.session as usize, Ordering::Release);
+    } else {
+        NDK_FAST_SESSION.store(0, Ordering::Release);
+    }
+    gate_exit_writer();
+}
 
 #[no_mangle]
 pub extern "C" fn rs_perf_adpf_set_paused(paused: bool) {
@@ -344,12 +415,41 @@ pub extern "C" fn rs_perf_adpf_report_frame_work(
         return;
     }
 
-    let mut clamped_target = clamp_target_duration_nanos(target_duration_nanos);
     thread_local! {
         static THIS_TID: i32 = unsafe { gettid() };
     }
     let tid = THIS_TID.with(|t| *t);
 
+    // Atomic fast path: established NDK session, same thread and scaled target.
+    if NDK_FAST_SESSION.load(Ordering::Relaxed) != 0 && gate_enter_reader() {
+        let session = NDK_FAST_SESSION.load(Ordering::Relaxed);
+        if session != 0 && NDK_FAST_TID.load(Ordering::Relaxed) == tid {
+            let target = scaled_target_nanos(
+                target_duration_nanos,
+                TARGET_SCALE_PCT.load(Ordering::Relaxed),
+            );
+            if target == NDK_FAST_TARGET.load(Ordering::Relaxed) as i64 {
+                let report_addr = NDK_REPORT_FN.load(Ordering::Relaxed);
+                if report_addr != 0 {
+                    let report_fn: ReportActualFn = unsafe { std::mem::transmute(report_addr) };
+                    let rc = unsafe {
+                        report_fn(
+                            session as *mut APerformanceHintSession,
+                            actual_duration_nanos,
+                        )
+                    };
+                    gate_exit_reader();
+                    if rc != 0 && !LOGGED_FAST_ERROR.swap(true, Ordering::Relaxed) {
+                        log::warn(&format!("ADPF: reportActualWorkDuration failed (rc={rc})"));
+                    }
+                    return;
+                }
+            }
+        }
+        gate_exit_reader();
+    }
+
+    let clamped_target: i64;
     let mut use_java_fallback = false;
     {
         let mut state = match ADPF_STATE.lock() {
@@ -359,14 +459,11 @@ pub extern "C" fn rs_perf_adpf_report_frame_work(
         state.ensure_initialized();
 
         if state.backend == AdpfBackend::Unavailable {
+            publish_ndk_fast_session(&state);
             return;
         }
 
-        if state.target_scale_pct != 100 {
-            clamped_target = clamp_target_duration_nanos(
-                (clamped_target.saturating_mul(state.target_scale_pct as i64)) / 100,
-            );
-        }
+        clamped_target = scaled_target_nanos(target_duration_nanos, state.target_scale_pct);
 
         if state.backend == AdpfBackend::JavaFallback {
             use_java_fallback = true;
@@ -443,6 +540,7 @@ pub extern "C" fn rs_perf_adpf_report_frame_work(
                 }
             }
 
+            publish_ndk_fast_session(&state);
             let rc = unsafe { report_fn(state.session, actual_duration_nanos) };
             if rc != 0 && !state.logged_report_error {
                 state.logged_report_error = true;
@@ -503,7 +601,10 @@ pub extern "C" fn rs_perf_adpf_shutdown() {
         Ok(g) => g,
         Err(e) => e.into_inner(),
     };
+    gate_enter_writer();
+    NDK_FAST_SESSION.store(0, Ordering::Release);
     state.close_ndk_session();
+    gate_exit_writer();
     UNAVAILABLE.store(false, Ordering::Release);
     state.backend = AdpfBackend::Uninitialized;
 }
@@ -569,5 +670,47 @@ mod tests {
         assert_eq!(profile_target_scale_pct(Some("ultra")), 78);
         assert_eq!(profile_target_scale_pct(Some("balanced")), 100);
         assert_eq!(profile_target_scale_pct(None), 100);
+    }
+
+    struct TestReaderGuard;
+    impl Drop for TestReaderGuard {
+        fn drop(&mut self) {
+            gate_exit_reader();
+        }
+    }
+
+    #[test]
+    fn ndk_reader_gate_never_observes_torn_session_updates() {
+        use std::sync::Arc;
+        let shared_value = Arc::new(AtomicUsize::new(0));
+        let shared_target = Arc::new(AtomicUsize::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut handles = Vec::new();
+        for _ in 0..4 {
+            let v = shared_value.clone();
+            let t = shared_target.clone();
+            let stop_flag = stop.clone();
+            handles.push(std::thread::spawn(move || {
+                while !stop_flag.load(Ordering::Relaxed) {
+                    if gate_enter_reader() {
+                        let _guard = TestReaderGuard;
+                        let value = v.load(Ordering::Relaxed);
+                        let target = t.load(Ordering::Relaxed);
+                        assert_eq!(value, target, "torn session tuple");
+                    }
+                }
+            }));
+        }
+        for i in 1..=1000 {
+            gate_enter_writer();
+            shared_value.store(i, Ordering::Relaxed);
+            shared_target.store(i, Ordering::Relaxed);
+            gate_exit_writer();
+        }
+        stop.store(true, Ordering::Relaxed);
+        for h in handles {
+            h.join().unwrap();
+        }
+        assert_eq!(NDK_GATE.load(Ordering::Relaxed), 0);
     }
 }

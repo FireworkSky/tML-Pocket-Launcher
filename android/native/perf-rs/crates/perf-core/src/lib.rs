@@ -6,6 +6,7 @@ pub mod cpu_scheduling;
 pub mod gpu_clock_pin;
 pub mod launch_verify;
 pub mod log;
+pub mod memory;
 pub mod render_kernels;
 #[cfg(unix)]
 pub mod store_ipc;

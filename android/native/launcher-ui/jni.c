@@ -270,20 +270,18 @@ TML_UI_JNI(jbyteArray, nativePollTextRequests)(JNIEnv *env, jclass cls, jlong ha
         return NULL;
     }
     const int32_t capacity = 65536;
-    uint8_t *buf = (uint8_t *)malloc((size_t)capacity);
-    if (buf == NULL) {
-        return NULL;
-    }
+    // Reused per thread; avoids a 64 KiB malloc/free pair on every text poll.
+    static __thread uint8_t tls_poll_buf[65536];
+    uint8_t *buf = tls_poll_buf;
     const int32_t n =
         tml_ui_poll_text_requests((void *)(uintptr_t)handle, buf, capacity, 256);
-    jbyteArray out = NULL;
-    if (n > 0 && n <= capacity) {
-        out = (*env)->NewByteArray(env, n);
-        if (out != NULL) {
-            (*env)->SetByteArrayRegion(env, out, 0, n, (const jbyte *)buf);
-        }
+    if (n <= 0 || n > capacity) {
+        return NULL;
     }
-    free(buf);
+    jbyteArray out = (*env)->NewByteArray(env, n);
+    if (out != NULL) {
+        (*env)->SetByteArrayRegion(env, out, 0, n, (const jbyte *)buf);
+    }
     return out;
 }
 

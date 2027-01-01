@@ -193,41 +193,15 @@ internal object GameCrashReports {
             capturedSession = session
             Thread({
                 try {
-                    process.inputStream.bufferedReader().use { input ->
-                        var file = File(folder, "logcat.log")
-                        var output = file.outputStream().buffered(8192)
-                        var size = 0
-                        var pendingFlushBytes = 0
-                        var lastFlushMs = System.currentTimeMillis()
-                        try {
-                            input.forEachLine { line ->
-                                val bytes = (line.take(16000) + "\n").toByteArray(Charsets.UTF_8)
-                                if (size + bytes.size > LIMIT) {
-                                    output.flush()
-                                    output.close()
-                                    val previous = File(folder, "logcat-previous.log")
-                                    previous.delete()
-                                    check(file.renameTo(previous))
-                                    output = file.outputStream().buffered(8192)
-                                    size = 0
-                                    pendingFlushBytes = 0
-                                    lastFlushMs = System.currentTimeMillis()
-                                }
-                                output.write(bytes)
-                                size += bytes.size
-                                pendingFlushBytes += bytes.size
-                                val now = System.currentTimeMillis()
-                                val urgent = line.contains("FATAL") || line.contains(" E ") || line.contains(" F ")
-                                if (urgent || pendingFlushBytes >= LOGCAT_FLUSH_BYTES || now - lastFlushMs >= LOGCAT_FLUSH_INTERVAL_MS) {
-                                    output.flush()
-                                    pendingFlushBytes = 0
-                                    lastFlushMs = now
-                                }
-                            }
-                        } finally {
-                            runCatching { output.flush() }
-                            output.close()
-                        }
+                    process.inputStream.use { input ->
+                        LogcatPump.run(
+                            input = input,
+                            folder = folder,
+                            maxFileBytes = LIMIT,
+                            maxLineBytes = 16000,
+                            flushBytes = LOGCAT_FLUSH_BYTES,
+                            flushIntervalNanos = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(LOGCAT_FLUSH_INTERVAL_MS),
+                        )
                     }
                 } catch (failure: Exception) {
                     Log.w(TAG, "Game log capture ended: ${failure.javaClass.simpleName}")
@@ -296,7 +270,11 @@ internal object GameCrashReports {
         val folder = directory(context, session)
         stages?.close()
         val file = File(folder, "stage")
-        stages = StartupStageJournal(session) { write(file, it) }
+        val stageWriter = StageProgressWriter(file)
+        stages = StartupStageJournal(
+            session,
+            onClose = { synchronized(writeLock) { stageWriter.close() } },
+        ) { detail -> synchronized(writeLock) { stageWriter.write(detail) } }
         write(File(folder, "process.json"), JSONObject()
             .put("pid", Process.myPid()).put("started", System.currentTimeMillis()).toString())
         stage(context, session, "Loading SDL, FNA3D and native libraries…")
@@ -312,7 +290,17 @@ internal object GameCrashReports {
     }
 
     fun stage(context: Context, session: String, detail: String) {
-        runCatching { write(File(directory(context, session), "stage"), detail.take(2000)) }
+        runCatching {
+            val file = File(directory(context, session), "stage")
+            synchronized(writeLock) {
+                val writer = StageProgressWriter(file)
+                try {
+                    writer.write(detail)
+                } finally {
+                    writer.close()
+                }
+            }
+        }
     }
 
     fun progress(session: String) = stages?.takeIf { it.session == session }
