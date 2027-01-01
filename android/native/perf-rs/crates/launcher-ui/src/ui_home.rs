@@ -3650,7 +3650,7 @@ mod tests {
             ctrl.state.page_title = "Mods".into();
             let mut atlas = TextureAtlas::new();
             let mut list = DrawList::new();
-            let mut baseline = None;
+            let mut visible_baseline = None;
             for (resources, label) in [
                 (false, ""),
                 (true, "Translating"),
@@ -3662,9 +3662,9 @@ mod tests {
                     ("nav:mods", "Mods", !resources),
                     ("nav:workshop-resources", "Resources", resources),
                     ("nav:mod-projects", "Develop mods", false),
-                    ("translation.view", label, false),
                 ]
                 .into_iter()
+                .chain((!label.is_empty()).then_some(("translation.view", label, false)))
                 .map(|(action, text, selected)| TopTabItem {
                     action: action.into(),
                     label: text.into(),
@@ -3685,7 +3685,9 @@ mod tests {
                     let r = hit(action).unwrap().rect;
                     (r.x, r.y, r.w, r.h)
                 });
-                assert_eq!(*baseline.get_or_insert(bounds), bounds);
+                if !label.is_empty() {
+                    assert_eq!(*visible_baseline.get_or_insert(bounds), bounds);
+                }
             }
         }
     }

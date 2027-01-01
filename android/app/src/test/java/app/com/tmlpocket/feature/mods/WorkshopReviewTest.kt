@@ -113,6 +113,23 @@ class WorkshopReviewTest {
         assertTrue(WorkshopReview.cacheable("title", "zh-Hans", source, source))
     }
 
+    @Test fun suspiciousChineseWorkshopCandidateFallsBackToSourceAndIsNotSaved() = runBlocking {
+        val saved = mutableMapOf<String, String>()
+        val source = "Left click is main attack; most Models have a second attack here."
+        val mixed = "${zh.getValue("heading")} most Models have a second attack here."
+        val memory = object : TranslationMemory {
+            override fun read(scope: TranslationScope, keys: List<String>) = emptyMap<String, String>()
+            override fun save(scope: TranslationScope, values: Map<String, String>) { saved.putAll(values) }
+        }
+        val translator = ModTextTranslation(memory = memory, engine = object : LocalBatchEngine {
+            override suspend fun process(texts: List<String>, scope: TranslationScope, preview: suspend (List<String>) -> Unit) =
+                texts.map { if (it == source) mixed else it }
+        })
+
+        assertEquals(source, translator.translate(listOf(source), first).single())
+        assertTrue(saved.isEmpty())
+    }
+
     @Test fun suspiciousResultsNeverBecomeReusableMemory() = runBlocking {
         val saved = mutableMapOf<String, String>()
         val memory = object : TranslationMemory {

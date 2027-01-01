@@ -172,7 +172,11 @@ internal class ModTextTranslation(
             val fresh = mutableMapOf<String, String>()
             for ((i, key) in input.withIndex()) {
                 val candidate = result[i]
-                if (!safe(key, candidate)) {
+                if (!safe(key, candidate) ||
+                    scope.scene in setOf("overview", "textures", "changes") &&
+                    WorkshopReview.needsReview(key, candidate, targetLanguage)) {
+                    // Keep the source visible, but never show or persist a structurally or
+                    // linguistically incomplete automatic translation as if it were complete.
                     translated[key] = key
                     continue
                 }
