@@ -175,6 +175,8 @@ class ModRepository @JvmOverloads constructor(
                             .put("changed", file.lastModified())
                             .put("workshopId", if (counts[meta.name.lowercase()] == 1)
                                 workshopSource(file) { cache.getValue(file).digest.value } else null)
+                            .put("github", if (counts[meta.name.lowercase()] == 1)
+                                githubSource(file) { cache.getValue(file).digest.value } else null)
                             .put("dependencies", dependencyStatus(meta, installedByLower, enabledLower))
                     )
                 },
@@ -236,8 +238,22 @@ class ModRepository @JvmOverloads constructor(
         val record = sourceRecord(file) ?: return null
         if (!record.isFile) return null
         val saved = JSONObject(record.readText())
-        if (saved.getString("sha256") != digestOfFile()) return null
-        saved.getString("id")
+        if (saved.optString("sha256") != digestOfFile()) return null
+        saved.optString("id").takeIf { it.isNotBlank() }
+    }.getOrNull()
+
+    private fun githubSource(file: File, digestOfFile: () -> String): JSONObject? = runCatching {
+        if (Files.isSymbolicLink(file.toPath())) return null
+        val record = sourceRecord(file) ?: return null
+        if (!record.isFile) return null
+        val saved = JSONObject(record.readText())
+        if (saved.optString("source") != "github" || saved.optString("sha256") != digestOfFile()) return null
+        val repo = saved.optString("repo").takeIf { it.isNotBlank() } ?: return null
+        JSONObject()
+            .put("repo", repo)
+            .put("tag", saved.optString("tag"))
+            .put("asset", saved.optString("asset"))
+            .put("autoUpdate", saved.optBoolean("autoUpdate", true))
     }.getOrNull()
 
     private fun digest(file: File): String {
@@ -263,7 +279,89 @@ class ModRepository @JvmOverloads constructor(
         update: Boolean,
         localRevision: JSONObject? = null,
         validate: (TmodMetadata) -> Unit = {},
-    ): String = installFile(file, sourceId, update, localRevision, validate)
+    ): String = installFile(file, sourceId, update, localRevision, validate = validate)
+
+    @Synchronized internal fun installGitHubFile(
+        file: File,
+        repo: String,
+        tag: String,
+        assetName: String,
+        autoUpdate: Boolean? = null,
+        validate: (TmodMetadata) -> Unit = {},
+    ): String {
+        val binding = JSONObject()
+            .put("source", "github")
+            .put("repo", repo)
+            .put("tag", tag)
+            .put("asset", assetName)
+        if (autoUpdate != null) binding.put("autoUpdate", autoUpdate)
+        return installFile(
+            file = file,
+            sourceId = null,
+            update = false,
+            localRevision = null,
+            githubBinding = binding,
+            validate = validate,
+        )
+    }
+
+    @Synchronized fun linkGitHubSource(
+        id: String,
+        rawRepo: String,
+        tag: String = "",
+        autoUpdate: Boolean = true,
+    ): JSONObject {
+        require(id.matches(modInternalName)) { "Invalid mod name" }
+        val repo = GitHubModReleases.parseRepository(rawRepo).fullName
+        val file = findInstalledModFile(id) ?: error("Installed mod not found.")
+        val record = sourceRecord(file) ?: error("Source tracking is unavailable.")
+        val existing = githubSource(file) { digest(file) }
+        val effectiveAuto = existing?.optBoolean("autoUpdate", autoUpdate) ?: autoUpdate
+        val binding = JSONObject()
+            .put("source", "github")
+            .put("repo", repo)
+            .put("tag", tag.trim())
+            .put("asset", file.name)
+            .put("autoUpdate", effectiveAuto)
+            .put("sha256", digest(file))
+        write(record, binding.toString())
+        return JSONObject()
+            .put("repo", repo)
+            .put("tag", tag.trim())
+            .put("asset", file.name)
+            .put("autoUpdate", effectiveAuto)
+    }
+
+    @Synchronized fun unlinkGitHubSource(id: String) {
+        require(id.matches(modInternalName)) { "Invalid mod name" }
+        val file = findInstalledModFile(id) ?: return
+        val record = sourceRecord(file) ?: return
+        if (record.isFile && runCatching { JSONObject(record.readText()).optString("source") == "github" }.getOrDefault(false)) {
+            Files.deleteIfExists(record.toPath())
+        }
+    }
+
+    @Synchronized fun setGitHubAutoUpdate(id: String, enabled: Boolean): Boolean {
+        require(id.matches(modInternalName)) { "Invalid mod name" }
+        val file = findInstalledModFile(id) ?: error("Installed mod not found.")
+        val record = sourceRecord(file) ?: error("Source tracking is unavailable.")
+        require(record.isFile) { "This mod is not linked to a GitHub repository." }
+        val saved = JSONObject(record.readText())
+        require(saved.optString("source") == "github") { "This mod is not linked to a GitHub repository." }
+        saved.put("autoUpdate", enabled)
+        saved.put("sha256", digest(file))
+        write(record, saved.toString())
+        return enabled
+    }
+
+    private fun findInstalledModFile(id: String): File? {
+        val matches = root.listFiles().orEmpty().filter { candidate ->
+            if (!candidate.isTmodExtension() || Files.isSymbolicLink(candidate.toPath())) return@filter false
+            runCatching { TmodReader.read(candidate).name }.getOrNull()?.equals(id, ignoreCase = true) == true
+        }
+        require(matches.size <= 1) { "Multiple copies of $id were found." }
+        return matches.singleOrNull()
+    }
 
     private fun attributes(file: File) =
         Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
@@ -273,6 +371,7 @@ class ModRepository @JvmOverloads constructor(
         sourceId: String?,
         update: Boolean,
         localRevision: JSONObject?,
+        githubBinding: JSONObject? = null,
         validate: (TmodMetadata) -> Unit = {},
     ): String {
         val staged = attributes(file)
@@ -282,7 +381,7 @@ class ModRepository @JvmOverloads constructor(
         require(meta.name != LegacyTouchMod.ID) { "MobileJoystick is included as a launcher game patch." }
         check(root.isDirectory || root.mkdirs()) { "Could not create the mod directory." }
         val canonical = File(root, "${meta.name}.tmod")
-        val ignoreCase = sourceId != null
+        val ignoreCase = sourceId != null || githubBinding != null
         val existing = root.listFiles().orEmpty().filter { candidate ->
             if (!candidate.isTmodExtension()) return@filter false
             val attrs = attributes(candidate)
@@ -321,7 +420,20 @@ class ModRepository @JvmOverloads constructor(
             }
         }
 
-        val source = sourceId?.let { JSONObject().put("id", it).put("sha256", digest(file)) }
+        val source = when {
+            sourceId != null -> JSONObject().put("id", sourceId).put("sha256", digest(file))
+            githubBinding != null && record != null -> {
+                val merged = JSONObject(githubBinding.toString()).put("sha256", digest(file))
+                if (!merged.has("autoUpdate")) {
+                    val prevAuto = if (destination.isFile) {
+                        githubSource(destination) { digest(destination) }?.optBoolean("autoUpdate", true) ?: true
+                    } else true
+                    merged.put("autoUpdate", prevAuto)
+                }
+                merged
+            }
+            else -> null
+        }
         val current = attributes(file)
         require(current.isRegularFile && staged.size() == current.size() &&
             staged.lastModifiedTime() == current.lastModifiedTime() && staged.fileKey() == current.fileKey()) {
@@ -432,25 +544,62 @@ class ModRepository @JvmOverloads constructor(
         val reader = JSONTokener(String(bytes, charset).removePrefix("\uFEFF"))
         val value = reader.nextValue()
         require(reader.nextClean() == '\u0000') { "Unexpected content after the mod pack JSON." }
-        val (name, list) = when (value) {
-            is JSONArray -> defaultName to value
+        val (name, list, ghMap) = when (value) {
+            is JSONArray -> Triple(defaultName, value, emptyMap<String, String>())
             is JSONObject -> {
                 val name = value.opt("name") as? String ?: error("The mod pack has no name.")
-                name to (value.optJSONArray("mods") ?: error("The mod pack is missing its mods list."))
+                val modsList = value.optJSONArray("mods") ?: error("The mod pack is missing its mods list.")
+                val ghObj = value.optJSONObject("github")
+                val parsedGh = linkedMapOf<String, String>()
+                if (ghObj != null) {
+                    val keys = ghObj.keys()
+                    while (keys.hasNext()) {
+                        val modId = keys.next().trim()
+                        val repo = ghObj.optString(modId).trim()
+                        if (modInternalName.matches(modId)) {
+                            GitHubModReleases.tryParseRepository(repo)?.fullName?.let { parsedGh[modId] = it }
+                        }
+                    }
+                }
+                Triple(name, modsList, parsedGh)
             }
             else -> error("Choose a JSON file containing a mod list.")
         }
         val ids = (0 until list.length()).map { index ->
             list.get(index) as? String ?: error("Mod list entry ${index + 1} must be an internal mod name")
         }
-        return savePack(name, ids)
+        return savePack(name, ids, ghMap)
     }
 
-    fun savePack(name: String, ids: List<String> = enabled().sorted()): JSONObject {
+    fun savePack(
+        name: String,
+        ids: List<String> = enabled().sorted(),
+        githubRepos: Map<String, String>? = null,
+    ): JSONObject {
         require(name.trim().isNotEmpty() && name.length <= 80 && ids.size <= 4096) { "Invalid mod pack name or list" }
         require(ids.all(modInternalName::matches)) { "Invalid mod name" }
+        val distinctIds = ids.distinct()
+        val mergedGh = linkedMapOf<String, String>()
+        val installedList = list()
+        val idSet = distinctIds.mapTo(hashSetOf()) { it.lowercase() }
+        for (i in 0 until installedList.length()) {
+            val row = installedList.optJSONObject(i) ?: continue
+            val modId = row.optString("id")
+            if (modId.lowercase() in idSet) {
+                val repo = row.optJSONObject("github")?.optString("repo").orEmpty().trim()
+                if (repo.isNotEmpty()) mergedGh[modId] = repo
+            }
+        }
+        githubRepos?.forEach { (modId, repo) ->
+            if (modInternalName.matches(modId) && modId.lowercase() in idSet) {
+                GitHubModReleases.tryParseRepository(repo)?.fullName?.let { mergedGh[modId] = it }
+            }
+        }
         val array = packs()
-        val pack = JSONObject().put("name", name.trim()).put("mods", JSONArray(ids.distinct()))
+        val pack = JSONObject().put("name", name.trim()).put("mods", JSONArray(distinctIds))
+        if (mergedGh.isNotEmpty()) {
+            pack.put("github", JSONObject(mergedGh))
+        }
         val result = JSONArray()
         for (i in 0 until array.length()) if (
             array.getJSONObject(i).getString("name") != name.trim()

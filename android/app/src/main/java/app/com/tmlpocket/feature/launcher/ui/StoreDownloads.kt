@@ -49,7 +49,7 @@ internal data class StoreTask(
 }
 
 private val methods =
-    setOf("download", "store.gog.download", "workshop.download")
+    setOf("download", "store.gog.download", "workshop.download", "github.download")
 private val statuses = setOf("queued", "running", "paused", "cancelled", "failed", "completed")
 private const val TASK_HISTORY_LIMIT = 200
 
@@ -107,6 +107,11 @@ internal class StoreDownloads(
                     args.optInt("appId") in listOf(1281930, 105600) &&
                         (Regex("[0-9]{1,20}").matches(args.optString("id")) ||
                             args.optString("expectedMod").isNotBlank())
+                "github.download" ->
+                    args.optString("repo").isNotBlank() &&
+                        args.optString("tag").isNotBlank() &&
+                        args.optString("assetName").isNotBlank() &&
+                        args.optString("downloadUrl").startsWith("https://", ignoreCase = true)
                 else -> true
             }
         if (!validArgs) return null
@@ -183,13 +188,18 @@ internal class StoreDownloads(
                                     listOf("expectedMod", "minimumVersion", "expectedVersion").all {
                                         task.args.optString(it) == args.optString(it)
                                     }
+                    "github.download" ->
+                        task.args.optString("repo").equals(args.optString("repo"), ignoreCase = true) &&
+                            task.args.optString("tag").equals(args.optString("tag"), ignoreCase = true) &&
+                            task.args.optString("assetName").equals(args.optString("assetName"), ignoreCase = true)
                     else -> task.args.optString("id") == args.optString("id")
                 }
         }
 
     fun enqueue(method: String, params: JSONObject, name: String, source: String, translationModId: String = ""): Long? {
         require(method in methods)
-        val show = method != "workshop.download" || params.optInt("appId") != 1281930
+        val show = method !in setOf("workshop.download", "github.download") ||
+            (method == "workshop.download" && params.optInt("appId") != 1281930)
         matching(method, params)?.let {
             if (show) focused = it.id
             return it.id
@@ -220,18 +230,24 @@ internal class StoreDownloads(
 
     fun enqueueModUpdates(updates: List<Pair<String, JSONObject>>) {
         val instance = session.state.optString("activeInstance")
-        val batchIds = hashSetOf<Pair<Int, String>>()
+        val batchKeys = hashSetOf<String>()
         val pending = updates.mapNotNull { (title, args) ->
-            val key = args.getInt("appId") to args.getString("id")
-            if (matching("workshop.download", args) != null || !batchIds.add(key)) {
+            val isGitHub = args.has("repo")
+            val method = if (isGitHub) "github.download" else "workshop.download"
+            val key = if (isGitHub) {
+                "gh:${args.optString("repo").lowercase()}:${args.optString("tag")}:${args.optString("assetName")}"
+            } else {
+                "ws:${args.getInt("appId")}:${args.getString("id")}"
+            }
+            if (matching(method, args) != null || !batchKeys.add(key)) {
                 return@mapNotNull null
             }
             StoreTask(
                 ++sequence,
-                "workshop.download",
+                method,
                 JSONObject(args.toString()),
                 title,
-                "tModLoader Workshop",
+                if (isGitHub) "GitHub · ${args.optString("repo")}" else "tModLoader Workshop",
                 instance,
             )
         }
@@ -311,9 +327,9 @@ internal class StoreDownloads(
     }
 
     private suspend fun runTask(task: StoreTask) = coroutineScope {
-        val monitor = if (task.method == "workshop.download") launch {
+        val monitor = if (task.method in setOf("workshop.download", "github.download")) launch {
             snapshotFlow { liveTask(task.id) }.collect { live ->
-                if (live != null && live.optString("message").startsWith("Downloading Workshop content · ")) {
+                if (live != null && live.optString("message").startsWith("Downloading ")) {
                     val current = tasks.firstOrNull { it.id == task.id } ?: return@collect
                     val percent = live.optInt("progress")
                     if (current.status == "running" && current.savedProgress != percent)

@@ -9,18 +9,24 @@ class RequestRouteTest {
     @Test fun readsUseTheirOwnWorkersAndControlRequestsRemainAvailable() {
         for ((name, expected) in mapOf(
             "mods.configs.schema" to RequestRoute.CATALOG,
+            "github.releases" to RequestRoute.CATALOG,
+            "github.resolvePackMod" to RequestRoute.CATALOG,
             "workshop.query" to RequestRoute.CATALOG,
             "mods.configs.read" to RequestRoute.FILES,
             "controls.packs.preview" to RequestRoute.FILES,
             "store.status" to RequestRoute.DETAILS,
+            "github.checkMods" to RequestRoute.DETAILS,
+            "github.token.status" to RequestRoute.DETAILS,
             "cancel" to RequestRoute.SESSION,
             "retry" to RequestRoute.SESSION,
             "settings.save" to RequestRoute.SETTINGS,
             "settings.importPreset" to RequestRoute.SETTINGS,
             "settings.exportPreset" to RequestRoute.SETTINGS,
+            "github.token.save" to RequestRoute.SETTINGS,
             "renderers.download" to RequestRoute.RENDERERS,
             "store.gog.download" to RequestRoute.DOWNLOAD,
             "workshop.download" to RequestRoute.DOWNLOAD,
+            "github.download" to RequestRoute.DOWNLOAD,
         )) {
             assertEquals(name, expected, requestRoute(name))
             assertFalse(name, requiresStoppedGame(name))

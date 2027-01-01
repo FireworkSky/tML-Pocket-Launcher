@@ -80,6 +80,7 @@ internal class RustStoreState(
     var modProjectsBusy by mutableStateOf(false)
     var modProjectsError by mutableStateOf("")
     var modProjectThumbIds by mutableStateOf<Map<String, Long>>(emptyMap())
+    var modProjectGitHubRepos by mutableStateOf<Map<String, String>>(emptyMap())
     private var modProjectsLoadedInstance = ""
 
     // ---- First-Run Notice ----
@@ -93,6 +94,7 @@ internal class RustStoreState(
         inflightThumbs.clear()
         wsThumbIds = emptyMap()
         modProjectThumbIds = emptyMap()
+        modProjectGitHubRepos = emptyMap()
         modProjectsLoadedInstance = ""
     }
 
@@ -393,18 +395,27 @@ internal class RustStoreState(
 
     // ---- Mod Source Projects (ModSources) ----
 
-    fun reloadModProjects(ui: LauncherUi, mutate: ((SourceProjects) -> Unit)? = null) {
+    fun reloadModProjects(
+        ui: LauncherUi,
+        onSuccess: (() -> Unit)? = null,
+        mutate: ((SourceProjects) -> Unit)? = null,
+    ) {
         if (modProjectsBusy) return
         modProjectsBusy = true
         modProjectsLoadedInstance = ui.state.optString("activeInstance")
         scope.launch {
             try {
-                val list = withContext(Dispatchers.IO) {
+                val (list, repoMap) = withContext(Dispatchers.IO) {
                     val sp = SourceProjects(appContext)
                     mutate?.invoke(sp)
-                    sp.list()
+                    val dirs = sp.list()
+                    val repos = dirs.mapNotNull { dir ->
+                        sp.githubRepoFor(dir).takeIf(String::isNotBlank)?.let { dir.absolutePath to it }
+                    }.toMap()
+                    dirs to repos
                 }
                 modProjects = list
+                modProjectGitHubRepos = repoMap
                 modProjectsError = ""
                 val map = modProjectThumbIds.toMutableMap()
                 for (dir in list) {
@@ -420,6 +431,7 @@ internal class RustStoreState(
                 }
                 modProjectThumbIds = map
                 thumbRevision++
+                onSuccess?.invoke()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -437,6 +449,39 @@ internal class RustStoreState(
     fun createModProject(ui: LauncherUi, name: String) {
         if (name.isBlank()) return
         reloadModProjects(ui) { it.create(name.trim()) }
+    }
+
+    fun importModProjectFromGitHub(ui: LauncherUi, urlOrRepo: String) {
+        val trimmed = urlOrRepo.trim()
+        if (trimmed.isEmpty()) return
+        var importedName: String? = null
+        reloadModProjects(
+            ui = ui,
+            onSuccess = {
+                importedName?.let { name ->
+                    ui.notify("${ui.t("Imported source project")}: $name")
+                }
+            },
+            mutate = {
+                importedName = it.importFromGitHub(trimmed)
+            },
+        )
+    }
+
+    fun syncModProjectFromGitHub(ui: LauncherUi, absPath: String, repo: String) {
+        if (absPath.isBlank() || repo.isBlank()) return
+        var syncedName: String? = null
+        reloadModProjects(
+            ui = ui,
+            onSuccess = {
+                syncedName?.let { name ->
+                    ui.notify("${ui.t("Updated source project")}: $name")
+                }
+            },
+            mutate = {
+                syncedName = it.syncFromGitHub(File(absPath), repo)
+            },
+        )
     }
 
     // ---- Post-Download Missing Required Mod Dependencies ----

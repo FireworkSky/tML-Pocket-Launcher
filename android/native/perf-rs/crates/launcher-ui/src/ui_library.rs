@@ -1670,6 +1670,17 @@ fn build_mods(
         false,
         dp,
     ));
+    let r_f_gh = if !mods.s_filter_github.is_empty() {
+        Some(flow.place(measure_pill_w(
+            atlas,
+            &mods.s_filter_github,
+            11.5 * dp,
+            false,
+            dp,
+        )))
+    } else {
+        None
+    };
     let r_sort = flow.place(measure_pill_w(
         atlas,
         &mods.s_sort_label,
@@ -1684,6 +1695,17 @@ fn build_mods(
         true,
         dp,
     ));
+    let r_gh = if !mods.s_github_btn.is_empty() {
+        Some(flow.place(measure_pill_w(
+            atlas,
+            &mods.s_github_btn,
+            11.5 * dp,
+            true,
+            dp,
+        )))
+    } else {
+        None
+    };
     let r_en_all = flow.place(measure_pill_w(
         atlas,
         &mods.s_enable_all,
@@ -1837,6 +1859,26 @@ fn build_mods(
             atlas,
             list,
         );
+        if let Some(fg_r) = r_f_gh {
+            let p = ctrl.push_hit(2014, fg_r, "mods.filter:github", true);
+            draw_pill_button(
+                state,
+                palette,
+                fg_r,
+                &mods.s_filter_github,
+                None,
+                if mods.filter == 4 {
+                    PillStyle::Selected
+                } else {
+                    PillStyle::Normal
+                },
+                true,
+                p,
+                dp,
+                atlas,
+                list,
+            );
+        }
         let p = ctrl.push_hit(2007, r_sort, "mods.sort.cycle", true);
         draw_pill_button(
             state,
@@ -1871,6 +1913,22 @@ fn build_mods(
             atlas,
             list,
         );
+        if let Some(gh_r) = r_gh {
+            let p = ctrl.push_hit(2013, gh_r, "mods.importGitHub", mods.ready);
+            draw_pill_button(
+                state,
+                palette,
+                gh_r,
+                &mods.s_github_btn,
+                Some(icon_id::PLUS),
+                PillStyle::Selected,
+                mods.ready,
+                p,
+                dp,
+                atlas,
+                list,
+            );
+        }
 
         let p = ctrl.push_hit(
             2009,
@@ -2004,7 +2062,7 @@ fn build_mods(
         }
 
         ctrl.translation_rows.push(i);
-        let base_id = 3000 + (i as u32) * 3;
+        let base_id = 3000 + (i as u32) * 4;
         let p_card = ctrl.push_hit(base_id, cr, format!("mods.detail:{}|overview", m.id), true);
 
         let card_tint = if m.enabled {
@@ -2152,10 +2210,42 @@ fn build_mods(
                 icon_id::SETTINGS,
                 palette.on_surface_variant,
             );
-            right_edge = cfg_r.x - 8.0 * dp;
+            right_edge = cfg_r.x - 6.0 * dp;
+
+            if m.is_github {
+                let gh_accent = palette.primary;
+                let gh_bg = palette.selected.with_alpha(if state.dark { 0.85 } else { 0.95 });
+                let ver_sz = 30.0 * dp;
+                let ver_r = Rect::new(
+                    right_edge - ver_sz,
+                    cr.y + (row_h - ver_sz) * 0.5,
+                    ver_sz,
+                    ver_sz,
+                );
+                let p_ver = ctrl.push_hit(
+                    base_id + 3,
+                    ver_r,
+                    format!("mods.githubVersions:{}", m.id),
+                    true,
+                );
+                list.rect_bordered(
+                    ver_r,
+                    ver_sz * 0.5,
+                    2.0,
+                    if p_ver > 0.0 { gh_accent.with_alpha(0.28) } else { gh_bg },
+                    gh_accent.with_alpha(0.75),
+                    1.0 * dp,
+                );
+                list.icon(
+                    center_square(ver_r, 15.0 * dp),
+                    icon_id::DOWNLOAD,
+                    gh_accent,
+                );
+                right_edge = ver_r.x - 6.0 * dp;
+            }
         }
 
-        // Text column: Title + optional Update badge + Meta line + Size / Error
+        // Text column: Title + optional GitHub/Update badges + Meta line + Size / Error
         let tx = ico_r.right() + 10.0 * dp;
         let tw = (right_edge - tx).max(40.0 * dp);
         let title_col =
@@ -2168,11 +2258,11 @@ fn build_mods(
             cr.y + 13.0 * dp
         };
 
-        let mut badge_w = 0.0f32;
+        let mut badge_right = right_edge;
         if !m.update_badge.is_empty() {
             let (bw, _) = measure_text_w(atlas, &m.update_badge, 10.0 * dp, true, 84.0 * dp);
-            badge_w = (bw + 12.0 * dp).min(tw * 0.42);
-            let br = Rect::new(right_edge - badge_w, title_y, badge_w, 18.0 * dp);
+            let w = (bw + 12.0 * dp).min(tw * 0.36);
+            let br = Rect::new(badge_right - w, title_y, w, 18.0 * dp);
             draw_badge(
                 br,
                 &m.update_badge,
@@ -2183,15 +2273,34 @@ fn build_mods(
                 atlas,
                 list,
             );
+            badge_right = br.x - 5.0 * dp;
+        }
+        if !m.github_tag.is_empty() {
+            let gh_accent = palette.primary;
+            let gh_bg = palette.selected.with_alpha(if state.dark { 0.85 } else { 0.95 });
+            let gh_lbl = m.github_tag.as_str();
+            let (gw, _) = measure_text_w(atlas, gh_lbl, 10.0 * dp, true, 84.0 * dp);
+            let w = (gw + 14.0 * dp).min((badge_right - tx - 44.0 * dp).max(0.0));
+            if w >= 36.0 * dp {
+                let gr = Rect::new(badge_right - w, title_y - 1.0 * dp, w, 19.0 * dp);
+                list.rect_bordered(gr, 9.5 * dp, 2.0, gh_bg, gh_accent.with_alpha(0.75), 1.0 * dp);
+                list.text(
+                    atlas,
+                    gh_lbl,
+                    gr.x + 7.0 * dp,
+                    gr.y + 3.0 * dp,
+                    10.0 * dp,
+                    true,
+                    gr.w - 14.0 * dp,
+                    1,
+                    1,
+                    gh_accent,
+                );
+                badge_right = gr.x - 6.0 * dp;
+            }
         }
 
-        let title_w = (tw
-            - if badge_w > 0.0 {
-                badge_w + 6.0 * dp
-            } else {
-                0.0
-            })
-        .max(32.0 * dp);
+        let title_w = (badge_right - tx).max(32.0 * dp);
         list.text(
             atlas,
             &m.title,

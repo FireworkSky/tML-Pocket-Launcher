@@ -127,6 +127,7 @@ private fun RustTransientOverlays(
                     )
                     val options = listOf(
                         Triple("mod", "Import mods", "Select one or more local .tmod files"),
+                        Triple("github-mod", "GitHub release", "Paste a GitHub repo link and pick a mod version"),
                         Triple("texture", "Import a resource pack", "Terraria resource pack ZIP"),
                         Triple("pack", "Import a mod pack", "Launcher mod pack manifest (JSON)"),
                     )
@@ -137,7 +138,8 @@ private fun RustTransientOverlays(
                                     LauncherButton(
                                         onClick = {
                                             lib.overlayImportMenu = false
-                                            lib.overlayImportKind = id
+                                            if (id == "github-mod") lib.overlayGitHubMod = GitHubModOverlayTarget()
+                                            else lib.overlayImportKind = id
                                         },
                                         modifier = Modifier.weight(1f),
                                         cornerRadius = 20.dp,
@@ -190,8 +192,35 @@ private fun RustTransientOverlays(
                     }
                 }
             },
+            onOpenGitHubVersions = { repo, modId, tag, ver ->
+                lib.overlayModDetail = null
+                lib.overlayGitHubMod = GitHubModOverlayTarget(
+                    initialQuery = repo,
+                    installedModId = modId,
+                    installedTag = tag,
+                    installedVersion = ver,
+                )
+            },
             onDeleted = { lib.overlayModDetail = null },
             onClose = { lib.overlayModDetail = null },
+        )
+    }
+
+    // 3b. GitHub Mod Releases Browser & Version Switcher
+    lib.overlayGitHubMod?.let { ghTarget ->
+        GitHubModReleasesSheet(
+            ui = ui,
+            target = ghTarget,
+            modIcons = lib.modsIconData,
+            onToggleEnabled = { modId, next ->
+                ui.run {
+                    ui.libraryCall {
+                        val res = ui.request("mods.enable", params("ids" to JSONArray(listOf(modId)), "enabled" to next))
+                        lib.overlayMissingDeps = (res as? JSONObject)?.optJSONObject("missingDependencies")
+                    }
+                }
+            },
+            onClose = { lib.overlayGitHubMod = null },
         )
     }
 
@@ -261,7 +290,12 @@ private fun RustTransientOverlays(
     lib.overlayExportPack?.let { pack ->
         val filename = pack.optString("name").map { if (it in "\\/:*?\"<>|") '_' else it }.joinToString("").take(80) + ".json"
         LibraryFilePicker(ui, "export", { lib.overlayExportPack = null }, filename) { _, destination ->
-            ui.request("files.export", destination.put("text", pack.getJSONArray("mods").toString(2)))
+            val exportText = if ((pack.optJSONObject("github")?.length() ?: 0) > 0) {
+                pack.toString(2)
+            } else {
+                pack.getJSONArray("mods").toString(2)
+            }
+            ui.request("files.export", destination.put("text", exportText))
             ui.notify(ui.t("Mod pack saved."))
         }
     }

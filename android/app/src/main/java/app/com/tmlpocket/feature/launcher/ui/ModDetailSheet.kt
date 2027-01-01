@@ -151,6 +151,7 @@ internal fun ModDetailSheet(
     target: ModDetailTarget,
     dependencyMatches: Map<String, JSONObject?> = emptyMap(),
     onToggleEnabled: ((String, Boolean) -> Unit)? = null,
+    onOpenGitHubVersions: ((repo: String, modId: String, tag: String, version: String) -> Unit)? = null,
     onDeleted: ((String) -> Unit)? = null,
     onClose: () -> Unit,
 ) {
@@ -167,6 +168,15 @@ internal fun ModDetailSheet(
     val isBuiltin = localMod?.optBoolean("builtin") == true
     val workshopId = target.workshopId.ifBlank { target.initialWorkshopItem?.optString("id").orEmpty() }
     val hasWorkshop = workshopId.matches(Regex("[1-9][0-9]{0,19}"))
+    val githubInfo = localMod?.optJSONObject("github")
+    val githubRepo = githubInfo?.optString("repo").orEmpty()
+    val githubTag = githubInfo?.optString("tag").orEmpty()
+    val githubAsset = githubInfo?.optString("asset").orEmpty()
+    val githubAutoUpdate = githubInfo?.optBoolean("autoUpdate", true) ?: true
+    val hasGitHub = githubRepo.isNotBlank()
+    var linkInputOpen by rememberSaveable(localId) { mutableStateOf(false) }
+    var linkRepoDraft by rememberSaveable(localId) { mutableStateOf("") }
+    var linkBusy by remember { mutableStateOf(false) }
 
     var activeTab by rememberSaveable(workshopId, localId) {
         mutableStateOf(
@@ -430,11 +440,16 @@ internal fun ModDetailSheet(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    if (hasWorkshop) {
+                                    if (hasWorkshop || hasGitHub) {
                                         Text(
-                                            if (target.appId == 1281930) "tML Workshop" else "Workshop",
+                                            when {
+                                                hasGitHub -> "GitHub"
+                                                target.appId == 1281930 -> "tML Workshop"
+                                                else -> "Workshop"
+                                            },
                                             Modifier
                                                 .background(colors.primaryContainer, shape)
+                                                .border(1.dp, colors.primary.copy(alpha = 0.55f), shape)
                                                 .padding(horizontal = 6.dp, vertical = 1.dp),
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -883,7 +898,140 @@ internal fun ModDetailSheet(
                                             MetaRow(ui.t("Mod ID"), localId)
                                             if (versionStr.isNotBlank()) MetaRow(ui.t("Version"), versionStr)
                                             if (sizeBytes > 0) MetaRow(ui.t("Size"), librarySize(sizeBytes))
-                                            MetaRow(ui.t("Source"), ui.t(if (isBuiltin) "Built-in components" else "Local .tmod file"))
+                                            if (hasGitHub) {
+                                                MetaRow(ui.t("Source"), "GitHub · $githubRepo")
+                                                if (githubTag.isNotBlank()) MetaRow(ui.t("Release"), githubTag)
+                                                if (githubAsset.isNotBlank()) MetaRow(ui.t("File"), githubAsset)
+                                                Row(
+                                                    Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Text(ui.t("Auto-update"), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
+                                                    CompactModToggle(
+                                                        checked = githubAutoUpdate,
+                                                        enabled = !linkBusy && !ui.state.optBoolean("busy"),
+                                                        onToggle = {
+                                                            linkBusy = true
+                                                            scope.launch {
+                                                                try {
+                                                                    ui.request("mods.githubAutoUpdate", params("id" to localId, "enabled" to !githubAutoUpdate))
+                                                                } catch (e: CancellationException) {
+                                                                    throw e
+                                                                } catch (e: Exception) {
+                                                                    ui.notify(ui.t(e.message ?: "Could not update auto-update setting."))
+                                                                } finally {
+                                                                    linkBusy = false
+                                                                }
+                                                            }
+                                                        },
+                                                    )
+                                                }
+                                                HorizontalDivider(color = colors.outline)
+                                                Row(
+                                                    Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    if (onOpenGitHubVersions != null) {
+                                                        Text(
+                                                            ui.t("Switch version →"),
+                                                            Modifier.clickable {
+                                                                onOpenGitHubVersions(githubRepo, localId, githubTag, localMod.optString("version"))
+                                                            },
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = colors.primary,
+                                                        )
+                                                    }
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                        Text(
+                                                            ui.t("Unlink"),
+                                                            Modifier.clickable(enabled = !linkBusy) {
+                                                                linkBusy = true
+                                                                scope.launch {
+                                                                    try {
+                                                                        ui.request("mods.unlinkGitHub", params("id" to localId))
+                                                                        ui.notify(ui.t("GitHub repository unlinked"))
+                                                                    } catch (e: CancellationException) {
+                                                                        throw e
+                                                                    } catch (e: Exception) {
+                                                                        ui.notify(ui.t(e.message ?: "Could not unlink repository."))
+                                                                    } finally {
+                                                                        linkBusy = false
+                                                                    }
+                                                                }
+                                                            },
+                                                            fontSize = 11.5.sp,
+                                                            color = colors.error,
+                                                        )
+                                                        Text(
+                                                            "GitHub",
+                                                            Modifier.clickable { ui.open("https://github.com/$githubRepo") },
+                                                            fontSize = 11.5.sp,
+                                                            color = colors.primary,
+                                                        )
+                                                    }
+                                                }
+                                            } else {
+                                                MetaRow(ui.t("Source"), ui.t(if (isBuiltin) "Built-in components" else "Local .tmod file"))
+                                                if (!isBuiltin && !hasWorkshop && localId.isNotBlank()) {
+                                                    HorizontalDivider(color = colors.outline)
+                                                    if (!linkInputOpen) {
+                                                        OutlinedButton(
+                                                            onClick = { linkInputOpen = true },
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                        ) {
+                                                            Text(ui.t("Link GitHub repo"), fontSize = 12.sp)
+                                                        }
+                                                    } else {
+                                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                            OutlinedTextField(
+                                                                value = linkRepoDraft,
+                                                                onValueChange = { linkRepoDraft = it },
+                                                                modifier = Modifier.fillMaxWidth(),
+                                                                singleLine = true,
+                                                                placeholder = { Text("owner/repo", fontSize = 12.sp) },
+                                                            )
+                                                            Row(
+                                                                Modifier.fillMaxWidth(),
+                                                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                                                            ) {
+                                                                TextButton(
+                                                                    onClick = { linkInputOpen = false },
+                                                                    enabled = !linkBusy,
+                                                                ) { Text(ui.t("Cancel"), fontSize = 11.sp) }
+                                                                LauncherButton(
+                                                                    onClick = {
+                                                                        if (linkBusy || linkRepoDraft.isBlank()) return@LauncherButton
+                                                                        linkBusy = true
+                                                                        scope.launch {
+                                                                            try {
+                                                                                ui.request(
+                                                                                    "mods.linkGitHub",
+                                                                                    params("id" to localId, "repo" to linkRepoDraft.trim(), "autoUpdate" to true),
+                                                                                )
+                                                                                linkInputOpen = false
+                                                                                linkRepoDraft = ""
+                                                                                ui.notify(ui.t("Linked to GitHub repository"))
+                                                                            } catch (e: CancellationException) {
+                                                                                throw e
+                                                                            } catch (e: Exception) {
+                                                                                ui.notify(ui.t(e.message ?: "Invalid GitHub repository URL."))
+                                                                            } finally {
+                                                                                linkBusy = false
+                                                                            }
+                                                                        }
+                                                                    },
+                                                                    enabled = !linkBusy && linkRepoDraft.isNotBlank(),
+                                                                    highlighted = true,
+                                                                ) { Text(ui.t("Link"), fontSize = 11.sp) }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
 
                                         // Dependencies / Required Mods
@@ -928,6 +1076,7 @@ internal fun ModDetailSheet(
                                         Text(
                                             when {
                                                 hasWorkshop -> "Workshop ID $workshopId"
+                                                hasGitHub -> listOf("GitHub · $githubRepo", githubTag).filter(String::isNotBlank).joinToString(" · ")
                                                 localId.isNotBlank() -> localId
                                                 else -> ""
                                             },
@@ -967,8 +1116,42 @@ internal fun ModDetailSheet(
                                                     )
                                                 }
                                             }
+                                            if (hasGitHub && onOpenGitHubVersions != null) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        onOpenGitHubVersions(githubRepo, localId, githubTag, localMod?.optString("version").orEmpty())
+                                                    },
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                                ) { Text(ui.t("Versions"), fontSize = 11.sp) }
+                                            }
                                             val updTarget = modUpdateTarget(localMod, target.updateMatch, title)
-                                            if (updTarget != null) {
+                                            if (updTarget != null && updTarget.has("repo")) {
+                                                val dlQueue = LocalStoreDownloads.current
+                                                val ghTask = dlQueue.matching("github.download", updTarget)
+                                                LauncherButton(
+                                                    onClick = {
+                                                        if (ghTask != null && ghTask.status == "paused") {
+                                                            dlQueue.retry(ghTask)
+                                                        } else if (ghTask == null) {
+                                                            dlQueue.enqueue(
+                                                                "github.download",
+                                                                updTarget,
+                                                                "$title (${updTarget.optString("tag")})",
+                                                                "GitHub · ${updTarget.optString("repo")}",
+                                                                localId,
+                                                            )
+                                                            ui.notify("${ui.t("Added to the download queue")}：$title")
+                                                        }
+                                                    },
+                                                    enabled = ghTask == null || ghTask.status == "paused",
+                                                ) {
+                                                    Text(
+                                                        ui.t(if (ghTask != null && ghTask.active) "Downloading" else "Update") +
+                                                            " (${updTarget.optString("tag")})",
+                                                        fontSize = 11.sp,
+                                                    )
+                                                }
+                                            } else if (updTarget != null) {
                                                 StoreWorkshopDownload(ui, updTarget, title)
                                             } else if (!isInstalled && hasWorkshop) {
                                                 val dep = target.dependency

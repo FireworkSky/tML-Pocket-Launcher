@@ -95,6 +95,7 @@ internal object RustStorePacker {
         w.str(if (store.wsError.isNotEmpty()) ui.t(store.wsError) else "")
         w.str(ui.t("Search by name or item ID"))
         w.str(filtersLabel)
+        w.str(if (isMod) ui.t("GitHub") else "")
         w.str(if (activeFilters > 0) ui.t("Reset") else "")
         w.str(ui.t("Load more"))
         w.str(ui.t("Retry"))
@@ -245,7 +246,7 @@ internal object RustStorePacker {
             val msg = current?.optString("message").takeIf { !it.isNullOrBlank() } ?: task.message
             val ico = when {
                 task.method == "workshop.download" && task.args.optInt("appId") == 105600 -> 17
-                task.method == "workshop.download" -> 2
+                task.method == "workshop.download" || task.method == "github.download" -> 2
                 task.resumable -> 20
                 else -> 19
             }
@@ -259,6 +260,7 @@ internal object RustStorePacker {
                 if (task.status == "completed") {
                     val dest = when {
                         task.method == "download" -> "versions"
+                        task.method == "github.download" -> "manage"
                         task.method != "workshop.download" -> "games"
                         task.args.optInt("appId") == 105600 -> "textures"
                         else -> "manage"
@@ -312,6 +314,7 @@ internal object RustStorePacker {
         w.str(ui.t("Current instance · ModSources"))
         w.str(ui.t("New project"))
         w.str(ui.t("Import source folder"))
+        w.str(ui.t("Import from GitHub"))
         w.str(ui.t("Refresh"))
         w.str(ui.t("Create a source project or import a folder containing build.txt to get started."))
         w.str(ui.t("Continue editing a legacy project"))
@@ -319,10 +322,12 @@ internal object RustStorePacker {
 
         w.i32(store.modProjects.size)
         for (dir in store.modProjects) {
+            val ghRepo = store.modProjectGitHubRepos[dir.absolutePath].orEmpty()
             w.str(dir.name)
-            w.str("ModSources/${dir.name}")
+            w.str(if (ghRepo.isNotEmpty()) "ModSources/${dir.name} · $ghRepo" else "ModSources/${dir.name}")
             w.str(dir.absolutePath)
             w.u64(store.modProjectThumbIds[dir.absolutePath] ?: 0L)
+            w.str(ghRepo)
         }
     }
 
