@@ -80,6 +80,8 @@ internal class RustStoreState(
     var modProjectsBusy by mutableStateOf(false)
     var modProjectsError by mutableStateOf("")
     var modProjectThumbIds by mutableStateOf<Map<String, Long>>(emptyMap())
+    var hasLegacyEditorSession by mutableStateOf(false)
+        private set
     private var modProjectsLoadedInstance = ""
 
     // ---- First-Run Notice ----
@@ -144,6 +146,7 @@ internal class RustStoreState(
                 }
             }
             "mod-projects" -> {
+                hasLegacyEditorSession = File(context.filesDir, "editor-session.json").isFile
                 val inst = ui.state.optString("activeInstance")
                 if (modProjectsLoadedInstance != inst && !modProjectsBusy) {
                     reloadModProjects(ui)
@@ -410,6 +413,7 @@ internal class RustStoreState(
     // ---- Mod Source Projects (ModSources) ----
 
     fun reloadModProjects(ui: LauncherUi, mutate: ((SourceProjects) -> Unit)? = null) {
+        hasLegacyEditorSession = File(context.filesDir, "editor-session.json").isFile
         if (modProjectsBusy) return
         modProjectsBusy = true
         modProjectsLoadedInstance = ui.state.optString("activeInstance")

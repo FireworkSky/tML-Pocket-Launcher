@@ -692,6 +692,7 @@ class MainActivity : ComponentActivity() {
         reads.add(rustStore.modProjects)
         reads.add(rustStore.modProjectsBusy)
         reads.add(rustStore.modProjectsError)
+        reads.add(rustStore.hasLegacyEditorSession)
         reads.add(rustStore.modProjectThumbIds)
         reads.add(rustStore.noticeSaving)
         reads.add(rustStore.noticeFailed)
@@ -713,6 +714,20 @@ class MainActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             snapshotFlow { ui.toast }.collect { toast -> rustView?.setToast(toast) }
+        }
+        lifecycleScope.launch {
+            snapshotFlow {
+                // Read ui.state so activeDownloads updates re-evaluate; emits only when the encoded live batch changes.
+                ui.state
+                LiveDownloadProgressPacket.build(
+                    tasks = ui.storeDownloads?.tasks?.toList().orEmpty(),
+                    activeInstance = ui.state.optString("activeInstance"),
+                    downloadingText = ui.t("Downloading"),
+                    liveTask = { id -> ui.storeDownloads?.liveTask(id) },
+                )
+            }.conflate().collect { batch ->
+                rustView?.setDownloadProgressBatch(batch)
+            }
         }
         lifecycleScope.launch {
             snapshotFlow {

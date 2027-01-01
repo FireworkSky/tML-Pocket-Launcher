@@ -130,8 +130,8 @@ internal object RustStorePacker {
             // Determine install button state for mods (and also allow 1-tap download for resources!)
             val dlTarget = params("appId" to store.wsAppId, "id" to id)
             val activeTask = queue?.matching("workshop.download", dlTarget)
-            val live = activeTask?.let { queue.liveTask(it.id) }
-            val livePct = live?.optInt("progress", -1)?.takeIf { it >= 0 } ?: activeTask?.savedProgress ?: -1
+            // Live install percentage is streamed via nativeSetDownloadProgress over the cached screen payload.
+            val livePct = activeTask?.savedProgress ?: -1
             val (instLabel, instAct, instState, instEnabled) = when {
                 activeTask != null && activeTask.status == "running" ->
                     Quad(if (livePct >= 0) "$livePct%" else ui.t("Downloading"), "nav:downloads", 1, true)
@@ -230,9 +230,9 @@ internal object RustStorePacker {
         for (task in tasks) {
             val running = task.status == "running"
             val current = if (running) queue?.liveTask(task.id) else null
-            val pct = current?.optInt("progress", -1)?.takeIf { it >= 0 }
-                ?: if (task.status in setOf("paused", "failed", "running", "queued")) task.savedProgress else -1
-            val msg = current?.optString("message").takeIf { !it.isNullOrBlank() } ?: task.message
+            // Live progress and message are streamed via nativeSetDownloadProgress; pack stable baselines here.
+            val pct = if (task.status in setOf("paused", "failed", "running", "queued")) task.savedProgress else -1
+            val msg = task.message
             val ico = when {
                 task.method == "workshop.download" && task.args.optInt("appId") == 105600 -> 17
                 task.method == "workshop.download" -> 2
@@ -297,7 +297,7 @@ internal object RustStorePacker {
 
     fun packModProjects(w: LauncherStateWriter, context: Context, ui: LauncherUi, store: RustStoreState) {
         w.bool(store.modProjectsBusy)
-        w.bool(File(context.filesDir, "editor-session.json").isFile)
+        w.bool(store.hasLegacyEditorSession)
         w.str(if (store.modProjectsError.isNotEmpty()) ui.t(store.modProjectsError) else "")
         w.str(ui.t("Source projects"))
         w.str(ui.t("Current instance · ModSources"))

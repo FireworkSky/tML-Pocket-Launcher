@@ -146,6 +146,7 @@ pub struct UiController {
     last_translation_rows: Vec<usize>,
     last_translation_page: &'static str,
     layout_dirty: bool,
+    live_download_entries: Vec<crate::live_download::LiveDownloadEntry>,
     last_layout_width: f32,
     last_layout_height: f32,
     last_layout_density: f32,
@@ -204,6 +205,7 @@ impl UiController {
             last_translation_rows: Vec::new(),
             last_translation_page: "",
             layout_dirty: true,
+            live_download_entries: Vec::new(),
             last_layout_width: 0.0,
             last_layout_height: 0.0,
             last_layout_density: 0.0,
@@ -212,6 +214,16 @@ impl UiController {
 
     pub fn mark_layout_dirty(&mut self) {
         self.layout_dirty = true;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn reset_layout_dirty_for_test(&mut self) {
+        self.layout_dirty = false;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn layout_dirty_for_test(&self) -> bool {
+        self.layout_dirty
     }
 
     pub fn mark_layout_built(&mut self, width: f32, height: f32, density: f32) {
@@ -342,7 +354,24 @@ impl UiController {
             self.last_toast_text = next.s_toast.clone();
         }
         self.state = next;
+        crate::live_download::apply_live_download_entries(
+            &mut self.state.library,
+            &self.live_download_entries,
+        );
         self.layout_dirty = true;
+    }
+
+    pub fn set_download_progress_batch(&mut self, bytes: &[u8]) -> bool {
+        let Some(entries) = crate::live_download::decode_live_download_batch(bytes) else {
+            return false;
+        };
+        let changed =
+            crate::live_download::apply_live_download_entries(&mut self.state.library, &entries);
+        self.live_download_entries = entries;
+        if changed {
+            self.layout_dirty = true;
+        }
+        true
     }
 
     pub fn set_toast(&mut self, text: String) {

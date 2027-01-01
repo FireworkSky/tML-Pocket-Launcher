@@ -22,6 +22,7 @@ extern int32_t tml_ui_set_progress(
     int32_t status_len,
     const uint8_t *detail,
     int32_t detail_len);
+extern int32_t tml_ui_set_download_progress(void *engine, const uint8_t *data, int32_t len);
 extern void tml_ui_touch(void *engine, int32_t action, float x, float y);
 extern int32_t tml_ui_back(void *engine);
 extern int32_t tml_ui_prepare_frame(void *engine, float dt_secs);
@@ -199,6 +200,23 @@ TML_UI_JNI(jboolean, nativeSetProgress)(
     }
     if (detail_ptr != NULL) {
         (*env)->ReleaseByteArrayElements(env, detail, detail_ptr, JNI_ABORT);
+    }
+    return ok;
+}
+
+TML_UI_JNI(jboolean, nativeSetDownloadProgress)(JNIEnv *env, jclass cls, jlong handle, jbyteArray batch) {
+    (void)cls;
+    if (handle == 0 || batch == NULL) {
+        return JNI_FALSE;
+    }
+    jsize len = (*env)->GetArrayLength(env, batch);
+    jbyte *ptr = len > 0 ? (*env)->GetByteArrayElements(env, batch, NULL) : NULL;
+    jboolean ok = tml_ui_set_download_progress(
+        (void *)(uintptr_t)handle,
+        (const uint8_t *)ptr,
+        (int32_t)len) != 0 ? JNI_TRUE : JNI_FALSE;
+    if (ptr != NULL) {
+        (*env)->ReleaseByteArrayElements(env, batch, ptr, JNI_ABORT);
     }
     return ok;
 }

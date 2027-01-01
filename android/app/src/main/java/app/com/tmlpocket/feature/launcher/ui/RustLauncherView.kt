@@ -96,6 +96,8 @@ internal class RustLauncherView(
         val progressSet: Boolean = false,
         val status: String? = null,
         val detail: String? = null,
+        val downloadBatch: ByteArray? = null,
+        val downloadBatchSet: Boolean = false,
     )
     private val scalarLock = Any()
     private var scalarState = ScalarState()
@@ -214,21 +216,37 @@ internal class RustLauncherView(
         if (schedule) renderHandler.post(scalarDrain)
     }
 
+    fun setDownloadProgressBatch(packed: ByteArray) {
+        if (!RustUiBridge.isLoaded) return
+        val schedule = synchronized(scalarLock) {
+            scalarState = scalarState.copy(downloadBatch = packed, downloadBatchSet = true)
+            if (scalarDrainPosted) false else {
+                scalarDrainPosted = true
+                true
+            }
+        }
+        if (schedule) renderHandler.post(scalarDrain)
+    }
+
     private val scalarDrain = Runnable {
         val snapshot = synchronized(scalarLock) {
             scalarDrainPosted = false
             scalarState
         }
-        if (handle != 0L && surfaceAttached) {
-            applyScalarsOnRenderThread(snapshot)
-            if (!renderPaused) scheduleNextFrameOnRenderThread()
+        if (handle != 0L) {
+            val touched = applyScalarsOnRenderThread(snapshot)
+            if (surfaceAttached && (touched || !renderPaused)) scheduleNextFrameOnRenderThread()
         }
     }
 
-    private fun applyScalarsOnRenderThread(snapshot: ScalarState = synchronized(scalarLock) { scalarState }) {
-        if (handle == 0L || !surfaceAttached) return
+    private fun applyScalarsOnRenderThread(
+        snapshot: ScalarState = synchronized(scalarLock) { scalarState },
+    ): Boolean {
+        if (handle == 0L || !surfaceAttached) return false
+        var changed = false
         if (snapshot.toastSet) {
             RustUiBridge.nativeSetToast(handle, snapshot.toast.toByteArray(Charsets.UTF_8))
+            changed = true
         }
         if (snapshot.progressSet) {
             RustUiBridge.nativeSetProgress(
@@ -237,7 +255,13 @@ internal class RustLauncherView(
                 snapshot.status?.toByteArray(Charsets.UTF_8),
                 snapshot.detail?.toByteArray(Charsets.UTF_8),
             )
+            changed = true
         }
+        if (snapshot.downloadBatchSet && snapshot.downloadBatch != null) {
+            RustUiBridge.nativeSetDownloadProgress(handle, snapshot.downloadBatch)
+            changed = true
+        }
+        return changed
     }
 
     fun uploadThumb(thumbId: Long, width: Int, height: Int, argb: IntArray) {

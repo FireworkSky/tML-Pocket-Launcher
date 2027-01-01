@@ -4,6 +4,7 @@
 
 mod atlas;
 mod ffi_gl;
+mod live_download;
 mod renderer;
 mod shaders;
 mod state;
@@ -256,6 +257,27 @@ pub unsafe extern "C" fn tml_ui_set_progress(
         .controller
         .set_download_scalars(progress, status, detail);
     1
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn tml_ui_set_download_progress(
+    engine: *mut RustUiEngine,
+    bytes: *const u8,
+    len: i32,
+) -> i32 {
+    if engine.is_null() || len < 0 || (bytes.is_null() && len > 0) {
+        return 0;
+    }
+    let slice: &[u8] = if len == 0 || bytes.is_null() {
+        &[]
+    } else {
+        core::slice::from_raw_parts(bytes, len as usize)
+    };
+    if (*engine).controller.set_download_progress_batch(slice) {
+        1
+    } else {
+        0
+    }
 }
 
 #[no_mangle]

@@ -51,17 +51,19 @@ internal object RustUiBridge {
     }
 
     private class ScreenPayloadCache {
-        private var mode = -1
-        private var key: Any? = null
-        private var bytes: ByteArray? = null
+        private val entries = LinkedHashMap<String, Pair<Any, ByteArray>>(8, 0.75f, true)
 
         @Synchronized
-        fun pack(mode: Int, key: Any, build: () -> ByteArray): ByteArray {
-            if (this.mode == mode && this.key == key) bytes?.let { return it }
+        fun pack(slot: String, key: Any, build: () -> ByteArray): ByteArray {
+            entries[slot]?.let { (cachedKey, cachedBytes) ->
+                if (cachedKey == key) return cachedBytes
+            }
             val created = build()
-            this.mode = mode
-            this.key = key
-            this.bytes = created
+            if (!entries.containsKey(slot) && entries.size >= 16) {
+                val eldest = entries.keys.firstOrNull()
+                if (eldest != null) entries.remove(eldest)
+            }
+            entries[slot] = key to created
             return created
         }
     }
@@ -115,6 +117,7 @@ internal object RustUiBridge {
     @JvmStatic external fun nativeSetState(handle: Long, stateBytes: ByteArray): Boolean
     @JvmStatic external fun nativeSetToast(handle: Long, text: ByteArray): Boolean
     @JvmStatic external fun nativeSetProgress(handle: Long, progress: Int, status: ByteArray?, detail: ByteArray?): Boolean
+    @JvmStatic external fun nativeSetDownloadProgress(handle: Long, packed: ByteArray): Boolean
     @JvmStatic external fun nativeTouch(handle: Long, action: Int, x: Float, y: Float)
     @JvmStatic external fun nativeBack(handle: Long): Boolean
     @JvmStatic external fun nativePrepareFrame(handle: Long, dtSecs: Float): Boolean
@@ -681,13 +684,17 @@ internal object RustUiBridge {
             }
             0 -> packHome(w, ui, activeDownloadsCount)
             2 -> packGames(w, ui, lib)
-            3 -> packCatalog(w, ui, lib, canCollapse = false)
+            3 -> w.raw(screenPayloadCache.pack("catalog:full", catalogCacheKey(ui, lib, canCollapse = false)) {
+                val payload = LauncherStateWriter()
+                packCatalog(payload, ui, lib, canCollapse = false)
+                payload.toByteArray()
+            })
             4 -> packInstalledVersions(w, ui, lib)
             5 -> packInstances(w, ui)
             6 -> packMods(w, ui, lib, translations)
             7 -> packPacks(w, ui, lib)
             8, 9 -> packSaves(w, ui, lib, context, isPlayer = screenMode == 8)
-            10 -> w.raw(screenPayloadCache.pack(10, listOf(
+            10 -> w.raw(screenPayloadCache.pack("textures", listOf(
                 SameRef(lib.texturesEntries), SameRef(lib.texturesThumbIds), lib.texturesLoading,
                 lib.texturesError, lib.texturesQuery, ui.language, SameRef(translations),
             )) {
@@ -695,7 +702,7 @@ internal object RustUiBridge {
                 packTextures(payload, ui, lib, translations)
                 payload.toByteArray()
             })
-            11 -> w.raw(screenPayloadCache.pack(11, listOf(
+            11 -> w.raw(screenPayloadCache.pack("backups", listOf(
                 SameRef(lib.backupsEntries), lib.backupsLoading, lib.backupsError, ui.language,
             )) {
                 val payload = LauncherStateWriter()
@@ -704,37 +711,125 @@ internal object RustUiBridge {
             })
             12 -> packFiles(w, ui)
             13 -> packPatches(w, ui, lib)
-            14 -> RustSettingsPacker.packSettings(w, context, ui, lib, cfg)
-            24 -> RustStorePacker.packGog(w, ui, store, context.resources.configuration.screenWidthDp)
+            14 -> w.raw(screenPayloadCache.pack("settings", settingsCacheKey(context, ui, cfg)) {
+                val payload = LauncherStateWriter()
+                RustSettingsPacker.packSettings(payload, context, ui, lib, cfg)
+                payload.toByteArray()
+            })
+            24 -> w.raw(screenPayloadCache.pack("gog", listOf(
+                SameRef(store.gogAccount), store.gogPending, store.gogLoading, store.gogError,
+                SameRef(store.gogInstallers), store.gogSelectedInstallerId, store.gogWebLoading,
+                store.gogDomain, ui.language, context.resources.configuration.screenWidthDp,
+            )) {
+                val payload = LauncherStateWriter()
+                RustStorePacker.packGog(payload, ui, store, context.resources.configuration.screenWidthDp)
+                payload.toByteArray()
+            })
             15 -> RustSettingsPacker.packControls(w, ui, cfg)
-            16 -> w.raw(screenPayloadCache.pack(16, listOf(
+            16 -> w.raw(screenPayloadCache.pack("logs", listOf(
                 cfg.logsLoading, cfg.logsFilter, SameRef(cfg.logsLines), ui.language,
             )) {
                 val payload = LauncherStateWriter()
                 RustSettingsPacker.packLogs(payload, ui, cfg)
                 payload.toByteArray()
             })
-            17 -> w.raw(screenPayloadCache.pack(17, listOf(
+            17 -> w.raw(screenPayloadCache.pack("activity", listOf(
                 cfg.activityFilter, ui.history.size, ui.history.lastOrNull(), ui.language,
             )) {
                 val payload = LauncherStateWriter()
                 RustSettingsPacker.packActivity(payload, ui, cfg)
                 payload.toByteArray()
             })
-            18 -> w.raw(screenPayloadCache.pack(18, listOf(
+            18 -> w.raw(screenPayloadCache.pack("news", listOf(
                 SameRef(cfg.newsEntries), cfg.newsFailed, cfg.newsLoading, ui.language,
             )) {
                 val payload = LauncherStateWriter()
                 RustSettingsPacker.packNews(payload, ui, cfg)
                 payload.toByteArray()
             })
-            19 -> RustStorePacker.packWorkshop(w, ui, store, translations)
-            20 -> RustStorePacker.packDownloads(w, ui, translations)
-            21 -> RustStorePacker.packModProjects(w, context, ui, store)
+            19 -> w.raw(screenPayloadCache.pack("workshop", listOf(
+                store.wsAppId, SameRef(store.wsResults), SameRef(store.wsThumbIds), store.wsSearch,
+                store.wsCategory, store.wsVersion, store.wsLanguage, store.wsSort, store.wsDays,
+                store.wsResourceType, store.wsLoading, store.wsHasMore, store.wsFiltersOpen,
+                store.wsError, SameRef(store.wsInstalledResourceIds), ui.language, SameRef(translations),
+                ui.state.optString("activeInstance"), SameRef(ui.state.optJSONArray("mods")),
+                workshopStaticTaskKey(ui.storeDownloads), ui.storeDownloads != null,
+            )) {
+                val payload = LauncherStateWriter()
+                RustStorePacker.packWorkshop(payload, ui, store, translations)
+                payload.toByteArray()
+            })
+            20 -> w.raw(screenPayloadCache.pack("downloads", listOf(
+                ui.storeDownloads?.simultaneousDownloads ?: 3,
+                ui.storeDownloads?.tasks?.toList(),
+                ui.storeDownloads?.cancelling?.toMap(),
+                ui.storeDownloads?.let { q -> q.tasks.map { t -> q.liveTask(t.id)?.optBoolean("canCancel") == true } },
+                ui.language, SameRef(translations), SameRef(ui.state.optJSONArray("mods")),
+                ui.state.optString("activeInstance"), ui.storeDownloads != null,
+            )) {
+                val payload = LauncherStateWriter()
+                RustStorePacker.packDownloads(payload, ui, translations)
+                payload.toByteArray()
+            })
+            21 -> w.raw(screenPayloadCache.pack("mod-projects", listOf(
+                store.modProjectsBusy, store.hasLegacyEditorSession, store.modProjectsError,
+                SameRef(store.modProjects), SameRef(store.modProjectThumbIds), ui.language,
+            )) {
+                val payload = LauncherStateWriter()
+                RustStorePacker.packModProjects(payload, context, ui, store)
+                payload.toByteArray()
+            })
             22 -> RustStorePacker.packNotice(w, ui, store)
         }
 
         return w.toByteArray()
+    }
+
+    private fun catalogTaskStaticKey(queue: StoreDownloads?): Any? =
+        queue?.tasks?.filter { it.method == "download" }?.map {
+            listOf(it.args.optString("id"), it.status, it.savedProgress)
+        }
+
+    private fun workshopStaticTaskKey(queue: StoreDownloads?): Any? =
+        queue?.tasks?.filter { it.method == "workshop.download" }?.map {
+            listOf(
+                it.instance, it.status, it.args.optInt("appId"), it.modId, it.args.optString("id"),
+                it.args.optString("expectedMod"), it.args.optString("minimumVersion"),
+                it.args.optString("expectedVersion"), it.args.has("id"),
+            )
+        }
+
+    private fun catalogCacheKey(ui: LauncherUi, lib: RustLibraryState, canCollapse: Boolean): Any = listOf(
+        SameRef(lib.releaseInfo), lib.catalogSource, lib.catalogChannel, lib.catalogSort, lib.catalogQuery,
+        lib.catalogPinned, SameRef(lib.catalogEntries), lib.catalogHasMore, lib.catalogLoading, lib.catalogError,
+        ui.language, ui.state.libraryString("tml"), ui.state.optString("activeInstance"),
+        ui.state.optBoolean("busy"), catalogTaskStaticKey(ui.storeDownloads), canCollapse,
+    )
+
+    private fun settingsCacheKey(context: Context, ui: LauncherUi, cfg: RustSettingsState): Any {
+        val dm = context.resources.displayMetrics
+        val st = ui.state
+        return listOf(
+            ui.page, ui.settingSection, cfg.settingsQuery, ui.language,
+            SameRef(st.optJSONObject("preferences")),
+            dm.widthPixels, dm.heightPixels, dm.densityDpi, context.resources.configuration.screenWidthDp,
+            context.resources.configuration.fontScale,
+            ui.loadingArtworkVersion, ui.loadingBackgroundVersion, ui.launcherIconVersion, ui.launcherFontVersion,
+            st.optBoolean("busy"), st.optInt("deviceTotalRamMiB", 0), st.optBoolean("discordPresenceAvailable"),
+            st.optBoolean("modDevelopmentInstalled"), st.optString("operation"),
+            st.optBoolean("customVulkanSupported"), st.optBoolean("bundledTurnipSupported"),
+            st.optBoolean("renderDiagnosticsArmed"), st.optBoolean("hasRenderReport"),
+            st.optString("activeInstance"), st.optBoolean("gameRunning"), st.optBoolean("storageGranted"),
+            st.optJSONArray("dotnetRuntimes")?.toString(), st.optJSONArray("renderers")?.toString(),
+            st.optJSONArray("rendererPlugins")?.toString(), st.optJSONArray("customVulkanDrivers")?.toString(),
+            st.optJSONObject("deviceInfo")?.toString(), SameRef(st.optJSONArray("mods")),
+            SameRef(st.optJSONArray("patches")), SameRef(st.optJSONObject("engineEffects")),
+            cfg.advancedSettingsExpanded, cfg.childProcessStatus, cfg.liveAvailRamMiB, cfg.liveTotalRamMiB,
+            cfg.perfCustomExpanded, cfg.perfDetailsExpanded, cfg.engineEffectsCustomOpen, cfg.engineEffectsExpanded,
+            cfg.translationBusy, cfg.translationPackage, SameRef(cfg.controlsProfile), cfg.controlsSaving,
+            cfg.patchesExpanded, cfg.liquidControlsExpanded, cfg.loadingArtworkBusy, cfg.wallpaperVideoBusy,
+            SameRef(cfg.storageInfo), cfg.storagePathsExpanded,
+        )
     }
 
     private fun packDotnetDownload(w: LauncherStateWriter, ui: LauncherUi, dlMajor: String) {
@@ -947,7 +1042,11 @@ internal object RustUiBridge {
         w.str(ui.t("Show downloads"))
 
         if (lib.gamesCatalogExpanded) {
-            packCatalog(w, ui, lib, canCollapse = true)
+            w.raw(screenPayloadCache.pack("catalog:in-games", catalogCacheKey(ui, lib, canCollapse = true)) {
+                val payload = LauncherStateWriter()
+                packCatalog(payload, ui, lib, canCollapse = true)
+                payload.toByteArray()
+            })
         }
     }
 
@@ -1030,8 +1129,8 @@ internal object RustUiBridge {
             w.str(confirmMsg)
             val queue = ui.storeDownloads
             val task = queue?.matching("download", params("id" to id))
-            val live = task?.let { queue.liveTask(it.id) }
-            val percent = live?.optInt("progress", -1)?.takeIf { it >= 0 } ?: task?.savedProgress ?: -1
+            // Live progress arrives through nativeSetDownloadProgress; static payload uses savedProgress baseline.
+            val percent = task?.savedProgress ?: -1
             w.str(when (task?.status) {
                 "queued" -> ui.t("Queued")
                 "paused" -> ui.t("Paused")
