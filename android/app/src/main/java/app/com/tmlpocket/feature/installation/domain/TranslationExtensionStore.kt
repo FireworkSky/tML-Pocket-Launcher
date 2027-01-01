@@ -501,7 +501,7 @@ internal class TranslationExtensionStore(
         return digest.digest().hex()
     }
 
-    private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
+    private fun ByteArray.hex() = hexLower()
 
     private fun copy(input: InputStream, output: OutputStream, max: Long, checkCancelled: () -> Unit): Long {
         val buffer = ByteArray(64 * 1024)

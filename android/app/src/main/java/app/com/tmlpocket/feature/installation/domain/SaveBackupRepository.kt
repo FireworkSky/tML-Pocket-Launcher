@@ -252,7 +252,7 @@ internal class SaveBackupRepository(
                 digest.update(buffer, 0, read)
             }
         }
-        val actual = digest.digest().joinToString("") { "%02x".format(it) }
+        val actual = digest.digest().hexLower()
         checkBackup(actual.equals(sha, ignoreCase = true)) { "Cloud save verification failed. Refresh the list and try again." }
     }
 

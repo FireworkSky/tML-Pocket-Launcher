@@ -112,7 +112,8 @@ internal fun rememberRustPageTranslations(
     val service = InstalledModTranslator.get(LocalContext.current)
     val state by service.state.collectAsState()
     val foreground by service.foreground.collectAsState()
-    if (!foreground || !state.activeFor(ui.language) || ui.launching || ui.state.optBoolean("gameRunning")) {
+    val gameRunning by remember { derivedStateOf { ui.state.optBoolean("gameRunning") } }
+    if (!foreground || !state.activeFor(ui.language) || ui.launching || gameRunning) {
         return TranslationResult()
     }
     // Sorting and filtering depend on the catalog, not the scroll position.
@@ -195,7 +196,8 @@ internal fun rememberWorkshopTitles(ui: LauncherUi, titles: Collection<Translati
     val service = InstalledModTranslator.get(LocalContext.current)
     val state by service.state.collectAsState()
     val foreground by service.foreground.collectAsState()
-    if (!foreground || !state.activeFor(ui.language) || ui.launching || ui.state.optBoolean("gameRunning")) return TranslationResult()
+    val gameRunning by remember { derivedStateOf { ui.state.optBoolean("gameRunning") } }
+    if (!foreground || !state.activeFor(ui.language) || ui.launching || gameRunning) return TranslationResult()
     return rememberTitleBatch(service, state.revision, titles)
 }
 

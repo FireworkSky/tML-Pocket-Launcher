@@ -160,6 +160,6 @@ internal class TranslationExportStore(root: File, private val sync: (File) -> Un
             hash.update(buffer, 0, count)
         }
         check(bytes == expected) { "Incomplete export" }
-        return hash.digest().joinToString("") { "%02x".format(it) }
+        return hash.digest().hexLower()
     }
 }

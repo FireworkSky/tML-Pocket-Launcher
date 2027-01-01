@@ -94,3 +94,16 @@ internal fun checkCancelled(cancelled: () -> Boolean) {
     if (cancelled() || Thread.currentThread().isInterrupted)
         throw CancellationException("Package import cancelled")
 }
+
+private val HEX_DIGITS = "0123456789abcdef".toCharArray()
+
+/** Lowercase hex without per-byte String.format Formatter allocations. */
+internal fun ByteArray.hexLower(): String {
+    val chars = CharArray(size * 2)
+    for (index in indices) {
+        val value = this[index].toInt() and 0xff
+        chars[index * 2] = HEX_DIGITS[value ushr 4]
+        chars[index * 2 + 1] = HEX_DIGITS[value and 0x0f]
+    }
+    return String(chars)
+}

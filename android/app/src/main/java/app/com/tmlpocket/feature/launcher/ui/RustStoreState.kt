@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.com.tmlpocket.feature.installation.conversion.ConversionNative
 import app.com.tmlpocket.feature.mods.WorkshopContentInstaller
 import dev.tmod.studio.SourceProjects
 import kotlinx.coroutines.CancellationException
@@ -481,6 +482,19 @@ internal class RustStoreState(
                 } else {
                     SteamWorkshopPreview.load(url) ?: return@runCatching null
                 }
+                val native = runCatching {
+                    ConversionNative.decodeImage(
+                        bytes = bytes,
+                        maxWidth = maxDim,
+                        maxHeight = maxDim,
+                        maxPixels = maxDim * maxDim,
+                        maxBytes = 16 * 1024 * 1024,
+                        downsample = true,
+                    )
+                }.getOrNull()
+                if (native != null && native.width <= maxDim && native.height <= maxDim) {
+                    return@runCatching Triple(native.width, native.height, native.argb)
+                }
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                 if (bounds.outWidth !in 1..16384 || bounds.outHeight !in 1..16384) return@runCatching null
@@ -512,6 +526,19 @@ internal class RustStoreState(
             val file = File(dir, name)
             if (!file.isFile || Files.isSymbolicLink(file.toPath())) continue
             val res = runCatching {
+                val native = runCatching {
+                    ConversionNative.decodeImage(
+                        file = file,
+                        maxWidth = 128,
+                        maxHeight = 128,
+                        maxPixels = 128 * 128,
+                        maxBytes = 16 * 1024 * 1024,
+                        downsample = true,
+                    )
+                }.getOrNull()
+                if (native != null && native.width in 1..128 && native.height in 1..128) {
+                    return@runCatching Triple(native.width, native.height, native.argb)
+                }
                 val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(file.path, opts)
                 if (opts.outWidth <= 0 || opts.outHeight <= 0) return@runCatching null

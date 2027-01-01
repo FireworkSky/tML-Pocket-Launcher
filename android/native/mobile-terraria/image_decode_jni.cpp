@@ -96,11 +96,12 @@ bool decode_bounded(JNIEnv* env, jstring path, jbyteArray bytes, int max_width, 
     if (max_width > 16384 || max_height > 16384 || max_pixels > 64000000 || max_bytes > 64000000) {
         return false;
     }
-    static DecoderApi api;
-    static bool tried = false;
-    if (!tried) {
-        tried = DecoderApi::load(api);
-    }
+    // C++11 magic static: thread-safe, one-time initialization across decode worker threads.
+    static const DecoderApi api = [] {
+        DecoderApi loaded{};
+        DecoderApi::load(loaded);
+        return loaded;
+    }();
     if (!api.ready()) return false;
 
     // Declared before DecoderGuard so the decoder is destroyed before pins/fds close.
@@ -173,7 +174,7 @@ bool decode_bounded(JNIEnv* env, jstring path, jbyteArray bytes, int max_width, 
     if (stride < static_cast<size_t>(target_w) * 4U) return false;
     const uint64_t buffer_bytes = static_cast<uint64_t>(stride) * static_cast<uint64_t>(target_h);
     const uint64_t pixel_count = static_cast<uint64_t>(target_w) * static_cast<uint64_t>(target_h);
-    if (pixel_count == 0 || pixel_count > static_cast<uint64_t>(max_pixels) * 4ULL ||
+    if (pixel_count == 0 || pixel_count > static_cast<uint64_t>(max_pixels) ||
         buffer_bytes > static_cast<uint64_t>(max_pixels) * 8ULL + 65536ULL) {
         return false;
     }

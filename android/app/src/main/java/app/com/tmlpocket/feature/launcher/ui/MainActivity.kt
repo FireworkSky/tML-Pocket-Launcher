@@ -1978,14 +1978,14 @@ class MainActivity : ComponentActivity() {
         releaseGogBrowser()
         rustView?.release()
         rustView = null
-        controller.progressScalarSink = null
+        if (::controller.isInitialized) controller.progressScalarSink = null
         requests.values.toList().forEach { it.cancel() }
         requests.clear()
         wallpaperWorker.shutdown()
         crashWorker.shutdown()
         updateWorker.shutdownNow()
         dispatchWorker.shutdownNow()
-        if (::ui.isInitialized) session.detach(ui, isChangingConfigurations)
+        if (::ui.isInitialized && ::session.isInitialized) session.detach(ui, isChangingConfigurations)
         super.onDestroy()
     }
 
@@ -2162,10 +2162,18 @@ class MainActivity : ComponentActivity() {
                 val label = controller.settings.localizedContext().getString(R.string.game_crash_report)
                 requireNotNull(getSystemService(ClipboardManager::class.java))
                     .setPrimaryClip(ClipData.newPlainText(label, report.text))
-            } else {
-                GameCrashReports.handled(applicationContext, report.session)
-                pendingCrash = null
+                respond(id, Result.success(true))
+                return
             }
+            // Persist the handled marker off the main thread instead of AtomicFile fsync on UI.
+            crashWorker.execute {
+                val result = runCatching { GameCrashReports.handled(applicationContext, report.session) }
+                runOnUiThread {
+                    if (result.isSuccess) pendingCrash = null
+                    result.fold({ respond(id, Result.success(true)) }, { respond(id, Result.failure(it)) })
+                }
+            }
+            return
         }
         respond(id, Result.success(true))
     }

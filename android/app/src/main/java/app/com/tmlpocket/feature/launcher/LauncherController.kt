@@ -195,6 +195,22 @@ internal class LauncherController(private val context: Context) {
     private val preferencesVersion = AtomicLong(0L)
     @Volatile private var cachedMemInfo: ActivityManager.MemoryInfo? = null
     @Volatile private var cachedMemInfoNanos = 0L
+    @Volatile private var cachedDeviceInfoJson: JSONObject? = null
+    @Volatile private var cachedSystemMemoryJson: JSONObject? = null
+    private val snapshotJsonLock = Any()
+    private var cachedRendererOptionsKey: List<RendererPluginOption>? = null
+    private var cachedRendererOptionsArray: JSONArray? = null
+    private var cachedPluginCatalogKey: PluginCatalogKey? = null
+    private var cachedPluginCatalogArray: JSONArray? = null
+
+    private data class PluginCatalogKey(
+        val catalog: List<RemoteRendererPlugin>,
+        val options: List<RendererPluginOption>,
+        val downloaded: Set<String>,
+        val external: Set<String>,
+        val progress: Map<String, Int>,
+        val selectedIdentity: String,
+    )
     @Volatile private var cachedRenderDiagnosticsArmed = false
     @Volatile private var cachedHasRenderReport = false
     @Volatile private var cachedDiagnosticsNanos = 0L
@@ -338,11 +354,21 @@ internal class LauncherController(private val context: Context) {
         }
         val runtime = availability?.optBoolean(effectiveRuntime.major) == true
         val nowNanos = System.nanoTime()
-        val memInfo = cachedMemInfo?.takeIf { busy && nowNanos - cachedMemInfoNanos < 2_000_000_000L }
-            ?: readMemoryInfo().also {
-                cachedMemInfo = it
-                cachedMemInfoNanos = nowNanos
-            }
+        val cachedSample = cachedMemInfo?.takeIf { nowNanos - cachedMemInfoNanos < 2_000_000_000L }
+        val deviceInfo: JSONObject
+        val systemMemory: JSONObject
+        if (cachedSample != null && cachedDeviceInfoJson != null && cachedSystemMemoryJson != null) {
+            deviceInfo = cachedDeviceInfoJson!!
+            systemMemory = cachedSystemMemoryJson!!
+        } else {
+            val fresh = readMemoryInfo()
+            cachedMemInfo = fresh
+            cachedMemInfoNanos = nowNanos
+            deviceInfo = deviceInfoJson(fresh)
+            systemMemory = systemMemoryJson(fresh)
+            cachedDeviceInfoJson = deviceInfo
+            cachedSystemMemoryJson = systemMemory
+        }
         if (!busy || nowNanos - cachedDiagnosticsNanos >= 2_000_000_000L) {
             cachedRenderDiagnosticsArmed = GameCrashReports.armed(context)
             cachedHasRenderReport = GameCrashReports.latestDiagnostics(context) != null
@@ -377,8 +403,8 @@ internal class LauncherController(private val context: Context) {
             .put("rendererPlugins", rendererPluginsCatalogJson(preferences))
             .put("deviceTotalRamMiB", deviceTotalRamMiB)
             .put("discordPresenceAvailable", app.com.tmlpocket.BuildConfig.DISCORD_APP_ID != 0L)
-            .put("deviceInfo", deviceInfoJson(memInfo))
-            .put("systemMemory", systemMemoryJson(memInfo))
+            .put("deviceInfo", deviceInfo)
+            .put("systemMemory", systemMemory)
             .put("protocol", 1)
     }
 
@@ -2115,7 +2141,17 @@ internal class LauncherController(private val context: Context) {
         observer?.invoke(snapshot())
     }
 
-    private fun rendererOptionsJson(): JSONArray {
+    private fun rendererOptionsJson(): JSONArray = synchronized(snapshotJsonLock) {
+        val key = rendererOptions
+        val cached = cachedRendererOptionsArray
+        if (cached != null && cachedRendererOptionsKey == key) return@synchronized cached
+        rendererOptionsJsonUncached().also {
+            cachedRendererOptionsKey = key
+            cachedRendererOptionsArray = it
+        }
+    }
+
+    private fun rendererOptionsJsonUncached(): JSONArray {
         val result = JSONArray()
             .put(JSONObject().put("identity", "native").put("packageName", "").put("packageVersion", "").put("rendererId", "native").put("displayName", "Native OpenGL ES 3").put("description", "").put("backend", "native"))
             .put(JSONObject().put("identity", RendererSelection.VULKAN).put("packageName", "").put("packageVersion", "").put("rendererId", RendererSelection.VULKAN).put("displayName", "SDL GPU · Vulkan").put("description", "SDL2-compat + SDL3 GPU").put("backend", "vulkan"))
@@ -2132,7 +2168,24 @@ internal class LauncherController(private val context: Context) {
         return result
     }
 
-    private fun rendererPluginsCatalogJson(preferences: JSONObject): JSONArray {
+    private fun rendererPluginsCatalogJson(preferences: JSONObject): JSONArray = synchronized(snapshotJsonLock) {
+        val key = PluginCatalogKey(
+            catalog = remoteRendererCatalog,
+            options = rendererOptions,
+            downloaded = downloadedRendererPackages,
+            external = externalRendererPackages,
+            progress = rendererDownloadProgress.toMap(),
+            selectedIdentity = preferences.optString("rendererPlugin", "native"),
+        )
+        val cached = cachedPluginCatalogArray
+        if (cached != null && cachedPluginCatalogKey == key) return@synchronized cached
+        rendererPluginsCatalogJsonUncached(preferences).also {
+            cachedPluginCatalogKey = key
+            cachedPluginCatalogArray = it
+        }
+    }
+
+    private fun rendererPluginsCatalogJsonUncached(preferences: JSONObject): JSONArray {
         val selectedIdentity = preferences.optString("rendererPlugin", "native")
         val externalPkgs = externalRendererPackages
         val downloadedPkgs = downloadedRendererPackages

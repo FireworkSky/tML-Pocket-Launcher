@@ -20,10 +20,11 @@ class PatchRepository(private val context: android.content.Context) {
             cachedBuiltins ?: loadBuiltins(context).also { cachedBuiltins = it }
         }
 
-    private fun builtinState(): JSONObject {
+    private fun builtinState(): JSONObject = JSONObject(cachedJsonText(builtinSettingsOrLegacy()))
+
+    private fun builtinSettingsOrLegacy(): File {
         val settings = builtinSettings
-        val saved = if (settings.isFile) settings else File(directory, ".builtin-settings")
-        return if (saved.isFile) JSONObject(saved.readText()) else JSONObject()
+        return if (settings.isFile) settings else File(directory, ".builtin-settings")
     }
 
     fun legacyFrameRateCap(): Int =
@@ -79,7 +80,7 @@ class PatchRepository(private val context: android.content.Context) {
 
     private val optionFile get() = File(instanceDirectory, ".patch-options")
 
-    private fun savedOptions(): JSONObject = optionFile.let { if (it.isFile) JSONObject(it.readText()) else JSONObject() }
+    private fun savedOptions(): JSONObject = JSONObject(cachedJsonText(optionFile))
 
     fun builtinOptions(): JSONObject {
         val saved = savedOptions()
@@ -108,10 +109,11 @@ class PatchRepository(private val context: android.content.Context) {
         val patch = builtins.single { it.getString("id") == id }
         val options = PatchOptions.validate(patch.getJSONArray("settings"), values)
         ModRepository.write(optionFile, savedOptions().put(id, options).toString())
+        invalidateCachedJsonText(optionFile)
     }
 
     private val argumentFile get() = File(instanceDirectory, ".argument-overrides")
-    private fun argumentOverrides() = argumentFile.let { if (it.isFile) JSONObject(it.readText()) else JSONObject() }
+    private fun argumentOverrides() = JSONObject(cachedJsonText(argumentFile))
 
     private fun argumentRevision(patch: JSONObject): String {
         val content = JSONObject(patch.toString()).apply { remove("enabled") }.toString()
@@ -125,6 +127,7 @@ class PatchRepository(private val context: android.content.Context) {
         validateArguments(args.strings())
         ModRepository.write(argumentFile, argumentOverrides().put(id, JSONObject()
             .put("revision", revision).put("args", args)).toString())
+        invalidateCachedJsonText(argumentFile)
     }
 
     fun list(): JSONArray =
@@ -206,6 +209,7 @@ class PatchRepository(private val context: android.content.Context) {
                 "This patch requires tModLoader ${builtin.optString("targetVersion")}"
             }
             ModRepository.write(builtinSettings, builtinState().put(id, enabled).toString(2))
+            invalidateCachedJsonText(builtinSettings)
             return
         }
         val file = path(id)
@@ -256,6 +260,8 @@ class PatchRepository(private val context: android.content.Context) {
     }
 
     companion object {
+        private data class CachedText(val modified: Long, val length: Long, val text: String)
+        private val textCache = java.util.concurrent.ConcurrentHashMap<String, CachedText>()
         @Volatile private var cachedBuiltins: List<JSONObject>? = null
         private val PATCH_ID = Regex("[a-zA-Z0-9_-]{1,80}")
         private val TARGET_VERSION = Regex("[0-9.a-zA-Z_-]{0,80}")
@@ -315,5 +321,22 @@ class PatchRepository(private val context: android.content.Context) {
                 "The launcher data directory argument is managed by the system and cannot be overridden."
             }
         }
+    }
+
+    private fun cachedJsonText(file: File): String {
+        if (!file.isFile) return "{}"
+        val path = file.absolutePath
+        val modified = file.lastModified()
+        val length = file.length()
+        val cached = textCache[path]
+        if (cached != null && cached.modified == modified && cached.length == length) return cached.text
+        val text = runCatching { file.readText(Charsets.UTF_8) }.getOrDefault("{}")
+        if (textCache.size > 32) textCache.clear()
+        textCache[path] = CachedText(modified, length, text)
+        return text
+    }
+
+    private fun invalidateCachedJsonText(file: File) {
+        textCache.remove(file.absolutePath)
     }
 }
