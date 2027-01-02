@@ -11,6 +11,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - name: Check out patch sources
         run: git submodule update --init -- external/tML-Pocket-Patches
       - uses: actions/setup-python@v5
@@ -26,4 +28,5 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
-      - run: python scripts/checks/check_managed_format.py
+      - name: Check whitespace in changed C# sources
+        run: python scripts/checks/check_managed_format.py --base "${{ github.event.pull_request.base.sha }}"
