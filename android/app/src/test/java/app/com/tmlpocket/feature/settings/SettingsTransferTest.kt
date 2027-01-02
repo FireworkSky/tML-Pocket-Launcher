@@ -67,6 +67,24 @@ class SettingsTransferTest {
     }
 
     @Test
+    fun audioDriverRoundTripsAndInvalidOrAbsentImportsLeaveItAlone() {
+        val effects = EngineEffectsConfig.preset("mid")
+        for (driver in listOf("auto", "aaudio", "openslES")) {
+            val prefs = samplePreferences().put("audioDriver", driver)
+            val preset = SettingsTransfer.exportPreset(prefs, effects, mobilePerfEnabled = true)
+            val plan = SettingsTransfer.parseImport(preset.json, sampleDevice)
+            assertEquals(driver, plan.preferencesPatch.getString("audioDriver"))
+        }
+        val preset = JSONObject(SettingsTransfer.exportPreset(samplePreferences(), effects, mobilePerfEnabled = true).json)
+        val performance = preset.getJSONObject("performance")
+        assertEquals("auto", performance.getString("audioDriver"))
+        performance.put("audioDriver", "unsupported")
+        assertFalse(SettingsTransfer.parseImport(preset.toString(), sampleDevice).preferencesPatch.has("audioDriver"))
+        performance.remove("audioDriver")
+        assertFalse(SettingsTransfer.parseImport(preset.toString(), sampleDevice).preferencesPatch.has("audioDriver"))
+    }
+
+    @Test
     fun ultraEffectsRoundTripWithSeparateWorldScaleAndIndependentCpuSettings() {
         val prefs = samplePreferences()
             .put("performanceProfile", "custom")
