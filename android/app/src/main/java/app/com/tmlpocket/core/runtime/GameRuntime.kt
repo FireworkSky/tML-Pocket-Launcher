@@ -375,10 +375,11 @@ object GameRuntime {
         }
     }
 
-    internal fun resolveAudioDriver(preference: String?, sdkInt: Int): String = when (preference) {
-        "openslES" -> "openslES"
-        "aaudio" -> if (sdkInt >= 27) "aaudio" else "openslES"
-        else -> if (sdkInt >= 27) "aaudio" else "openslES"
+    internal fun resolveAudioDriver(preference: String?, sdkInt: Int): String = when {
+        sdkInt < 27 || preference == "openslES" -> "openslES"
+        preference == "aaudio" -> "aaudio"
+        // SDL tries these backends in order until one initializes.
+        else -> "aaudio,openslES"
     }
 
     internal fun shouldEnableBackbufferCas(

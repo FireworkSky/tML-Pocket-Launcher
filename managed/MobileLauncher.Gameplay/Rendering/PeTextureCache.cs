@@ -35,7 +35,7 @@ internal sealed class PeTextureCache : IDisposable
                     || !int.TryParse(fields[2], NumberStyles.None, CultureInfo.InvariantCulture, out int stored)
                     || !int.TryParse(fields[3], NumberStyles.None, CultureInfo.InvariantCulture, out int raw)
                     || raw < 16 || raw > MaxRawLength || stored < 1 || stored > raw || offset > fileLength - stored
-                    || !entries.TryAdd(AssetPathHelper.CleanPath(fields[0]), new Entry(offset, stored, raw)))
+                    || !entries.TryAdd(AssetPathHelper.CleanPath(CanonicalName(fields[0])), new Entry(offset, stored, raw)))
                     throw new InvalidDataException($"Invalid PE texture index entry {fields[0]}.");
             }
             if (entries.Count == 0)
@@ -47,6 +47,17 @@ internal sealed class PeTextureCache : IDisposable
             throw;
         }
     }
+
+    // Fix legacy PE index names before CleanPath converts separators for the host.
+    // Keep the conversion profile and unrelated case-sensitive assets unchanged.
+    private static string CanonicalName(string path) => path switch
+    {
+        "Images/projectile_179" => "Images/Projectile_179",
+        "Images/projectile_618" => "Images/Projectile_618",
+        "Images/gore_240" => "Images/Gore_240",
+        "Images/TIles_650" => "Images/Tiles_650",
+        _ => path
+    };
 
     internal IEnumerable<string> Names => entries.Keys;
     internal int GetRawLength(string name) => entries.TryGetValue(name, out var entry) ? entry.RawLength : 0;

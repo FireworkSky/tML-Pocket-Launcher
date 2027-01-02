@@ -11,6 +11,7 @@
             <data android:mimeType="resource/folder" />
         </intent>
         <package android:name="com.and.games505.TerrariaPaid" />
+        <package android:name="com.and.games505.Terraria" />
         <package android:name="jp.co.spikechunsoft.android.terrariajp" />
         <package android:name="com.discord" />
         <intent>
