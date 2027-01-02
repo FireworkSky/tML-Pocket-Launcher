@@ -26,7 +26,7 @@ internal sealed class PeTextureSource : XnaDirectContentSource
         this.cache = cache;
         // Desktop ReLogic enumerates only .xnb. Keep its existing registrations
         // and let its OpenStream resolve loose images in the original root order.
-        var loose = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var loose = new HashSet<string>(StringComparer.Ordinal);
         foreach (string root in roots)
         {
             string images = Path.Combine(root, "Images");
@@ -38,28 +38,11 @@ internal sealed class PeTextureSource : XnaDirectContentSource
             }
         }
 
-        // Normalize known Windows-cased vanilla names (e.g. projectile_179, gore_240, TIles_650)
-        // so case-sensitive ReLogic lookups on Android resolve without requiring re-conversion.
-        var canonicalPacked = cache.Names.Select(CanonicalAssetName).ToArray();
-
         // Store only collisions, not a second index of every packed texture.
-        overrides = canonicalPacked
-            .Where(name => loose.Contains(name) || GetExtension(name) != null)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var packed = canonicalPacked.Where(name => !overrides.Contains(name));
+        overrides = cache.Names.Where(name => loose.Contains(name) || GetExtension(name) != null).ToHashSet(StringComparer.Ordinal);
+        var packed = cache.Names.Where(name => !overrides.Contains(name));
         SetAssetNames(EnumerateAssets().Concat(loose.Concat(packed).Select(name => name + Extension)));
         Current = this;
-    }
-
-    private static string CanonicalAssetName(string name)
-    {
-        if (name.StartsWith("Images/projectile_", StringComparison.Ordinal))
-            return "Images/Projectile_" + name["Images/projectile_".Length..];
-        if (name.StartsWith("Images/gore_", StringComparison.Ordinal))
-            return "Images/Gore_" + name["Images/gore_".Length..];
-        if (name.StartsWith("Images/TIles_", StringComparison.Ordinal))
-            return "Images/Tiles_" + name["Images/TIles_".Length..];
-        return name;
     }
 
     internal static void Install(string directory, List<IDisposable> hooks)
