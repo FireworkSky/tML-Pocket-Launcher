@@ -174,7 +174,8 @@ public sealed partial class MobileExternalUiSystem : MobileSystem
 		}
 		UnloadRecipeBrowser();
 		UnloadMagicStorage();
-		statSign?.Restore();
+		UnloadBossLogButton();
+		statSign?.Unload();
 		statSign = null;
 		interactiveOverlays.Clear();
 		UnloadForeignInterfaces();

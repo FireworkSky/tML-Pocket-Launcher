@@ -588,8 +588,10 @@ internal object RustUiBridge {
             else -> emptyList()
         }
         val label = cfg.translationLabel.takeIf { cfg.translationPage == page }.orEmpty()
-        val translationTab = if (cfg.translationPackage.activeFor(ui.language) && label.isNotBlank()) {
-            listOf(Triple("translation.view", ui.t(label), false))
+        // Keep a non-interactive slot while the Workshop catalog or its translations load.
+        val translationSlotScreen = screenMode in setOf(6, 19, 20)
+        val translationTab = if (cfg.translationPackage.activeFor(ui.language) && (translationSlotScreen || label.isNotBlank())) {
+            listOf(Triple("translation.view", if (label.isBlank()) "" else ui.t(label), false))
         } else emptyList()
         val topImportLabel = if (page in setOf("manage", "textures", "players", "worlds")) ui.t("Import") else ""
         val returnToGameLabel = if (ui.returnToGame != null) ui.t("Return to game") else ""
