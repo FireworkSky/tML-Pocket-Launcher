@@ -16,6 +16,7 @@
     <string name="component_runtime_restart">Feche o inicializador completamente e abra-o novamente para usar o novo ambiente de execução de componentes C#.</string>
     <string name="game_exit_before_first_frame">O jogo foi encerrado antes de exibir o primeiro quadro: %1$s</string>
     <string name="game_exit_to_switch_layout">Saia do jogo antes de trocar de instância ou pacote de controles.</string>
+    <string name="game_failed_boot_streak_hint">O jogo não chegou ao primeiro quadro %1$d vezes seguidas. Verifique seus mods e as configurações do renderizador.</string>
     <string name="app_name">tML Pocket Launcher</string>
     <string name="launch_ready">Preparando o jogo</string>
     <string name="launch_pe_read">Lendo as texturas do Terraria PE…</string>
