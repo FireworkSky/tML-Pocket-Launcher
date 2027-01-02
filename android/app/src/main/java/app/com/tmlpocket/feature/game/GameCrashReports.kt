@@ -35,7 +35,7 @@ internal object GameCrashReports {
     private const val LOGCAT_FLUSH_INTERVAL_MS = 1000L
     private const val LOGCAT_POSTMORTEM_STALE_MS = 5_000L
     private const val LOGCAT_POSTMORTEM_LINES = 4000
-    private val SESSION_REGEX = Regex("[a-f0-9-]{36}")
+    private val SESSION_REGEX = CrashDiagnostics.sessionPattern
     private var capture: java.lang.Process? = null
     private var capturedSession: String? = null
 
@@ -301,7 +301,7 @@ internal object GameCrashReports {
         stages = StartupStageJournal(session) { write(file, it) }
         write(File(folder, "process.json"), JSONObject()
             .put("pid", Process.myPid()).put("started", System.currentTimeMillis()).toString())
-        stage(context, session, "Loading SDL, FNA3D and native libraries…")
+        stage(context, session, StartupStage.NATIVE_LIB, "Loading SDL, FNA3D and native libraries…")
     }
 
     fun startGameLog(context: Context, session: String): Boolean {
@@ -313,43 +313,19 @@ internal object GameCrashReports {
         return diagnose
     }
 
-    fun stage(context: Context, session: String, detail: String) {
-        runCatching { write(File(directory(context, session), "stage"), detail.take(2000)) }
-    }
-
     fun stage(context: Context, session: String, stage: StartupStage, detail: String) {
         runCatching { write(File(directory(context, session), "stage"), stageText(stage, detail)) }
     }
 
-    /**
-     * Counts how many of the latest sessions ended abnormally without reaching the first frame.
-     * Pure read of existing session markers; call after collectResult() so report.log is present.
-     */
-    internal fun failedBootStreak(directory: File, limit: Int = 4): Int {
-        val dirs = directory.listFiles { file ->
-            file.isDirectory && SESSION_REGEX.matches(file.name)
-        }?.sortedByDescending { dir ->
-            val started = runCatching { readSession(dir).optLong("started") }.getOrDefault(0L)
-            started.takeIf { it > 0 } ?: dir.lastModified()
-        }?.take(limit) ?: return 0
-
-        var streak = 0
-        for (dir in dirs) {
-            if (File(dir, "first-frame").exists()) break
-            if (File(dir, "normal-exit").exists() || File(dir, "user-exit").exists()) break
-            if (!File(dir, "report.log").isFile) continue
-            streak++
-        }
-        return streak
-    }
-
-    fun failedBootStreak(context: Context, limit: Int = 4): Int =
-        failedBootStreak(root(context), limit)
+    fun failedBootStreak(context: Context): Int = CrashDiagnostics.failedBootStreak(root(context))
 
     fun progress(session: String) = stages?.takeIf { it.session == session }
 
     fun firstFrame(context: Context, session: String) {
-        progress(session)?.flush()
+        progress(session)?.apply {
+            record(StartupStage.FIRST_FRAME, "First frame presented")
+            flush()
+        }
         runCatching { write(File(directory(context, session), "first-frame"), "presented") }
     }
 
@@ -445,7 +421,7 @@ internal object GameCrashReports {
             appendLine("tML: ${metadata.optString("version", "unknown")} / renderer: ${metadata.optString("renderer", "unknown")}")
             if (metadata.has("device")) appendLine("Device: ${metadata.optString("device")} / launcher: ${metadata.optString("launcher")}")
             appendLine("PID: $gamePid / started: ${started?.let { java.util.Date(it) } ?: "unknown"}")
-            appendLine("Last stage: ${read(File(folder, "stage")).ifBlank { "Starting the game process…" }}")
+            appendLine("Last stage: ${read(File(folder, "stage")).ifBlank { stageText(StartupStage.PROCESS, "Starting the game process…") }}")
             if (Build.VERSION.SDK_INT >= 30 && exit != null) {
                 appendLine("Exited: ${java.util.Date(exit.timestamp)}")
                 val reason = when (exit.reason) {

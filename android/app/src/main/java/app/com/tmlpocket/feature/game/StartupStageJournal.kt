@@ -10,12 +10,13 @@ internal enum class StartupStage(val code: String) {
     NATIVE_LIB("E-020"),
     RENDERER("E-030"),
     CONTENT("E-040"),
-    WORLD("E-050"),
     FIRST_FRAME("E-060"),
 }
 
+private const val STAGE_LIMIT = 2000
+
 internal fun stageText(stage: StartupStage, detail: String): String =
-    "$detail [${stage.code}]"
+    "[${stage.code}] $detail".take(STAGE_LIMIT)
 
 /** Latest-only progress for one game process. Critical markers still flush synchronously. */
 internal class StartupStageJournal(
@@ -39,7 +40,7 @@ internal class StartupStageJournal(
     @Synchronized
     fun record(detail: String) {
         if (worker.isShutdown) return
-        val value = detail.take(2000)
+        val value = detail.take(STAGE_LIMIT)
         if (latest == value && saved == value) return
         latest = value
         if (scheduled) return
@@ -49,7 +50,6 @@ internal class StartupStageJournal(
         }.isSuccess
     }
 
-    @Synchronized
     fun record(stage: StartupStage, detail: String) {
         record(stageText(stage, detail))
     }

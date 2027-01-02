@@ -41,6 +41,36 @@ internal object CrashDiagnostics {
             .ifBlank { "No main or render thread stack for this process in the system trace." }
     }
 
+    val sessionPattern = Regex("[a-f0-9-]{36}")
+
+    // Read only finalized, immutable metadata after collection. A missing report or an
+    // ambiguous start time cannot establish consecutive failures.
+    fun failedBootStreak(directory: File, limit: Int = 4): Int {
+        val sessions = directory.listFiles { file ->
+            file.isDirectory && sessionPattern.matches(file.name)
+        } ?: return 0
+        val ordered = sessions.map { folder ->
+            val started = try {
+                metadata(File(folder, "session.json").readText()).optLong("started")
+            } catch (_: IOException) {
+                return 0
+            }
+            if (started <= 0) return 0
+            started to folder
+        }.groupBy({ it.first }, { it.second }).toSortedMap(reverseOrder())
+
+        var streak = 0
+        for (group in ordered.values) {
+            if (group.any { folder ->
+                    !File(folder, "report.log").isFile || File(folder, "first-frame").exists() ||
+                        File(folder, "normal-exit").exists() || File(folder, "user-exit").exists()
+                }) break
+            streak += group.size
+            if (streak >= limit) return limit.coerceAtLeast(0)
+        }
+        return streak
+    }
+
     fun metadata(text: String): JSONObject = try {
         if (text.isBlank()) JSONObject() else JSONObject(text)
     } catch (_: JSONException) {
