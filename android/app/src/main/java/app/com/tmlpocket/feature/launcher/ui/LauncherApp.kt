@@ -544,11 +544,13 @@ private fun RustEditionManageDialog(
                         LibraryChoice(
                             ui.t("Switch Terraria edition"),
                             selected?.optString("packageName").orEmpty(),
-                            packages.map {
-                                it.getString("packageName") to (
-                                    ui.t(if (it.optString("channel") == "google-play-jp") "Japanese edition" else "International edition") +
-                                        " · " + it.getString("version")
-                                    )
+                            packages.map { pkg ->
+                                val edition = when (pkg.optString("channel")) {
+                                    "google-play-jp" -> ui.t("Japanese edition")
+                                    "google-play-classic" -> ui.t("International edition") + " · " + ui.t("Classic")
+                                    else -> ui.t("International edition")
+                                }
+                                pkg.getString("packageName") to (edition + " · " + pkg.getString("version"))
                             },
                         ) { packageName = it }
                     }

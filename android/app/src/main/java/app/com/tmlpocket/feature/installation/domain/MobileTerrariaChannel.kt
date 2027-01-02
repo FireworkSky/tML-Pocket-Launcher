@@ -8,6 +8,10 @@ internal enum class MobileTerrariaChannel(
         "google-play",
         "com.and.games505.TerrariaPaid",
     ),
+    GOOGLE_PLAY_CLASSIC(
+        "google-play-classic",
+        "com.and.games505.Terraria",
+    ),
     GOOGLE_PLAY_JAPAN(
         "google-play-jp",
         "jp.co.spikechunsoft.android.terrariajp",
