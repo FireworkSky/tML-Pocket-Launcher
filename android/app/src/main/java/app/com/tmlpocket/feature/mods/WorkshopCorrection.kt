@@ -71,6 +71,15 @@ internal data class WorkshopCorrection(
         const val SHORT_TARGET_BYTES = 16 * 1024
 
         private val language = Regex("""[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*""")
+        private val angleMarkup = Regex("""(?s)<[^<>\n]*>""")
+        private val url = Regex("""(?i)https?://[^\s\[\]<>]+""")
+        private val bbCodeTag = Regex(
+            """(?i)\[(/?)(b|i|u|strike|h[1-3]|url|img|list|olist|\*|quote|code|spoiler|noparse|table|tr|th|td|hr)(?:=([^\]\n]*))?\]"""
+        )
+        private val placeholder = Regex(
+            """(?i)\$?\{[^{}\n]+\}|(?<!\d)%(?:\d+\$)?[-#+ 0,(]*\d*(?:\.\d+)?[a-z%]|\\[nrt]|\[[a-z]+(?::[^\]]*)?\]"""
+        )
+        private val numbers = ModTextTranslation.numbers
 
         fun normalizeNewlines(value: String): String = value.replace("\r\n", "\n").replace('\r', '\n')
 
@@ -87,6 +96,12 @@ internal data class WorkshopCorrection(
                 normalizeNewlines(source),
                 normalizeNewlines(target),
             )
+
+        // Local drafts can be rewritten freely. Imported rows must preserve source tokens.
+        fun importedOverviewFull(language: String, workshopId: String, source: String, target: String) =
+            overviewFull(language, workshopId, source, target).also { row ->
+                require(safeImport(row.source, row.target)) { "Invalid imported overview correction" }
+            }
 
         fun overviewSegment(language: String, workshopId: String, source: String, target: String) =
             normalizedSegment(language, CorrectionKind.OVERVIEW_SEGMENT, owner(workshopId), source, target)
@@ -133,9 +148,36 @@ internal data class WorkshopCorrection(
 
         private fun utf8Size(value: String) = value.toByteArray(Charsets.UTF_8).size
 
+        private fun sameTokens(pattern: Regex, source: String, target: String): Boolean =
+            pattern.findAll(source).map { it.value }.groupingBy { it }.eachCount() ==
+                pattern.findAll(target).map { it.value }.groupingBy { it }.eachCount()
+
+        private fun balancedBbCode(source: String, target: String): Boolean {
+            // Preserve the exact attributes (including link destinations), but pair by tag name.
+            if (!sameTokens(bbCodeTag, source, target)) return false
+            val stack = ArrayDeque<String>()
+            for (match in bbCodeTag.findAll(target)) {
+                val tag = match.groupValues[2].lowercase()
+                if (tag == "hr" || tag == "*") continue
+                if (match.groupValues[1].isEmpty()) stack.addLast(tag)
+                else if (stack.removeLastOrNull() != tag) return false
+            }
+            return stack.isEmpty()
+        }
+
         private fun safeFullText(target: String): Boolean {
             if (target.isBlank()) return false
-            return target.none { it == '\u0000' || (it.isISOControl() && it !in "\n\t") }
+            if (target.any { it == '\u0000' || (it.isISOControl() && it !in "\n\t") }) return false
+            return true
+        }
+
+        private fun safeImport(source: String, target: String): Boolean {
+            if (angleMarkup.containsMatchIn(target)) return false
+            if (!sameTokens(url, source, target)) return false
+            if (!sameTokens(placeholder, source, target)) return false
+            if (!sameTokens(numbers, source, target)) return false
+            if (!balancedBbCode(source, target)) return false
+            return true
         }
     }
 }

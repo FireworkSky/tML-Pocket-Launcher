@@ -130,6 +130,22 @@ class WorkshopReviewTest {
         assertTrue(saved.isEmpty())
     }
 
+    @Test fun unfinishedPreviewIsNeverPublished() = runBlocking {
+        val source = "The red bird flies away"
+        val previews = mutableListOf<Map<String, String>>()
+        val translator = ModTextTranslation(engine = object : LocalBatchEngine {
+            override suspend fun process(
+                texts: List<String>, scope: TranslationScope, preview: suspend (List<String>) -> Unit,
+            ): List<String> {
+                preview(listOf("The blue bird flies away"))
+                return listOf(zh.getValue("heading"))
+            }
+        })
+        val result = translator.translate(listOf(source), TranslationScope(scene = "textures")) { previews.add(it) }
+        assertTrue(previews.isEmpty())
+        assertEquals(zh.getValue("heading"), result.single())
+    }
+
     @Test fun suspiciousResultsNeverBecomeReusableMemory() = runBlocking {
         val saved = mutableMapOf<String, String>()
         val memory = object : TranslationMemory {

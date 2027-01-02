@@ -159,11 +159,14 @@ internal class ModTextTranslation(
             }
             if (immediate.isNotEmpty()) preview(immediate)
         }
+        fun validAutomatic(key: String, candidate: String) =
+            safe(key, candidate) && WorkshopReview.cacheable(scope.scene, targetLanguage, key, candidate)
+
         suspend fun flush(input: List<String>) {
             val result = engine?.process(input, scope) { early ->
                 if (early.size == input.size) {
                     for ((i, text) in input.withIndex()) {
-                        if (early[i] != text && safe(text, early[i])) translated[text] = early[i]
+                        if (early[i] != text && validAutomatic(text, early[i])) translated[text] = early[i]
                     }
                     publish()
                 }
@@ -172,16 +175,12 @@ internal class ModTextTranslation(
             val fresh = mutableMapOf<String, String>()
             for ((i, key) in input.withIndex()) {
                 val candidate = result[i]
-                if (!safe(key, candidate) ||
-                    scope.scene in setOf("overview", "textures", "changes") &&
-                    WorkshopReview.needsReview(key, candidate, targetLanguage)) {
-                    // Keep the source visible, but never show or persist a structurally or
-                    // linguistically incomplete automatic translation as if it were complete.
+                if (!validAutomatic(key, candidate)) {
                     translated[key] = key
                     continue
                 }
                 translated[key] = candidate
-                if (candidate != key && WorkshopReview.cacheable(scope.scene, targetLanguage, key, candidate)) {
+                if (candidate != key) {
                     fresh[key] = candidate
                     cache[scope to key] = candidate
                     cachedChars += key.length + candidate.length

@@ -197,7 +197,7 @@ internal object CorrectionExchange {
             scene == "overview" -> {
                 require(workshopId != null) { "Overview correction requires workshopId" }
                 when (mode ?: "segment") {
-                    "full" -> WorkshopCorrection.overviewFull(language, workshopId, source, target)
+                    "full" -> WorkshopCorrection.importedOverviewFull(language, workshopId, source, target)
                     "segment" -> WorkshopCorrection.overviewSegment(language, workshopId, source, target)
                     else -> throw IllegalArgumentException("Invalid overview correction mode")
                 }

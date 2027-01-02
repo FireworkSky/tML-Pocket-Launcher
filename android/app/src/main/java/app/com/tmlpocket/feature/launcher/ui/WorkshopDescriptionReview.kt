@@ -131,6 +131,12 @@ internal fun WorkshopTranslationEditor(
                         }
                         HorizontalDivider()
                     }
+                    item {
+                        val global = rows.filter { it.kind == "global" }
+                        Text(ui.t("Global"), Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                        global.forEach { row -> CorrectionSourceRow(ui, "Global", row.source, row) { selection = ReviewSelection("global", row.source, row) } }
+                        TextButton(onClick = { selection = ReviewSelection("global", "", null) }) { Text(ui.t("Add global correction")) }
+                    }
                 }
             }
         } else {
@@ -164,8 +170,12 @@ private fun PassageCorrectionRow(ui: LauncherUi, source: String, translation: St
         Text(source, fontSize = 13.sp, maxLines = 5)
         Text(ui.t("Translation"), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
         Text(
-            if (pending) ui.t("Translating") else translation,
-            Modifier.fillMaxWidth().clickable(enabled = !pending, onClick = onEdit).padding(vertical = 4.dp),
+            when {
+                pending -> ui.t("Translating")
+                translation.isBlank() -> ui.t("Correct a translation")
+                else -> translation
+            },
+            Modifier.fillMaxWidth().clickable(onClick = onEdit).heightIn(min = 48.dp).padding(vertical = 8.dp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 13.sp,
             maxLines = 5,
