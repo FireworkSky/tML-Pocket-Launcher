@@ -144,8 +144,6 @@ internal static class MobileSettingsCatalog
 				Choice("BossBarMode", () => new[] { Text("BossBarAdaptive"), Text("BossBarCompact"), Text("BossBarDefault") },
 					() => (int)c.BossBarMode, v => c.BossBarMode = (MobileBossBarMode)v);
 				items[^1].ModSetting = true;
-				Action("NativeMinimapBorder", () => Main.MinimapFrameManagerInstance.CycleSelection());
-				items[^1].Display = () => Language.GetTextValue("UI.MinimapFrame_"+Main.MinimapFrameManagerInstance.ActiveSelectionKeyName);
 				Toggle("BossHealthText", () => BigProgressBarSystem.ShowText, v => { if(BigProgressBarSystem.ShowText!=v) BigProgressBarSystem.ToggleShowText(); });
 				break;
 			case 2:
