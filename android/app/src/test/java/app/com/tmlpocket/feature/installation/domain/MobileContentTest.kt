@@ -24,6 +24,17 @@ class MobileContentTest {
         assertTrue(installer.launcherStatus(null, emptyList()).isNull("terraria"))
     }
 
+    @Test fun androidEditionsIncludeTheClassicGooglePlayPackage() {
+        assertEquals(
+            listOf(
+                "com.and.games505.TerrariaPaid",
+                "com.and.games505.Terraria",
+                "jp.co.spikechunsoft.android.terrariajp",
+            ),
+            MobileTerrariaChannel.entries.map { it.packageName },
+        )
+    }
+
     @Test fun profileRequiresSourceSchemaAndDigest() {
         val report = JSONObject().put("source_apk", "apk").put("texture_cache_schema", MobileContent.CACHE_SCHEMA)
             .put("texture_profile", "digest")
