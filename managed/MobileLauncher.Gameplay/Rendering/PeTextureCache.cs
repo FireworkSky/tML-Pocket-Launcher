@@ -14,7 +14,7 @@ namespace MobileJoystick;
 internal sealed class PeTextureCache : IDisposable
 {
     private readonly record struct Entry(long Offset, int StoredLength, int RawLength);
-    private readonly Dictionary<string, Entry> entries = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Entry> entries = new(StringComparer.OrdinalIgnoreCase);
     private readonly SafeFileHandle file;
 
     // The largest texture in the current conversion profile is 16 MiB before its rawimg header.
