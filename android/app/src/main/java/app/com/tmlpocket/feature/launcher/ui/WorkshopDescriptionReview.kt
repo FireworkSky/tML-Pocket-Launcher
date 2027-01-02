@@ -69,6 +69,7 @@ internal fun WorkshopTranslationEditor(
     var confirmDiscard by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val fullActive = fullDescriptionAvailable && rows.any { it.kind == "full" }
+    val passageTranslations = rememberTranslationResult(ui, passages.orEmpty(), scope.copy(complete = false))
     LaunchedEffect(scope.workshopId, language, state.revision, description) {
         val segments = withContext(Dispatchers.Default) { WorkshopReview.segments(description).distinct() }
         rows = service.workshopCorrections(language, scope.workshopId, segments)
@@ -107,7 +108,6 @@ internal fun WorkshopTranslationEditor(
                             val sourceChanged = full != null && full.source != WorkshopCorrection.normalizeNewlines(description)
                             CorrectionSourceRow(ui, "Full description correction", full?.source ?: description,
                                 full, subtitle = buildList {
-                                    if (full != null) add(ui.t("Full correction is active. Passage corrections are hidden until reset."))
                                     if (sourceChanged) add(ui.t("The original description changed. Your correction was kept."))
                                 }.joinToString(" · ")) {
                                 selection = ReviewSelection("full", WorkshopCorrection.normalizeNewlines(description), full)
@@ -118,14 +118,17 @@ internal fun WorkshopTranslationEditor(
                             Text(ui.t("Full correction is active. Passage corrections are hidden until reset."), Modifier.padding(top = 10.dp),
                                 color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall)
                         } else {
-                            Text(ui.t("Mod description"), Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.primary,
+                            Text(ui.t("Passage corrections"), Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.primary,
                                 style = MaterialTheme.typography.labelLarge)
-                            when { passages == null -> LinearProgressIndicator(Modifier.fillMaxWidth()); passages.orEmpty().isEmpty() -> Text(ui.t("No editable passages")); else -> Text(ui.t("Select an original passage")) }
+                            when { passages == null -> LinearProgressIndicator(Modifier.fillMaxWidth()); passages.orEmpty().isEmpty() -> Text(ui.t("No editable passages")); else -> Text(ui.t("Tap a translation to edit it")) }
                         }
                     }
                     if (!fullActive) items(passages.orEmpty()) { source ->
                         val row = rows.firstOrNull { it.kind == "segment" && it.source == source }
-                        CorrectionSourceRow(ui, "Original English", source, row) { selection = ReviewSelection("segment", source, row) }
+                        val translated = row?.target ?: passageTranslations.values[source].orEmpty()
+                        PassageCorrectionRow(ui, source, translated, passageTranslations.pending && translated.isBlank()) {
+                            selection = ReviewSelection("segment", source, row)
+                        }
                         HorizontalDivider()
                     }
                     item {
@@ -160,6 +163,26 @@ private fun CorrectionSourceRow(ui: LauncherUi, label: String, source: String, c
     }
 }
 
+@Composable
+private fun PassageCorrectionRow(ui: LauncherUi, source: String, translation: String, pending: Boolean, onEdit: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+        Text(ui.t("Original English"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+        Text(source, fontSize = 13.sp, maxLines = 5)
+        Text(ui.t("Translation"), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+        Text(
+            when {
+                pending -> ui.t("Translating")
+                translation.isBlank() -> ui.t("Correct a translation")
+                else -> translation
+            },
+            Modifier.fillMaxWidth().clickable(onClick = onEdit).heightIn(min = 48.dp).padding(vertical = 8.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp,
+            maxLines = 5,
+        )
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WorkshopCorrectionEditor(
@@ -176,7 +199,6 @@ private fun WorkshopCorrectionEditor(
         rememberTranslationResult(ui, listOf(source), scope.copy(complete = kind == "full"))
     } else null
     var edited by remember { mutableStateOf(false) }
-    var showPreview by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf(selection.row?.target ?: if (kind == "title") translatedTitle else "") }
     var sourceText by remember { mutableStateOf(source) }
     fun edit(value: String) {
@@ -184,7 +206,7 @@ private fun WorkshopCorrectionEditor(
         edited = true
         onDirty()
     }
-    var expandedSource by rememberSaveable { mutableStateOf(kind == "full") }
+    var expandedSource by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var resetting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
@@ -221,35 +243,27 @@ private fun WorkshopCorrectionEditor(
             }
             FlowRow {
                 TextButton(onClick = { expandedSource = !expandedSource }) { Text(ui.t(if (expandedSource) "Hide source text" else "Show source text")) }
-                TextButton(onClick = { clipboard?.setPrimaryClip(ClipData.newPlainText(ui.t("Original English"), source)) }) { Text(ui.t("Copy")) }
-                TextButton(enabled = !saving, onClick = {
-                    val text = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
-                    if (text.isNullOrBlank()) error = ui.t("No text to paste")
-                    else { edit(text); error = "" }
-                }) { Text(ui.t("Paste full translation")) }
-                TextButton(enabled = draft.isNotBlank(), onClick = { showPreview = !showPreview }) { Text(ui.t("Preview")) }
+                TextButton(onClick = { clipboard?.setPrimaryClip(ClipData.newPlainText(ui.t("Original English"), source)) }) { Text(ui.t("Copy original")) }
+                TextButton(enabled = draft.isNotBlank(), onClick = {
+                    clipboard?.setPrimaryClip(ClipData.newPlainText(ui.t("Translation"), draft))
+                }) { Text(ui.t("Copy translation")) }
             }
             if (expandedSource) SelectionContainer { Text(sourceText, style = MaterialTheme.typography.bodySmall) }
         } else if (kind == "global") {
             OutlinedTextField(sourceText, { sourceText = it; onDirty() }, Modifier.fillMaxWidth(), readOnly = selection.row != null, label = { Text(ui.t("Original English")) })
             Text(ui.t("This affects every exact match everywhere."), color = MaterialTheme.colorScheme.tertiary)
         } else SelectionContainer { Text(sourceText, style = MaterialTheme.typography.bodyMedium) }
-        if (kind != "global") Text(ui.t(if (kind == "title") "Only the translated name of this Workshop item will change. Keep all numbers." else "Applies only to matching text in this Workshop overview. Keep all numbers and symbols."), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        if (kind == "title") Text(ui.t("Only the translated name of this Workshop item will change. Keep all numbers."), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         OutlinedTextField(draft, { edit(it); error = "" }, enabled = !saving, label = { Text(ui.t("Translation")) }, modifier = Modifier.fillMaxWidth(), singleLine = kind == "title", minLines = if (kind == "full") 8 else 1, maxLines = if (kind == "title") 1 else Int.MAX_VALUE, placeholder = { if (preview?.pending == true) Text(ui.t("Translating")) })
-        if (showPreview && kind == "full") {
-            val accent = MaterialTheme.colorScheme.primary
-            val dark = MaterialTheme.colorScheme.surface.isDarkSurface()
-            Text(remember(draft, dark, accent) { formatTerrariaRichText(draft, dark, accent) })
-        }
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
-            TextButton(enabled = !saving && selection.row != null, onClick = { resetting = true }) { Text(ui.t("Reset correction")) }
+            TextButton(enabled = !saving && selection.row != null, onClick = { resetting = true }) { Text(ui.t("Restore default translation")) }
             TextButton(enabled = !saving, onClick = onCancel) { Text(ui.t("Cancel")) }
             Button(enabled = !saving && draft.isNotBlank() && (kind != "global" || sourceText.isNotBlank()), onClick = { save(false) }) { Text(ui.t("Save")) }
         }
     }
-    if (resetting) LauncherAlertDialog(onDismissRequest = { resetting = false }, title = { Text(ui.t("Reset correction?")) },
+    if (resetting) LauncherAlertDialog(onDismissRequest = { resetting = false }, title = { Text(ui.t("Restore default translation?")) },
         dismissButton = { TextButton(onClick = { resetting = false }) { Text(ui.t("Cancel")) } },
-        confirmButton = { Button(onClick = { resetting = false; save(true) }) { Text(ui.t("Reset correction")) } })
+        confirmButton = { Button(onClick = { resetting = false; save(true) }) { Text(ui.t("Restore default translation")) } })
 }

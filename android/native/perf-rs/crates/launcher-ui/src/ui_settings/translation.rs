@@ -599,19 +599,7 @@ impl Canvas<'_> {
         let tw = self.size(&b.label, BUTTON_FONT, true, text_w).0;
         let icon_y = rect.y + (rect.h - 15.0 * dp) * 0.5;
         let x = if selector {
-            self.label(
-                "⌄",
-                Rect::new(
-                    rect.right() - 22.0 * dp,
-                    rect.y - 2.0 * dp,
-                    18.0 * dp,
-                    rect.h,
-                ),
-                15.0,
-                true,
-                fg,
-            );
-            rect.x + 10.0 * dp
+            rect.x + (rect.w - tw) * 0.5
         } else {
             let x = rect.x + (rect.w - tw - 21.0 * dp) * 0.5;
             let icon = Rect::new(x, icon_y, 15.0 * dp, 15.0 * dp);

@@ -40,7 +40,7 @@ internal data class WorkshopCorrection(
                 require((utf8Size(source) <= FULL_TEXT_BYTES && utf8Size(target) <= FULL_TEXT_BYTES)) {
                     "Full overview exceeds 256 KiB"
                 }
-                require(safeLongText(source, target)) { "Unsafe full overview correction" }
+                require(safeFullText(target)) { "Unsafe full overview correction" }
             }
             CorrectionKind.OVERVIEW_SEGMENT -> {
                 requireWorkshopOwner(key.owner)
@@ -96,6 +96,12 @@ internal data class WorkshopCorrection(
                 normalizeNewlines(source),
                 normalizeNewlines(target),
             )
+
+        // Local drafts can be rewritten freely. Imported rows must preserve source tokens.
+        fun importedOverviewFull(language: String, workshopId: String, source: String, target: String) =
+            overviewFull(language, workshopId, source, target).also { row ->
+                require(safeImport(row.source, row.target)) { "Invalid imported overview correction" }
+            }
 
         fun overviewSegment(language: String, workshopId: String, source: String, target: String) =
             normalizedSegment(language, CorrectionKind.OVERVIEW_SEGMENT, owner(workshopId), source, target)
@@ -159,9 +165,13 @@ internal data class WorkshopCorrection(
             return stack.isEmpty()
         }
 
-        private fun safeLongText(source: String, target: String): Boolean {
+        private fun safeFullText(target: String): Boolean {
             if (target.isBlank()) return false
             if (target.any { it == '\u0000' || (it.isISOControl() && it !in "\n\t") }) return false
+            return true
+        }
+
+        private fun safeImport(source: String, target: String): Boolean {
             if (angleMarkup.containsMatchIn(target)) return false
             if (!sameTokens(url, source, target)) return false
             if (!sameTokens(placeholder, source, target)) return false

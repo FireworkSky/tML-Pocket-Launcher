@@ -393,15 +393,15 @@ private fun CorrectionEditorDialog(ui: LauncherUi, original: CorrectionRow, onCl
             OutlinedTextField(target, { target = it }, Modifier.fillMaxWidth(), label = { Text(ui.t("Translation")) }, minLines = if (original.kind == "full") 8 else 2)
             if (overLimit) Text(ui.t("Correction text exceeds the 256 KiB limit."), color = MaterialTheme.colorScheme.error)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { confirmReset = true }) { Text(ui.t("Reset correction")) }
+                TextButton(onClick = { confirmReset = true }) { Text(ui.t("Restore default translation")) }
                 TextButton(onClick = onClose) { Text(ui.t("Cancel")) }
                 Button(enabled = !overLimit && target.isNotBlank(), onClick = { onSave(original.copy(target = target)) }) { Text(ui.t("Save")) }
             }
         }
     }
-    if (confirmReset) LauncherAlertDialog(onDismissRequest = { confirmReset = false }, title = { Text(ui.t("Reset correction?")) },
+    if (confirmReset) LauncherAlertDialog(onDismissRequest = { confirmReset = false }, title = { Text(ui.t("Restore default translation?")) },
         dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(ui.t("Cancel")) } },
-        confirmButton = { Button(onClick = { confirmReset = false; onReset(original) }) { Text(ui.t("Reset correction")) } })
+        confirmButton = { Button(onClick = { confirmReset = false; onReset(original) }) { Text(ui.t("Restore default translation")) } })
 }
 
 @Composable

@@ -1229,7 +1229,7 @@ internal object RustSettingsPacker {
             )))
         offline.blocks.add(BlockOut.ActionRow("", buttons = listOf(
             BtnOut(ui.t("Clear translation cache"), "translation.clear", enabled = translationReady),
-            BtnOut(ui.t("Delete current language package…"), "translation.delete", style = 3, enabled = translationReady && pack.installed),
+            BtnOut(ui.t("Delete current language package"), "translation.delete", style = 3, enabled = translationReady && pack.installed),
         )))
         if (pack.enabled && pack.effectiveTargetLanguage != "en" && !pack.activeFor(ui.language)) {
             offline.blocks.add(BlockOut.Banner(ui.t("No translation package is installed for this language. Showing original text."), tone = 1))

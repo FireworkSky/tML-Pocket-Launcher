@@ -150,6 +150,27 @@ class CorrectionExchangeTest {
         assertTrue(CorrectionExchange.decode(legacy.reader(), "es").legacyLanguage)
     }
 
+    @Test fun importedFullDescriptionsKeepLinksMarkupAndPlaceholders() {
+        val source = "[b]Visit[/b] https://example.org {name} %02d"
+        val valid = source.replace("Visit", "Visita")
+        fun encoded(target: String): String {
+            val row = WorkshopCorrection.overviewFull("es", "42", source, target)
+            return StringWriter().also { CorrectionExchange.encode(it, sequenceOf(row)) }.toString()
+        }
+        val bad = listOf(valid.replace("example.org", "other.org"), valid.replace("[/b]", ""),
+            valid.replace("{name}", "{other}"), valid.replace("%02d", "%02s"), "<b>$valid</b>")
+        for (target in bad) {
+            val input = encoded(target)
+            assertThrows(IllegalArgumentException::class.java) { CorrectionExchange.decode(input.reader()) }
+            assertThrows(IllegalArgumentException::class.java) {
+                CorrectionExchange.decodeCompletePackage(input.reader(), "es")
+            }
+            val partial = CorrectionExchange.decode((encoded(valid) + input).reader(), allowInvalidRows = true)
+            assertEquals(valid, partial.records.single().target)
+            assertEquals(2, partial.invalid.single().line)
+        }
+    }
+
     @Test fun stableExportRoundTrips() {
         val rows = listOf(
             WorkshopCorrection.overviewSegment("zh-Hans", "22", "Adds items.", "Adds translated items."),
