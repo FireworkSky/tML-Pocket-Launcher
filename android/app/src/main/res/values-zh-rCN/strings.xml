@@ -14,6 +14,7 @@
     <string name="component_runtime_restart">请完全退出并重新打开启动器，使新的 C# 组件运行时生效。</string>
     <string name="game_exit_before_first_frame">游戏运行时在显示首帧前退出：%1$s</string>
     <string name="game_exit_to_switch_layout">请先退出正在运行的游戏，再切换实例或布局包</string>
+    <string name="game_failed_boot_streak_hint">最近连续 %1$d 次启动未进入首帧，建议检查模组与渲染器设置</string>
     <string name="launch_ready">准备出发</string>
     <string name="launch_pe_read">正在读取 Terraria PE 贴图…</string>
     <string name="launch_pe_warm">正在准备 Terraria PE 贴图缓存… %1$d%%</string>

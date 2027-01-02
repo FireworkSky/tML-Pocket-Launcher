@@ -79,4 +79,20 @@ class StartupStageJournalTest {
         }
         assertEquals(listOf(prefix), writes)
     }
+
+    @Test fun `record with stage appends error code and overwrites latest only`() {
+        var latest = ""
+        val journal = StartupStageJournal("s") { latest = it }
+        try {
+            journal.record(StartupStage.RENDERER, "init")
+            journal.flush()
+            assertEquals("init [E-030]", latest)
+
+            journal.record("next")
+            journal.flush()
+            assertEquals("next", latest)
+        } finally {
+            journal.close()
+        }
+    }
 }

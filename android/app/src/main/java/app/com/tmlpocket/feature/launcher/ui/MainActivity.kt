@@ -1745,11 +1745,20 @@ class MainActivity : ComponentActivity() {
             }
                 .onFailure { Log.e("tMLPocketLauncher", "Could not collect game crash report", it) }
                 .getOrDefault(GameCrashReports.CollectResult.NoPendingSession)
+            val report = (outcome as? GameCrashReports.CollectResult.Found)?.report?.let { collected ->
+                val streak = GameCrashReports.failedBootStreak(applicationContext)
+                if (streak >= GameCrashReports.FAILED_BOOT_STREAK_THRESHOLD) {
+                    collected.copy(text = collected.text + "\n\n" +
+                        controller.settings.localizedContext().getString(R.string.game_failed_boot_streak_hint, streak))
+                } else {
+                    collected
+                }
+            }
             runOnUiThread {
                 crashCheckPending = false
                 if (isDestroyed || isFinishing || !hasWindowFocus()) return@runOnUiThread
                 when (outcome) {
-                    is GameCrashReports.CollectResult.Found -> pendingCrash = outcome.report
+                    is GameCrashReports.CollectResult.Found -> pendingCrash = report ?: outcome.report
                     is GameCrashReports.CollectResult.PendingExitInfo -> {
                         if (retries > 0) window.decorView.postDelayed({ checkGameCrash(retries - 1) }, 1500)
                     }

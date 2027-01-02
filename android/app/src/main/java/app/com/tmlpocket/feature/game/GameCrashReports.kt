@@ -39,6 +39,8 @@ internal object GameCrashReports {
     private var capture: java.lang.Process? = null
     private var capturedSession: String? = null
 
+    const val FAILED_BOOT_STREAK_THRESHOLD = 2
+
     data class Report(val session: String, val text: String)
 
     private fun root(context: Context) = File(context.filesDir, "userdata/Logs/game-crashes")
@@ -314,6 +316,35 @@ internal object GameCrashReports {
     fun stage(context: Context, session: String, detail: String) {
         runCatching { write(File(directory(context, session), "stage"), detail.take(2000)) }
     }
+
+    fun stage(context: Context, session: String, stage: StartupStage, detail: String) {
+        runCatching { write(File(directory(context, session), "stage"), stageText(stage, detail)) }
+    }
+
+    /**
+     * Counts how many of the latest sessions ended abnormally without reaching the first frame.
+     * Pure read of existing session markers; call after collectResult() so report.log is present.
+     */
+    internal fun failedBootStreak(directory: File, limit: Int = 4): Int {
+        val dirs = directory.listFiles { file ->
+            file.isDirectory && SESSION_REGEX.matches(file.name)
+        }?.sortedByDescending { dir ->
+            val started = runCatching { readSession(dir).optLong("started") }.getOrDefault(0L)
+            started.takeIf { it > 0 } ?: dir.lastModified()
+        }?.take(limit) ?: return 0
+
+        var streak = 0
+        for (dir in dirs) {
+            if (File(dir, "first-frame").exists()) break
+            if (File(dir, "normal-exit").exists() || File(dir, "user-exit").exists()) break
+            if (!File(dir, "report.log").isFile) continue
+            streak++
+        }
+        return streak
+    }
+
+    fun failedBootStreak(context: Context, limit: Int = 4): Int =
+        failedBootStreak(root(context), limit)
 
     fun progress(session: String) = stages?.takeIf { it.session == session }
 

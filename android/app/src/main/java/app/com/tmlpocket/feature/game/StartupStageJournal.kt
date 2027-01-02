@@ -3,6 +3,20 @@ package app.com.tmlpocket.feature.game
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
+/** Stable diagnostic codes for game startup stages. */
+internal enum class StartupStage(val code: String) {
+    PROCESS("E-000"),
+    PREFLIGHT("E-010"),
+    NATIVE_LIB("E-020"),
+    RENDERER("E-030"),
+    CONTENT("E-040"),
+    WORLD("E-050"),
+    FIRST_FRAME("E-060"),
+}
+
+internal fun stageText(stage: StartupStage, detail: String): String =
+    "$detail [${stage.code}]"
+
 /** Latest-only progress for one game process. Critical markers still flush synchronously. */
 internal class StartupStageJournal(
     val session: String,
@@ -33,6 +47,11 @@ internal class StartupStageJournal(
         scheduled = runCatching {
             worker.schedule({ drain(fromWorker = true, closing = false) }, nextWrite - System.nanoTime(), TimeUnit.NANOSECONDS)
         }.isSuccess
+    }
+
+    @Synchronized
+    fun record(stage: StartupStage, detail: String) {
+        record(stageText(stage, detail))
     }
 
     fun flush() = drain(fromWorker = false, closing = false)
