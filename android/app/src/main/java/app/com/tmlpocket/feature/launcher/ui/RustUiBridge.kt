@@ -1063,6 +1063,7 @@ internal object RustUiBridge {
                 "on" -> mod.optBoolean("enabled")
                 "off" -> !mod.optBoolean("enabled")
                 "updates" -> matches[id]?.optBoolean("update") == true
+                "github" -> mod.optJSONObject("github") != null
                 else -> true
             }
             if (!fOk) return@filter false
@@ -1091,6 +1092,7 @@ internal object RustUiBridge {
         val manageable = mods.filter { !it.optBoolean("builtin") && it.libraryString("error").isEmpty() }
         val matches = lib.modsMatches
         val updateCount = mods.count { matches[it.optString("id")]?.optBoolean("update") == true }
+        val githubCount = mods.count { it.optJSONObject("github") != null }
         val installCount = lib.pendingModUpdates(ui).size
         val sorted = visibleMods(ui, lib)
 
@@ -1115,7 +1117,7 @@ internal object RustUiBridge {
         w.i32(updateCount)
         w.bool(lib.modsCompact)
         w.str(lib.modsQuery)
-        w.u8(when (lib.modsFilter) { "on" -> 1; "off" -> 2; "updates" -> 3; else -> 0 })
+        w.u8(when (lib.modsFilter) { "on" -> 1; "off" -> 2; "updates" -> 3; "github" -> 4; else -> 0 })
         w.u8(when (lib.modsSort) { "enabled" -> 1; "size" -> 2; "updated" -> 3; "updates" -> 4; else -> 0 })
         w.str(ui.t("Mods"))
         w.str(ui.t("Resources"))
@@ -1135,6 +1137,8 @@ internal object RustUiBridge {
         w.str(ui.t("Setup"))
         w.str(ui.t("All local mods in the current instance will be enabled."))
         w.str(ui.t("All local mods in the current instance will be disabled."))
+        w.str(ui.t("GitHub"))
+        w.str(if (githubCount > 0) "${ui.t("GitHub")} ($githubCount)" else ui.t("GitHub"))
         w.i32(mods.size)
 
         w.i32(sorted.size)
@@ -1145,9 +1149,12 @@ internal object RustUiBridge {
             val ver = mod.libraryString("version").let { if (it.isNotBlank() && !it.startsWith("v", true)) "v$it" else it }
             val builtin = mod.optBoolean("builtin")
             val side = if (builtin) ui.t("Built-in") else modSideLabel(mod)
+            val ghObj = mod.optJSONObject("github")
+            val isGitHubMod = ghObj != null
+            val ghBadge = if (isGitHubMod) "GitHub" else ""
             val status = when (matches[id]?.optString("status")) {
-                "failed" -> ui.t("Workshop query failed")
-                "unmatched" -> ui.t("No unique Workshop match")
+                "failed" -> ui.t(if (isGitHubMod) "GitHub check failed" else "Workshop query failed")
+                "unmatched" -> ui.t(if (isGitHubMod) "No GitHub release asset" else "No unique Workshop match")
                 "incompatible" -> ui.t("No compatible version")
                 else -> ""
             }
@@ -1160,9 +1167,11 @@ internal object RustUiBridge {
             w.str(meta)
             w.str(librarySize(mod.optLong("size")))
             w.str(updBadge)
+            w.str(ghBadge)
             w.str(mod.libraryString("error"))
             w.bool(builtin)
             w.bool(mod.optBoolean("enabled"))
+            w.bool(isGitHubMod)
             w.u64(lib.modsThumbIds[id] ?: 0L)
         }
     }

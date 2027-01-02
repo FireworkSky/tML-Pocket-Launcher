@@ -1,5 +1,6 @@
 package app.com.tmlpocket.feature.launcher.actions
 
+import app.com.tmlpocket.feature.launcher.ui.GitHubModOverlayTarget
 import app.com.tmlpocket.feature.launcher.ui.LauncherUi
 import app.com.tmlpocket.feature.launcher.ui.ModDetailTarget
 import app.com.tmlpocket.feature.launcher.ui.RustLibraryState
@@ -19,6 +20,7 @@ internal fun handleWorkshopAction(
 ): Boolean {
     when {
         action == "workshop.toggleFilters" -> rustStore.wsFiltersOpen = !rustStore.wsFiltersOpen
+        action == "workshop.importGitHub" -> rustLib.overlayGitHubMod = GitHubModOverlayTarget()
         action == "workshop.resetFilters" -> rustStore.resetWorkshopFilters(ui)
         action.startsWith("workshop.pick:") -> when (action.removePrefix("workshop.pick:")) {
             "sort" -> {

@@ -10,9 +10,11 @@ try
     File.WriteAllBytes(Path.Combine(images.FullName, "Shared.rawimg"), Pixel(1));
     File.WriteAllBytes(Path.Combine(images.FullName, "Loose.rawimg"), Pixel(2));
     File.WriteAllBytes(Path.Combine(images.FullName, "Other.xnb"), [3]);
-    File.WriteAllBytes(Path.Combine(scratch.FullName, "textures.bin"), [..Pixel(4), ..Pixel(5), ..Pixel(6)]);
+    File.WriteAllBytes(Path.Combine(scratch.FullName, "textures.bin"), [.. Pixel(4), .. Pixel(5), .. Pixel(6), .. Pixel(9), .. Pixel(10), .. Pixel(11), .. Pixel(12)]);
     File.WriteAllLines(Path.Combine(scratch.FullName, "textures.tsv"),
-        ["Images/Shared\t0\t16\t16", "Images/Packed\t16\t16\t16", "Images/Other\t32\t16\t16"]);
+        ["Images/Shared\t0\t16\t16", "Images/Packed\t16\t16\t16", "Images/Other\t32\t16\t16",
+         "Images/projectile_179\t48\t16\t16", "Images/projectile_618\t64\t16\t16",
+         "Images/gore_240\t80\t16\t16", "Images/TIles_650\t96\t16\t16"]);
     using var cache = new PeTextureCache(scratch.FullName);
     var second = scratch.CreateSubdirectory("second");
     File.WriteAllBytes(Path.Combine(second.CreateSubdirectory("Images").FullName, "Shared.rawimg"), Pixel(7));
@@ -38,6 +40,16 @@ try
     Check("Other", ".xnb", [3], 0);
     Check("Shared", ".rawimg", Pixel(1), 0);
     Check("Loose", ".rawimg", Pixel(2), 0);
+    Check("Projectile_179", ".rawimg", Pixel(9), 16);
+    Check("Projectile_618", ".rawimg", Pixel(10), 16);
+    Check("Gore_240", ".rawimg", Pixel(11), 16);
+    Check("Tiles_650", ".rawimg", Pixel(12), 16);
+
+    File.WriteAllBytes(Path.Combine(images.FullName, "Projectile_179.rawimg"), Pixel(13));
+    File.WriteAllBytes(Path.Combine(images.FullName, "Tiles_650.xnb"), [14]);
+    source = new PeTextureSource([root.FullName, second.FullName], cache);
+    Check("Projectile_179", ".rawimg", Pixel(13), 0);
+    Check("Tiles_650", ".xnb", [14], 0);
 }
 finally
 {

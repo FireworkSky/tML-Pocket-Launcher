@@ -197,3 +197,77 @@ fn kotlin_download_snapshot_preserves_fields_and_rejects_truncation() {
     bytes[0] = 255;
     assert!(UiState::decode(&bytes).is_none());
 }
+
+
+#[test]
+fn github_mod_screens_decode_badges_filters_and_repos() {
+    fn string(buf: &mut Vec<u8>, value: &str) {
+        buf.extend_from_slice(&(value.len() as u32).to_le_bytes());
+        buf.extend_from_slice(value.as_bytes());
+    }
+    fn header(screen: u8) -> Vec<u8> {
+        let mut buf = vec![8];
+        buf.extend_from_slice(&[0; 8 + 4 + 9 * 4]);
+        buf.extend_from_slice(&[screen, 0]);
+        string(&mut buf, "Mods");
+        buf.extend_from_slice(&[1, 2, 0]);
+        for _ in 0..6 {
+            string(&mut buf, "");
+        }
+        buf.extend_from_slice(&[0; 11]);
+        buf
+    }
+
+    // ScreenMode::ManageMods (6)
+    let mut mods_buf = header(6);
+    mods_buf.extend_from_slice(&[1, 0, 1, 1, 0]);
+    mods_buf.extend_from_slice(&0i32.to_le_bytes());
+    mods_buf.push(0); // compact
+    string(&mut mods_buf, ""); // query
+    mods_buf.extend_from_slice(&[4, 0]); // filter=github(4), sort=0
+    for _ in 0..18 {
+        string(&mut mods_buf, "label");
+    }
+    string(&mut mods_buf, "GitHub"); // s_github_btn
+    string(&mut mods_buf, "GitHub (1)"); // s_filter_github
+    mods_buf.extend_from_slice(&1i32.to_le_bytes()); // total_mods_unfiltered
+    mods_buf.extend_from_slice(&1u32.to_le_bytes()); // count
+    for text in ["UltraOptimizer", "UltraOptimizer", "Author", "1.2 MB", "", "GitHub", ""] {
+        string(&mut mods_buf, text);
+    }
+    mods_buf.extend_from_slice(&[0, 1, 1]); // builtin=false, enabled=true, is_github=true
+    mods_buf.extend_from_slice(&99u64.to_le_bytes());
+    let LibraryPayload::Mods(ms) = UiState::decode(&mods_buf).expect("manage mods").library else {
+        panic!("expected Mods payload");
+    };
+    assert_eq!(ms.filter, 4);
+    assert_eq!(ms.s_github_btn, "GitHub");
+    assert_eq!(ms.s_filter_github, "GitHub (1)");
+    assert_eq!(ms.items.len(), 1);
+    assert!(ms.items[0].is_github);
+    assert_eq!(ms.items[0].github_tag, "GitHub");
+    mods_buf.pop();
+    assert!(UiState::decode(&mods_buf).is_none());
+
+    // ScreenMode::ModProjects (21)
+    let mut mp_buf = header(21);
+    mp_buf.extend_from_slice(&[0, 0]); // busy, has_legacy_session
+    string(&mut mp_buf, ""); // error
+    for text in ["Source projects", "ModSources", "New", "Import", "Import from GitHub", "Refresh", "Empty", "Legacy", "Loading"] {
+        string(&mut mp_buf, text);
+    }
+    mp_buf.extend_from_slice(&1u32.to_le_bytes());
+    for text in ["UltraOptimizer", "ModSources/UltraOptimizer", "/data/UltraOptimizer"] {
+        string(&mut mp_buf, text);
+    }
+    mp_buf.extend_from_slice(&7u64.to_le_bytes());
+    string(&mut mp_buf, "KinglessCrown/UltraOptimizer");
+    let LibraryPayload::ModProjects(mp) = UiState::decode(&mp_buf).expect("mod projects").library else {
+        panic!("expected ModProjects payload");
+    };
+    assert_eq!(mp.s_github_btn, "Import from GitHub");
+    assert_eq!(mp.items.len(), 1);
+    assert_eq!(mp.items[0].github_repo, "KinglessCrown/UltraOptimizer");
+    mp_buf.pop();
+    assert!(UiState::decode(&mp_buf).is_none());
+}

@@ -79,4 +79,31 @@ class StartupStageJournalTest {
         }
         assertEquals(listOf(prefix), writes)
     }
+
+    @Test fun longDetailsRetainTheCodeInBothWriters() {
+        val detail = "x".repeat(4000)
+        val expected = "[E-030] " + "x".repeat(1992)
+        assertEquals(expected, stageText(StartupStage.RENDERER, detail))
+        var latest = ""
+        val journal = StartupStageJournal("s") { latest = it }
+        journal.record(StartupStage.RENDERER, detail)
+        journal.close()
+        assertEquals(expected, latest)
+    }
+
+    @Test fun `record with stage prefixes error code and overwrites latest only`() {
+        var latest = ""
+        val journal = StartupStageJournal("s") { latest = it }
+        try {
+            journal.record(StartupStage.RENDERER, "init")
+            journal.flush()
+            assertEquals("[E-030] init", latest)
+
+            journal.record("next")
+            journal.flush()
+            assertEquals("next", latest)
+        } finally {
+            journal.close()
+        }
+    }
 }

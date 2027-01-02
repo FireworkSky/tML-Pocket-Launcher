@@ -118,7 +118,14 @@ pub fn build_workshop(
         let row_y = y + pad;
         let filt_w = measure_pill_w(atlas, &ws.s_filters_btn, 12.0 * dp, true, dp);
         let filt_r = Rect::new(hdr_r.right() - pad - filt_w, row_y, filt_w, 36.0 * dp);
-        let srch_w = (filt_r.x - (hdr_r.x + pad) - 8.0 * dp).max(120.0 * dp);
+        let (gh_r, srch_right) = if !ws.s_github_btn.is_empty() {
+            let gh_w = measure_pill_w(atlas, &ws.s_github_btn, 12.0 * dp, true, dp);
+            let r = Rect::new(filt_r.x - 6.0 * dp - gh_w, row_y, gh_w, 36.0 * dp);
+            (Some(r), r.x)
+        } else {
+            (None, filt_r.x)
+        };
+        let srch_w = (srch_right - (hdr_r.x + pad) - 8.0 * dp).max(48.0 * dp);
         let srch_r = Rect::new(hdr_r.x + pad, row_y, srch_w, 36.0 * dp);
 
         let (p_srch, srch_d) = ctrl.push_hit_bounced(6000, srch_r, "prompt:workshop.search", true);
@@ -137,6 +144,23 @@ pub fn build_workshop(
             list,
         ) {
             ctrl.push_hit(6005, clr_r, "search.clear:workshop", true);
+        }
+
+        if let Some(gr) = gh_r {
+            let p_gh = ctrl.push_hit(6002, gr, "workshop.importGitHub", true);
+            draw_pill_button(
+                state,
+                palette,
+                gr,
+                &ws.s_github_btn,
+                Some(icon_id::DOWNLOAD),
+                PillStyle::Selected,
+                true,
+                p_gh,
+                dp,
+                atlas,
+                list,
+            );
         }
 
         let p_fl = ctrl.push_hit(6001, filt_r, "workshop.toggleFilters", true);
@@ -957,6 +981,11 @@ pub fn build_mod_projects(
     );
     let r_new = flow.place(measure_pill_w(atlas, &mp.s_new_btn, 12.0 * dp, true, dp));
     let r_imp = flow.place(measure_pill_w(atlas, &mp.s_import_btn, 12.0 * dp, true, dp));
+    let r_gh = if !mp.s_github_btn.is_empty() {
+        Some(flow.place(measure_pill_w(atlas, &mp.s_github_btn, 12.0 * dp, true, dp)))
+    } else {
+        None
+    };
     let r_ref = flow.place(measure_pill_w(atlas, &mp.s_refresh, 12.0 * dp, true, dp));
     let r_leg = if mp.has_legacy_session {
         Some(flow.place(measure_pill_w(
@@ -1035,6 +1064,22 @@ pub fn build_mod_projects(
         atlas,
         list,
     );
+    if let Some(gh_r) = r_gh {
+        let p = ctrl.push_hit(7504, gh_r, "prompt:modproj.importGitHub", !mp.busy);
+        draw_pill_button(
+            state,
+            palette,
+            gh_r,
+            &mp.s_github_btn,
+            Some(icon_id::DOWNLOAD),
+            PillStyle::Selected,
+            !mp.busy,
+            p,
+            dp,
+            atlas,
+            list,
+        );
+    }
     let p = ctrl.push_hit(7502, r_ref, "modproj.refresh", !mp.busy);
     draw_pill_button(
         state,
@@ -1117,8 +1162,9 @@ pub fn build_mod_projects(
         let ch = 66.0 * dp;
         let cr = Rect::new(body_rect.x, y, body_rect.w, ch);
         if is_visible_y(y, ch, body_rect, dp) {
+            let base_id = 7520 + (i as u32) * 3;
             let p = ctrl.push_hit(
-                7520 + i as u32,
+                base_id,
                 cr,
                 format!("modproj.open:{}", item.abs_path),
                 !mp.busy,
@@ -1145,8 +1191,91 @@ pub fn build_mod_projects(
                     palette.primary,
                 );
             }
+            let mut right_edge = cr.right() - 34.0 * dp;
+            let is_gh = !item.github_repo.is_empty();
+            let gh_accent = palette.primary;
+            let gh_bg = palette.selected.with_alpha(if state.dark { 0.85 } else { 0.95 });
+            if is_gh {
+                let btn_sz = 36.0 * dp;
+                let ver_r = Rect::new(
+                    right_edge - btn_sz,
+                    cr.y + (ch - btn_sz) * 0.5,
+                    btn_sz,
+                    btn_sz,
+                );
+                let p_ver = ctrl.push_hit(
+                    base_id + 1,
+                    ver_r,
+                    format!("modproj.githubReleases:{}", item.github_repo),
+                    !mp.busy,
+                );
+                list.rect_bordered(
+                    ver_r,
+                    btn_sz * 0.5,
+                    2.0,
+                    if p_ver > 0.0 { gh_accent.with_alpha(0.36) } else { gh_bg },
+                    gh_accent.with_alpha(0.85),
+                    1.2 * dp,
+                );
+                list.icon(
+                    center_square(ver_r, 17.0 * dp),
+                    icon_id::DOWNLOAD,
+                    gh_accent,
+                );
+                right_edge = ver_r.x - 8.0 * dp;
+
+                let sync_r = Rect::new(
+                    right_edge - btn_sz,
+                    cr.y + (ch - btn_sz) * 0.5,
+                    btn_sz,
+                    btn_sz,
+                );
+                let p_sync = ctrl.push_hit(
+                    base_id + 2,
+                    sync_r,
+                    format!("modproj.githubSync:{}|{}", item.abs_path, item.github_repo),
+                    !mp.busy,
+                );
+                list.rect_bordered(
+                    sync_r,
+                    btn_sz * 0.5,
+                    2.0,
+                    if p_sync > 0.0 { gh_accent.with_alpha(0.36) } else { gh_bg },
+                    gh_accent.with_alpha(0.85),
+                    1.2 * dp,
+                );
+                list.icon(
+                    center_square(sync_r, 17.0 * dp),
+                    icon_id::RESET,
+                    gh_accent,
+                );
+                right_edge = sync_r.x - 10.0 * dp;
+            }
             let tx = ir.right() + 12.0 * dp;
-            let tw = (cr.right() - tx - 38.0 * dp).max(80.0 * dp);
+            let tw = (right_edge - tx).max(80.0 * dp);
+            let mut name_max_w = tw;
+            if is_gh {
+                let gh_lbl = "GitHub";
+                let (gw, _) = measure_text_w(atlas, gh_lbl, 10.5 * dp, true, 72.0 * dp);
+                let badge_w = gw + 14.0 * dp;
+                let (nw, _) = measure_text_w(atlas, &item.name, 14.0 * dp, true, (tw - badge_w - 8.0 * dp).max(40.0 * dp));
+                name_max_w = (tw - badge_w - 8.0 * dp).max(40.0 * dp);
+                let bx = (tx + nw + 8.0 * dp).min(right_edge - badge_w);
+                let br = Rect::new(bx, cr.y + 11.0 * dp, badge_w, 20.0 * dp);
+                list.rect_bordered(br, 10.0 * dp, 2.0, gh_bg, gh_accent.with_alpha(0.80), 1.0 * dp);
+                list.text(
+                    atlas,
+                    gh_lbl,
+                    br.x + 7.0 * dp,
+                    br.y + 3.0 * dp,
+                    10.5 * dp,
+                    true,
+                    br.w - 14.0 * dp,
+                    1,
+                    1,
+                    gh_accent,
+                );
+            }
             list.text(
                 atlas,
                 &item.name,
@@ -1154,7 +1283,7 @@ pub fn build_mod_projects(
                 cr.y + 12.0 * dp,
                 14.0 * dp,
                 true,
-                tw,
+                name_max_w,
                 1,
                 0,
                 palette.on_surface,

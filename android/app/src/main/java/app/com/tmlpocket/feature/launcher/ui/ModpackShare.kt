@@ -27,19 +27,32 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 
-internal data class SharedPack(val name: String, val mods: List<String>)
+internal data class SharedPack(
+    val name: String,
+    val mods: List<String>,
+    val github: Map<String, String> = emptyMap(),
+)
 private val modId = Regex("[A-Za-z0-9_]+")
 private const val shareFlags = Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
 
-private fun normalized(name: String, ids: List<String>): SharedPack {
+private fun normalized(name: String, ids: List<String>, github: Map<String, String> = emptyMap()): SharedPack {
     val mods = ids.map(String::trim).filter(String::isNotEmpty).distinct()
     require(name.isNotBlank() && mods.size in 1..200 && mods.all(modId::matches)) { "Invalid mod pack name or list" }
-    return SharedPack(name.trim().take(80), mods)
+    val idSet = mods.mapTo(hashSetOf()) { it.lowercase() }
+    val validGh = linkedMapOf<String, String>()
+    github.forEach { (id, repo) ->
+        if (id.lowercase() in idSet) {
+            app.com.tmlpocket.feature.mods.GitHubModReleases.tryParseRepository(repo)?.fullName?.let { validGh[id] = it }
+        }
+    }
+    return SharedPack(name.trim().take(80), mods, validGh)
 }
 
 private fun encode(pack: SharedPack): String {
-    val valid = normalized(pack.name, pack.mods)
-    val json = params("n" to valid.name, "m" to JSONArray(valid.mods)).toString()
+    val valid = normalized(pack.name, pack.mods, pack.github)
+    val json = params("n" to valid.name, "m" to JSONArray(valid.mods)).apply {
+        if (valid.github.isNotEmpty()) put("g", JSONObject(valid.github))
+    }.toString()
     return "TMLP1:" + Base64.encodeToString(json.toByteArray(), shareFlags)
 }
 
@@ -57,7 +70,17 @@ private fun decode(raw: String): SharedPack {
     val obj = data as? JSONObject
     val mods = data as? JSONArray ?: obj?.optJSONArray("m") ?: obj?.optJSONArray("mods") ?: error("Share code is missing its mod list")
     val name = ((obj?.opt("n") as? String) ?: (obj?.opt("name") as? String)).orEmpty().ifBlank { "Shared Modpack" }
-    return normalized(name, (0 until mods.length()).mapNotNull { mods.opt(it) as? String })
+    val ghObj = obj?.optJSONObject("g") ?: obj?.optJSONObject("github")
+    val ghMap = linkedMapOf<String, String>()
+    if (ghObj != null) {
+        val keys = ghObj.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val repo = ghObj.optString(key).trim()
+            if (repo.isNotEmpty()) ghMap[key] = repo
+        }
+    }
+    return normalized(name, (0 until mods.length()).mapNotNull { mods.opt(it) as? String }, ghMap)
 }
 
 private fun shareQr(code: String): ImageBitmap? {
@@ -127,12 +150,15 @@ internal fun ImportShareCodeDialog(ui: LauncherUi, installed: Set<String>, close
                 busy = true
                 ui.run {
                     try {
-                        ui.request("packs.save", params("name" to pack.name, "mods" to JSONArray(pack.mods)))
+                        val saveArgs = params("name" to pack.name, "mods" to JSONArray(pack.mods)).apply {
+                            if (pack.github.isNotEmpty()) put("github", JSONObject(pack.github))
+                        }
+                        ui.request("packs.save", saveArgs)
                         if (missing.isEmpty()) {
                             ui.request("packs.apply", params("name" to pack.name))
                             ui.notify(ui.t("Imported and enabled mod pack {name}").replace("{name}", pack.name))
                         } else {
-                            missing.forEach { id -> queue.enqueue("workshop.download", params("appId" to 1281930, "expectedMod" to id, "title" to id), id, ui.t("tModLoader Workshop")) }
+                            enqueueMissingPackMods(ui, queue, missing, pack.github)
                             ui.notify(ui.t("Saved {name} and queued {count} missing mod(s). Tap Apply once downloads finish.")
                                 .replace("{name}", pack.name).replace("{count}", missing.size.toString()))
                         }
@@ -144,4 +170,44 @@ internal fun ImportShareCodeDialog(ui: LauncherUi, installed: Set<String>, close
             Text(ui.t(if (missing.isEmpty()) "Import & enable now" else "Save & download missing"))
         }
     })
+}
+
+
+internal suspend fun enqueueMissingPackMods(
+    ui: LauncherUi,
+    queue: StoreDownloads,
+    missingIds: List<String>,
+    githubRepos: Map<String, String>,
+) {
+    val ghByLower = githubRepos.entries.associate { it.key.lowercase() to it.value }
+    for (id in missingIds) {
+        val ghRepo = ghByLower[id.lowercase()]
+        var queuedGitHub = false
+        if (!ghRepo.isNullOrBlank()) {
+            val resolved = runCatching {
+                ui.request("github.resolvePackMod", params("repo" to ghRepo, "modId" to id)) as? JSONObject
+            }.getOrNull()
+            if (resolved != null && resolved.optString("downloadUrl").startsWith("https://", ignoreCase = true)) {
+                resolved.put("autoEnable", false)
+                resolved.put("autoUpdate", true)
+                val tag = resolved.optString("tag")
+                queue.enqueue(
+                    "github.download",
+                    resolved,
+                    if (tag.isNotBlank()) "$id ($tag)" else id,
+                    "GitHub · $ghRepo",
+                    id,
+                )
+                queuedGitHub = true
+            }
+        }
+        if (!queuedGitHub) {
+            queue.enqueue(
+                "workshop.download",
+                params("appId" to 1281930, "expectedMod" to id, "title" to id),
+                id,
+                ui.t("tModLoader Workshop"),
+            )
+        }
+    }
 }

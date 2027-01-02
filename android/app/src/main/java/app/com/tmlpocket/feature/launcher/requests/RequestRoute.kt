@@ -6,23 +6,23 @@ internal enum class RequestRoute {
 }
 
 internal fun requestRoute(name: String): RequestRoute = when (name) {
-    "releases", "workshop.query", "workshop.details",
+    "releases", "github.releases", "github.resolvePackMod", "workshop.query", "workshop.details",
     "workshop.changeHistory", "workshop.comments.get", "mods.configs.schema",
     "store.gog.installers", "store.profiles" -> RequestRoute.CATALOG
     "files.roots", "files.list", "files.image",
     "files.export", "mods.icons", "mods.configs.list",
     "mods.configs.read", "textures.list", "import",
     "controls.read", "controls.packs.list", "controls.packs.preview" -> RequestRoute.FILES
-    "workshop.checkMods", "logs", "storage",
+    "workshop.checkMods", "github.checkMods", "github.token.status", "logs", "storage",
     "terraria.mobile.inspect", "controls.art",
     "store.status" -> RequestRoute.DETAILS
     "cancel", "renderDiagnostics.arm", "retry" -> RequestRoute.SESSION
     "settings.save", "settings.importPreset", "settings.exportPreset",
-    "engineEffects.save", "engineEffects.applyRecommended" -> RequestRoute.SETTINGS
+    "engineEffects.save", "engineEffects.applyRecommended", "github.token.save" -> RequestRoute.SETTINGS
     "turnip.delete", "renderers.catalog", "renderers.download",
     "renderers.delete" -> RequestRoute.RENDERERS
     "download", "store.gog.download",
-    "workshop.download" -> RequestRoute.DOWNLOAD
+    "workshop.download", "github.download" -> RequestRoute.DOWNLOAD
     else -> RequestRoute.SERIALIZED
 }
 

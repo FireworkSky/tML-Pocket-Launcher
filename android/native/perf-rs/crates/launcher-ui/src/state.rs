@@ -343,9 +343,11 @@ pub struct ModItem {
     pub meta: String,
     pub size_str: String,
     pub update_badge: String,
+    pub github_tag: String,
     pub error: String,
     pub builtin: bool,
     pub enabled: bool,
+    pub is_github: bool,
     pub thumb_id: u64,
 }
 
@@ -379,6 +381,8 @@ pub struct ModsState {
     pub s_config_btn: String,
     pub s_enable_all_msg: String,
     pub s_disable_all_msg: String,
+    pub s_github_btn: String,
+    pub s_filter_github: String,
     pub total_mods_unfiltered: i32,
     pub items: Vec<ModItem>,
 }
@@ -875,6 +879,7 @@ pub struct WorkshopState {
     pub error: String,
     pub s_search_hint: String,
     pub s_filters_btn: String,
+    pub s_github_btn: String,
     pub s_reset: String,
     pub s_load_more: String,
     pub s_retry: String,
@@ -921,6 +926,7 @@ pub struct ModProjectItem {
     pub path: String,
     pub abs_path: String,
     pub thumb_id: u64,
+    pub github_repo: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -932,6 +938,7 @@ pub struct ModProjectsState {
     pub s_subtitle: String,
     pub s_new_btn: String,
     pub s_import_btn: String,
+    pub s_github_btn: String,
     pub s_refresh: String,
     pub s_empty: String,
     pub s_legacy_btn: String,

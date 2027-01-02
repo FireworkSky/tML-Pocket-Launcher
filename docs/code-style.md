@@ -33,6 +33,8 @@ with the Rust reader. Check both renderers when a shared setting changes. See
 
 Run `scripts/checks/verify.ps1` before submitting changes. It checks package and namespace paths in both repositories, runs the Python checkers and their tests, builds the managed solution and runs the regression suites. The separate `python scripts/checks/check_managed_format.py` command checks C# whitespace across both repositories when needed.
 
+Pull requests run the whitespace check with `--base <base-commit>` against the checked-out merge commit. This covers changed C# files, sources below changed EditorConfig files and all patch sources when the patch submodule revision changes. Omit `--base` to audit both repositories in full.
+
 Use `-Android` to verify runtime metadata and run the Rust launcher UI and Android JVM tests, including the five-language catalog and XML checks. Use `-Assemble` to also build and inspect the ARM64 debug APK. Native and gameplay behavior require an ARM64 Android device and fresh logs.
 
 Keep structural refactors and behavior changes reviewable. Update references, manifest names, JNI symbols, scripts and documentation in the same change as a file move. Never commit credentials, machine paths, generated game assets, downloads, logs or APKs.

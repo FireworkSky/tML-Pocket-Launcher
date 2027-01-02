@@ -433,7 +433,7 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
         }
         val preparing = strings.getString(R.string.launch_prepare)
         latestDetail = preparing
-        crashSession?.let { GameCrashReports.stage(this, it, preparing) }
+        crashSession?.let { GameCrashReports.stage(this, it, StartupStage.PREFLIGHT, preparing) }
         updateStartupStatus(preparing, 26)
         AndroidBridge.attach(this)
         bridgeAttached = true
@@ -481,7 +481,8 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
 
     fun loadLibraries() {
         for (library in getLibraries()) {
-            crashSession?.let { GameCrashReports.stage(this, it, "Loading native component: $library") }
+            val stage = if (library == "FNA3D_sdl3") StartupStage.RENDERER else StartupStage.NATIVE_LIB
+            crashSession?.let { GameCrashReports.stage(this, it, stage, "Loading native component: $library") }
             try {
                 Log.i(TAG, "Loading game library $library")
                 loadNativeLibrary(library) { SDL.loadLibrary(it, this) }
@@ -617,7 +618,11 @@ abstract class GameHostActivity : Activity(), InputManager.InputDeviceListener {
         val displayDetail = displayStartupDetail(detail)
         synchronized(startupStatusLock) {
             latestDetail = displayDetail
-            crashSession?.let { GameCrashReports.progress(it)?.record(displayDetail) }
+            crashSession?.let { session ->
+                val progress = GameCrashReports.progress(session)
+                if (detail == GameCrashReports.STAGE_RUNNING) progress?.record(displayDetail)
+                else progress?.record(StartupStage.CONTENT, displayDetail)
+            }
         }
     }
 

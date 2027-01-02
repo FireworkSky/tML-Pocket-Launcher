@@ -16,6 +16,7 @@
     <string name="component_runtime_restart">Полностью закройте и снова откройте лаунчер для смены среды выполнения компонентов C#.</string>
     <string name="game_exit_before_first_frame">Игра завершилась до появления первого кадра: %1$s</string>
     <string name="game_exit_to_switch_layout">Выйдите из игры, прежде чем переключать экземпляры или наборы раскладок.</string>
+    <string name="game_failed_boot_streak_hint">Игра не достигла первого кадра %1$d раз подряд. Проверьте моды и настройки рендерера.</string>
     <string name="app_name">tML Pocket Launcher</string>
     <string name="launch_ready">Подготовка к запуску</string>
     <string name="launch_pe_read">Чтение текстур Terraria PE…</string>
